@@ -240,9 +240,12 @@ private func makeModel(listener: any IngestListening,
                        holder: CountingHolder = CountingHolder(),
                        health: any HookHealthProviding = fixtureHealth(),
                        clock: TestClock = TestClock(),
-                       policy: StalePolicy = .standard) -> ServingModel {
+                       policy: StalePolicy = .standard,
+                       tokens: TokenTap? = nil) -> ServingModel {
     ServingModel(holder: holder, reader: reader, health: health, settings: FakeSettings(),
-                 listener: listener, policy: policy, now: { clock.now }, awakeNow: { clock.awake })
+                 listener: listener, policy: policy, now: { clock.now },
+                 monotonicNow: { clock.now.timeIntervalSince1970 }, awakeNow: { clock.awake },
+                 tokens: tokens)
 }
 
 // MARK: - An agent holds the machine awake with no toggle
@@ -1238,4 +1241,66 @@ private func makeModel(listener: any IngestListening,
             "a discarded ServingModel stopped a listener whose lifetime it does not own")
 
     captured?.invalidate()
+}
+
+// MARK: - Tokens
+
+@MainActor
+@Test func theModelPutsTokensAndBatteryBesideTheSessionThatWorked() throws {
+    // `TokenTap_test.swift` holds what the counter does with what it is given.
+    // Only the model can give it the wrong sessions, power source or clock.
+    let listener = StubListener(), clock = TestClock(), bench = TokenBench()
+    let reader = StubReader(source: .battery, percent: 80)
+    let model = makeModel(listener: listener, reader: reader, clock: clock, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    func work(_ event: String) {
+        listener.deliver(HookEvent(hookEventName: event, sessionID: recordedSession,
+                                   cwd: "/Users/example/src/coffee-bar", toolName: "Bash"))
+    }
+    func loses(_ raw: Int, in seconds: TimeInterval, asleep: Bool = false) -> Double {
+        let before = bench.today.batteryPercent
+        bench.battery.raw -= raw
+        if asleep { clock.moveTheDateOnly(seconds) } else { clock.advance(seconds) }
+        model.refresh()
+        return bench.today.batteryPercent - before
+    }
+
+    work("PreToolUse")
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.today.repositories.map(\.name) == ["coffee-bar"])
+    #expect(bench.today.repositories.map(\.tokens) == [claudeTotal])
+
+    #expect(abs(loses(200, in: 60) - 2) < 0.001)
+    #expect(loses(200, in: 3_600, asleep: true) == 0, "nobody worked while the Mac slept")
+    #expect(abs(loses(100, in: 60) - 1) < 0.001)
+    reader.set(source: .ac, percent: 80)
+    #expect(loses(200, in: 60) == 0)
+    reader.set(source: .battery, percent: 80)
+    work("Stop")
+    #expect(loses(200, in: 60) == 0, "a session that waits for its user was given the battery")
+}
+
+@MainActor
+@Test func tokensAreListenedForFromTheLaunchOn() throws {
+    // Claude Code sends once a minute and does not repeat what nobody took. A
+    // hook socket that another copy holds must not keep this one closed either.
+    let bench = TokenBench(wiring: .notWired)
+    let model = makeModel(listener: RefusingListener(), tokens: bench.tap)
+    bench.wiring = .wired
+    #expect(throws: ListenerRefused.self) { try model.startMonitoring(interval: 3600) }
+    #expect(bench.claude.starts == 1)
+}
+
+@MainActor
+@Test func theSettingsAreNotReadAtEveryEvent() throws {
+    // An agent posts several events a second, and this reads seven files.
+    let listener = StubListener(), bench = TokenBench()
+    let model = makeModel(listener: listener, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    model.refresh()
+    let reads = bench.wiringReads
+    for _ in 0..<5 { listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1")) }
+    #expect(bench.wiringReads == reads)
+    model.refresh()
+    #expect(bench.wiringReads == reads + 1)
 }

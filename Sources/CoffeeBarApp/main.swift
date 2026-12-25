@@ -57,11 +57,13 @@ struct CoffeeBarMenuBarApp: App {
         // holds the launch restore and the terminate restore SEPARATELY: they
         // are the same method name, so one guard reading for that name once was
         // satisfied by either call on its own.
+        let tokens = TokenTap()
         let model = ServingModel(
             floorSleep: FloorSleep(sleep: SystemSleepRequester(),
                                    input: SystemInputAge(),
                                    warning: FloorWarningPanel()),
-            governance: ProcessGovernance())
+            governance: ProcessGovernance(),
+            tokens: tokens)
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak model] _ in
@@ -103,7 +105,12 @@ struct CoffeeBarMenuBarApp: App {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { model.restoreDemotedProcesses() }
+            MainActor.assumeIsolated {
+                model.restoreDemotedProcesses()
+                // It writes once a minute, so up to a minute of counts is only
+                // in memory.
+                tokens.save()
+            }
         }
 
         // Started here, exactly once, rather than from the panel.

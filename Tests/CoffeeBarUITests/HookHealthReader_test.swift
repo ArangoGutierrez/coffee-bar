@@ -576,6 +576,7 @@ let pathReachingTokens = [
     // surface from the day it lands rather than after somebody reaches for it.
     // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
     // reports its token counts here, and `TapSnippet.swift` prints the lines.
+    // `TokenText.swift` tells the user which file to paste them into.
     #expect(knowsThePath.sorted() == ["HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
@@ -584,6 +585,7 @@ let pathReachingTokens = [
                                       "ServingModel.swift",
                                       "TapSnippet.swift",
                                       "TapWiringReader.swift",
-                                      "TelemetryRecon.swift"],
+                                      "TelemetryRecon.swift",
+                                      "TokenText.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
 }

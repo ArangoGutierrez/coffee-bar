@@ -483,3 +483,48 @@ private final class Kept: Sendable {}
     #expect(box.ended == 1)
     #expect(box.kept == nil, "the reader outlived its connection")
 }
+
+@Test func whatBecameOfTheSocketIsSaid() throws {
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    let receiver = UnixOTLPReceiver(socketPath: sandbox.path)
+    let said = Said()
+    try receiver.start(onChange: { said.add(receiver.isReady ? "open" : "closed") }) { _ in }
+    pump(until: { !said.all.isEmpty })
+    receiver.stop()
+    pump(until: { false }, seconds: 0.3)
+    #expect(said.all == ["open"], "stopping it is not news to whoever stopped it")
+    #expect(said.offMain == 0)
+}
+
+@Test func aSocketThatMayNotBeMadeIsSaidAndCanBeTriedAgain() throws {
+    // The directory lets the lock file be opened and no new file be made, so
+    // `start` returns and the bind fails after it.
+    let sandbox = SocketSandbox()
+    try sandbox.makeDirectory()
+    try Data().write(to: URL(fileURLWithPath: sandbox.path + ".lock"))
+    #expect(chmod(sandbox.path + ".lock", 0o600) == 0)
+    let directory = sandbox.directory.path
+    defer { sandbox.remove() }
+    try setACL(["+a", "everyone deny add_file"], on: directory)
+    defer { try? setACL(["-N"], on: directory) }
+
+    let receiver = UnixOTLPReceiver(socketPath: sandbox.path)
+    let said = Said()
+    try receiver.start(onChange: { said.add(receiver.isReady ? "open" : "closed") }) { _ in }
+    pump(until: { !said.all.isEmpty })
+    #expect(said.all == ["closed"])
+
+    try setACL(["-N"], on: directory)
+    receiver.stop()
+    try receiver.start(onChange: { said.add(receiver.isReady ? "open" : "closed") }) { _ in }
+    defer { receiver.stop() }
+    pump(until: { said.all.count > 1 })
+    #expect(said.all == ["closed", "open"])
+}
+
+private func setACL(_ arguments: [String], on path: String) throws {
+    let process = try Process.run(URL(fileURLWithPath: "/bin/chmod"), arguments: arguments + [path])
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
+}

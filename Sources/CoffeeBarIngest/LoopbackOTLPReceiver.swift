@@ -56,7 +56,8 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
 
     var activeConnectionCount: Int { lock.withLock { activeConnections } }
 
-    public func start(onMessage: @escaping @Sendable (Data) -> Void) throws {
+    public func start(onChange: @escaping @Sendable () -> Void,
+                      onMessage: @escaping @Sendable (Data) -> Void) throws {
         lock.lock()
         defer { lock.unlock() }
         guard listener == nil else { throw OTLPReceiverError.alreadyStarted }
@@ -68,7 +69,9 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
         generation += 1
         let current = generation
         failed = nil
-        listener.stateUpdateHandler = { [weak self] state in self?.changed(to: state, in: current) }
+        listener.stateUpdateHandler = { [weak self] state in
+            if self?.changed(to: state, in: current) == true { onChange() }
+        }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { connection.cancel(); return }
             admit(connection, onMessage: onMessage)
@@ -88,10 +91,11 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
         cancelling?.cancel()
     }
 
-    private func changed(to state: NWListener.State, in started: Int) {
+    /// Whether there is news.
+    private func changed(to state: NWListener.State, in started: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard started == generation, let listener else { return }
+        guard started == generation, let listener else { return false }
         switch state {
         case .ready:
             opened = listener.port?.rawValue
@@ -105,8 +109,9 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
             self.listener = nil
             listener.cancel()
         default:
-            break
+            return false
         }
+        return true
     }
 
     // MARK: - Serving

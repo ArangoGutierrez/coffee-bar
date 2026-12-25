@@ -193,6 +193,27 @@ private func post(_ file: String, to port: UInt16, path: String = "/v1/metrics",
     #expect(try post("codex.bin", to: port, headers: ["x-coffee-bar-token: \(token)"]) == "200")
 }
 
+@Test func whatBecameOfAPortIsSaidOnce() throws {
+    // The system answers after `start` returned. Without this a user who picks a
+    // taken port sees nothing until the next refresh, half a minute later.
+    let said = Said()
+    let first = LoopbackOTLPReceiver(port: 0, token: token, timeLimit: 60)
+    try first.start(onChange: { said.add(first.isReady ? "open" : "\(first.failure as Any)") }) { _ in }
+    pump(until: { !said.all.isEmpty })
+    #expect(said.all == ["open"])
+    let port = try #require(first.boundPort)
+
+    let second = LoopbackOTLPReceiver(port: port, token: token, timeLimit: 60)
+    let refused = Said()
+    try second.start(onChange: { refused.add(second.failure == .portTaken(port) ? "taken" : "?") }) { _ in }
+    pump(until: { !refused.all.isEmpty })
+    first.stop()
+    pump(until: { false }, seconds: 0.3)
+    #expect(refused.all == ["taken"])
+    #expect(said.all == ["open"], "stopping it is not news to whoever stopped it")
+    #expect(said.offMain + refused.offMain == 0)
+}
+
 @Test func startingTwiceIsRefused() throws {
     let (receiver, port) = try started()
     defer { receiver.stop() }

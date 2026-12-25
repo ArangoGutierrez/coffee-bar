@@ -110,6 +110,8 @@ public struct TokenLedger: Equatable, Sendable {
 
     public init() {}
 
+    public var isEmpty: Bool { tokens.isEmpty && percents.isEmpty }
+
     /// In the order they are written and exported.
     public var rows: [Row] {
         tokens.map { key, count in

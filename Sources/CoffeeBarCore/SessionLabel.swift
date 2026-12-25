@@ -113,7 +113,7 @@ public enum SessionLabel {
     /// The repository alone, so that what its worktrees did can be added up.
     ///
     /// With the same limits as `repositoryLabel(for:)`.
-    static func repository(for cwd: URL) -> String? { parse(cwd)?.repository }
+    public static func repository(for cwd: URL) -> String? { parse(cwd)?.repository }
 
     private static func parse(_ cwd: URL) -> (repository: String, worktree: String?)? {
         // Split rather than `pathComponents`: `SessionHub` builds this URL with

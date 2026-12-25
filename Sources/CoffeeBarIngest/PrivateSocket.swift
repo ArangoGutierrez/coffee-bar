@@ -167,8 +167,11 @@ final class PrivateSocket: @unchecked Sendable {
     /// Both closures get a connection already started on the main queue. The
     /// caller of `onConnection` owes one `connectionEnded()` for it; a refused
     /// connection holds no slot and owes nothing.
+    /// `onChange` is called on the main thread once the bind is decided, and
+    /// again if the listener fails later. `isReady` then has the answer.
     func start(onConnection: @escaping @Sendable (NWConnection) -> Void,
-               onRefused: @escaping @Sendable (NWConnection) -> Void) throws {
+               onRefused: @escaping @Sendable (NWConnection) -> Void,
+               onChange: @escaping @Sendable () -> Void = {}) throws {
         let path = self.path
         guard path.utf8.count <= Self.maximumPathBytes else {
             throw IngestError.socketPathTooLong(path.utf8.count)
@@ -256,8 +259,12 @@ final class PrivateSocket: @unchecked Sendable {
 
         listener.stateUpdateHandler = { [weak self, lease] state in
             switch state {
-            case .cancelled, .failed:
+            case .cancelled:
                 lease.release()
+                return
+            case .failed:
+                lease.release()
+                onChange()
                 return
             case .ready:
                 lease.recordNode(at: path)
@@ -268,6 +275,7 @@ final class PrivateSocket: @unchecked Sendable {
             try? FileManager.default.setAttributes(
                 [.posixPermissions: 0o600], ofItemAtPath: path)
             guard let self else { return }
+            defer { onChange() }
             // Identity, not existence. A capture that fails means no socket of
             // ours is at the path, which is what `isReady` would answer in any
             // case, so nothing is stored and this listener reports false.

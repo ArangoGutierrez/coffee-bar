@@ -673,6 +673,8 @@ public struct PreferencesView: View {
                 // is a 260-point column and a two-sentence paragraph in it
                 // would cost more than it tells; the duration is stated in the
                 // UI, which is what `docs/ROADMAP.md` requires.
+                if let tokens = model.tokens { TokenPreferences(tap: tokens) }
+
                 Text("Updates").font(.headline)
 
                 // WHAT THE INTERVAL IS, and it is on the window rather than in a

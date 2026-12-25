@@ -118,6 +118,11 @@ public final class ServingModel {
     /// `main.swift` for the construction and for the launch recovery.
     private let governance: ProcessGovernance?
 
+    /// Counts the tokens the agents report. `nil` counts none, which is what
+    /// every test gets that is not about tokens: the real one opens a socket and
+    /// reads the user's own counts.
+    let tokens: TokenTap?
+
     /// Whether coffee-bar comes back after a reboot (issue #48).
     ///
     /// **The default is the REAL installer, like the listener's and unlike
@@ -1497,6 +1502,7 @@ public final class ServingModel {
                 awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                 safetyTimeout: TimeInterval = 5,
                 governance: ProcessGovernance? = nil,
+                tokens: TokenTap? = nil,
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
                 loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.holder = holder
@@ -1515,6 +1521,7 @@ public final class ServingModel {
         self.awakeNow = awakeNow
         self.safetyTimeout = safetyTimeout
         self.governance = governance
+        self.tokens = tokens
         self.updates = updates
         self.loginItem = loginItem
         self.reading = reader.read()
@@ -2638,6 +2645,12 @@ public final class ServingModel {
             protectedAgentPIDs: Set(sessions.compactMap(\.pid)),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
+
+        // The clock that counts sleep, and not `moment.awake`: what the battery
+        // loses while the Mac sleeps belongs to nobody's work.
+        if forceAdvisory { tokens?.readSettings() }
+        tokens?.tick(sessions: sessions, holding: Set(holds.map(\.session.id)),
+                     source: reading.source, at: monotonicNow())
     }
 
     /// The battery floor, in two halves that must not be confused.
@@ -2898,6 +2911,9 @@ public final class ServingModel {
         listener.serveStatus { [weak self] in
             MainActor.assumeIsolated { self?.ingestStatus(version: version) }
         }
+
+        // Before the line below can throw: the two sockets are independent.
+        tokens?.readSettings()
 
         guard !listenerStarted else { return }
         // `assumeIsolated` is sound here ONLY because the listener delivers on

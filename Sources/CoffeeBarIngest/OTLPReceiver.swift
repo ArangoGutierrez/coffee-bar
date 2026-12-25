@@ -6,10 +6,21 @@ import Network
 
 /// Receives metrics exports. What a message says is `OTLPMetrics`' business.
 public protocol OTLPReceiving: AnyObject, Sendable {
-    /// `onMessage` gets each message as it was sent, on the main thread.
-    func start(onMessage: @escaping @Sendable (Data) -> Void) throws
+    /// `onMessage` gets each message as it was sent. `onChange` is called when
+    /// `isReady` or `failure` has a new answer, which the system gives after
+    /// this returned, and not for `stop`. Both are called on the main thread.
+    func start(onChange: @escaping @Sendable () -> Void,
+               onMessage: @escaping @Sendable (Data) -> Void) throws
     func stop()
     var isReady: Bool { get }
+    /// Why it is not open, where the system said more than that.
+    var failure: OTLPReceiverError? { get }
+}
+
+extension OTLPReceiving {
+    public func start(onMessage: @escaping @Sendable (Data) -> Void) throws {
+        try start(onChange: {}, onMessage: onMessage)
+    }
 }
 
 /// Claude Code's metrics, over gRPC on a unix socket only this user can reach.
@@ -44,13 +55,16 @@ public final class UnixOTLPReceiver: OTLPReceiving {
     }
 
     public var isReady: Bool { socket.isReady }
+    /// `start` throws what can be said about a socket.
+    public var failure: OTLPReceiverError? { nil }
     var activeConnectionCount: Int { socket.activeConnectionCount }
 
-    public func start(onMessage: @escaping @Sendable (Data) -> Void) throws {
+    public func start(onChange: @escaping @Sendable () -> Void,
+                      onMessage: @escaping @Sendable (Data) -> Void) throws {
         try socket.start(onConnection: { [weak self] connection in
             guard let self else { connection.cancel(); return }
             serve(connection, onMessage: onMessage)
-        }, onRefused: { $0.cancel() })
+        }, onRefused: { $0.cancel() }, onChange: onChange)
     }
 
     public func stop() { socket.stop() }

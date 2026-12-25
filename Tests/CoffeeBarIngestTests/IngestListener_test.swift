@@ -381,6 +381,21 @@ func pump(until condition: () -> Bool, seconds: TimeInterval = pumpBudget) {
     }
 }
 
+/// What a callback said, in order, and how often it said it off the main thread.
+final class Said: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private var strays = 0
+
+    func add(_ line: String) {
+        lock.lock(); defer { lock.unlock() }
+        lines.append(line)
+        if !Thread.isMainThread { strays += 1 }
+    }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
+    var offMain: Int { lock.lock(); defer { lock.unlock() }; return strays }
+}
+
 /// Waits for the listener to bind, and SAYS SO when it does not.
 ///
 /// Every test below needs a bound socket before it can measure anything. When

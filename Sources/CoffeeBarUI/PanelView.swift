@@ -324,6 +324,16 @@ public struct PanelView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
+            if let tokens = model.tokens, tokens.isShown {
+                Divider()
+                TokenPanelSection(tap: tokens) {
+                    // First, for the reason the Preferences button gives: this
+                    // panel does not close by itself when a window opens.
+                    dismiss()
+                    TokenDetailsWindow.shared.show(tokens)
+                }
+            }
+
             Divider()
 
             Text("Waiting on you").font(.headline)

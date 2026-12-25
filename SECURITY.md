@@ -211,9 +211,11 @@ Four facts back the network claim, all checkable from a clone:
   `parameters.requiredLocalEndpoint = .unix(path: path)` before starting it, so
   it answers on a unix socket and never on an IP endpoint. One other file builds
   a listener: `LoopbackOTLPReceiver.swift`, for Codex, which refuses a unix
-  socket. It may name one address, 127.0.0.1, and nothing in the app starts it. `connect(` is called
-  twice in `Sources/`, in that file and in the `coffeebar-hook` shim, both on
-  `sockaddr_un`: a filesystem path, never an IP address or a host name.
+  socket. It may name one address, 127.0.0.1, and it listens only while **Count
+  Codex tokens** is on in Preferences. That is off until you turn it on.
+- **What connects is bound to the filesystem too.** `connect(` is called twice
+  in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar-hook` shim, both
+  on `sockaddr_un`: a filesystem path, never an IP address or a host name.
 - `Package.swift` declares no external package dependencies, so no third-party
   code is fetched or linked, and none of it can open a socket on coffee-bar's
   behalf. That is unchanged by the update check, which is why it was built out

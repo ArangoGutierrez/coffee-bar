@@ -29,12 +29,14 @@ extension ServingModel {
                      monotonicNow: @escaping @Sendable () -> TimeInterval = { SystemMonotonicClock.now() },
                      awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                      governance: ProcessGovernance? = nil,
+                     tokens: TokenTap? = nil,
                      updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
                      loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.init(holder: holder, reader: reader, floorSleep: nil, health: health, helper: helper,
                   registration: registration, removal: removal, sleepHold: sleepHold,
                   settings: settings, listener: listener, policy: policy, now: now,
-                  monotonicNow: monotonicNow, awakeNow: awakeNow, governance: governance, updates: updates,
+                  monotonicNow: monotonicNow, awakeNow: awakeNow, governance: governance, tokens: tokens,
+                  updates: updates,
                   loginItem: loginItem)
     }
 }

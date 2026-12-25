@@ -186,6 +186,11 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/ServingModel.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
+    "Sources/CoffeeBarUI/TokenDetailsView.swift",
+    "Sources/CoffeeBarUI/TokenPanelSection.swift",
+    "Sources/CoffeeBarUI/TokenPreferences.swift",
+    "Sources/CoffeeBarUI/TokenTap.swift",
+    "Sources/CoffeeBarUI/TokenText.swift",
     "Sources/CoffeeBarUI/UpdateCheck.swift",
     "Sources/CoffeeBarUI/UpdateChecker.swift",
 ]
@@ -1030,6 +1035,32 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         main.swift does not tell the model that the Mac woke, so somebody who \
         opens the lid below the floor gets a countdown and not five minutes.
         """)
+}
+
+@Test func theAppCountsTokensAndKeepsTheLastMinute() throws {
+    // `ServingModel` counts nothing when it is given no counter, so forgetting
+    // this line compiles, passes every other test and ships a feature that is
+    // not there.
+    let files = try appLayerSources()
+    let main = try #require(files.first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    #expect(code.contains("let tokens = TokenTap()"))
+    #expect(code.contains("tokens: tokens)"))
+    let quit = try #require(braceBlock(after: "NSApplication.willTerminateNotification", in: code))
+    #expect(quit.block.contains("tokens.save()"), "up to a minute of counts is lost at every quit")
+
+    // Both windows draw it, and only where there is a counter.
+    for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
+                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)")] {
+        let source = try #require(files.first { $0.lastPathComponent == file })
+        #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
+                "\(file) does not show the counter")
+    }
+    // A window that opens under the panel is a button that did nothing.
+    let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" })
+    #expect(swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
+        .filter { !$0.isWhitespace }
+        .contains("dismiss()TokenDetailsWindow.shared.show(tokens)"))
 }
 
 @Test func theInputReadingCountsEveryKindOfInput() throws {
