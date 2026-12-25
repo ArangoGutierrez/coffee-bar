@@ -84,6 +84,11 @@ local activity bridge. A timed manual hold is available for other apps.
   closing the lid stops the work. The answer carries no session identity, no
   working directory and no message text. It does carry the reasons that agents
   gave for their requests, as they wrote them.
+- [Makes room](docs/QUICKSTART.md#optional-make-room-for-the-agents) when memory
+  runs low while an agent works: it offers to quit apps that you listed and are not
+  using, and to open them again afterwards. Nothing quits without your click, and
+  nothing is forced. On battery it can slow the same apps down instead. The list is
+  empty until you fill it, and no agent can read it.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: a quick start at the first launch, and

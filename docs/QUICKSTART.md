@@ -459,8 +459,45 @@ from there: agents start their MCP servers outside of that sandbox.
 - **Revoke** in the panel ends one request and refuses new ones for an hour.
   **Allow** ends that early.
 - A request never changes the lid, the floor or the position of the control. It
-  does count as an agent at work, so with **Quiet everything else** on, the apps
-  you named are slowed down while it lasts and the Mac is on battery.
+  does count as an agent at work, so it can bring up the offer to
+  [make room](#optional-make-room-for-the-agents), and with **Quiet everything
+  else** on, the apps you listed are slowed down while it lasts and the Mac is on
+  battery.
+
+## Optional: make room for the agents
+
+A build on a Mac that is short of memory is slow for everybody. Under **Focus** in
+Preferences, list the apps that you can do without while an agent works. Open the
+app, then pick it from **Add an app**. The list is empty until you do, and no agent
+can read or change it.
+
+Finder and other parts of macOS, terminals, editors, the apps of the agents and
+container apps cannot be listed. Agents work in those.
+
+### When memory runs low
+
+macOS says when memory is short. If an agent works then, or has asked for the Mac,
+the panel offers to quit the listed apps that you have not used for 10 minutes, and
+the cup gets a dot.
+
+- **Quit** asks each app as its own Quit command does. One with unsaved work asks
+  you, and stays open until you answer. coffee-bar forces none. After 30 seconds
+  the panel names those that are still open.
+- **Not now** keeps the offer away for an hour.
+- When no agent has needed the Mac for 5 minutes, the panel offers to open the apps
+  again, behind your other windows. **Leave closed** forgets them. The offer
+  survives a restart of coffee-bar.
+
+These are never offered: the app in front, an app that keeps the Mac or its screen
+awake, as a call, a film or music does, and an app that runs an agent, that an agent
+started, or that a request names.
+
+### On battery
+
+**Quiet everything else** slows the listed apps down while an agent works or has
+asked for the Mac, with everything they started. The app in front keeps its speed,
+and one that you go to gets it back at once. The others get it back when the work
+ends, when you connect power, or when you turn the switch off.
 
 ## Optional: lid-closed mode
 
@@ -676,7 +713,8 @@ need nothing installed:
 coffee-bar can change here. It is documented rather than fixed.
 
 The panel holds the Serving control, a battery line, the Waiting on you list,
-the version, Preferences…, and Quit.
+the version, Preferences…, and Quit. A dot on the cup means that it also holds an
+[offer to make room](#optional-make-room-for-the-agents).
 
 Display, Battery floor and Quiet everything else live in the Preferences window.
 Open it with Preferences… at the foot of the panel, or with ⌘, once coffee-bar is
@@ -687,7 +725,8 @@ frontmost.
 | Serving | The panel | Whether to hold at all. Off is an absolute veto. |
 | Display | Preferences | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Preferences | How much battery a hold may spend. |
-| Quiet everything else | Preferences | Whether processes you have named are demoted while an agent works or has asked for the Mac. |
+| The list under Focus | Preferences | Which apps coffee-bar may offer to quit or slow down. Empty until you add one. |
+| Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
 The Battery floor control ships at 15%.

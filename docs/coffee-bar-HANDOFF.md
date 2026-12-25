@@ -511,7 +511,7 @@ demotes only while ALL of these hold, and restores when ANY of them stops:
 |---|---|---|
 | 1 | the machine is on battery | `PowerReading.source` |
 | 2 | at least one agent session is working | `AttentionList.working(from:)` |
-| 3 | the demotable set is non-empty | `SettingsKey.demotableProcessNames` |
+| 3 | the user has listed an app | `SettingsKey.listedApplications`, or `SettingsKey.demotableProcessNames` |
 | 4 | the "Quiet everything else" switch is on | `SettingsKey.quietEverythingElse` |
 
 Conditions 3 and 4 are **two separate opt-ins**, and both default to off. §2.3 makes the
@@ -551,6 +551,12 @@ of them survived a whole commit.
 crash for free: the state lives on the task that dies.
 
 #### The two sets
+
+**Since v0.4.0 the list in Preferences comes first.** It holds bundle identifiers, and a
+listed app is slowed down with every process it started. The names below are the older way:
+they still count, and nobody needs the command any more. An agent is known by the path of
+its program too, and not only by the process that a hook names. The reach and the limits are
+in [ACCEPTED-RISKS.md](ACCEPTED-RISKS.md).
 
 The rule is one sentence, and `DemotionPolicy` is the only place it is written:
 

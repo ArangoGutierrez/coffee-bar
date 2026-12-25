@@ -28,24 +28,21 @@ production caller. `ServingModel.refresh()` reconciles on every 30-second tick, 
 `Sources/CoffeeBarApp/main.swift` calls `restoreDemotedProcesses()` at launch and again on
 `NSApplication.willTerminateNotification`.
 
-**Nothing is demotable until the user names something.** coffee-bar demotes a process only
+**Nothing is demotable until the user lists something.** coffee-bar demotes a process only
 while ALL FOUR of these hold: the machine is on battery, at least one agent session is
-working or a request is in force, the demotable set is non-empty, and the "Quiet everything
-else" switch is on. The
-set defaults to empty and the switch defaults to off, so a user who has changed neither
-carries none of the exposure below.
+working or a request is in force, the user has listed an app, and the "Quiet everything
+else" switch is on. The list defaults to empty and the switch defaults to off, so a user who
+has changed neither carries none of the exposure below.
 
-**Applications only.** Enumeration is `NSWorkspace.shared.runningApplications`, not
-`proc_listpids`. A headless process — a compiler, a test runner, a container daemon —
-appears nowhere in that list and cannot be demoted by this build. That is a deliberate
-bound on the blast radius: an app that silently demoted a compile job would be uninstalled
-the same day.
+**Listed apps and what they started.** A listed app is slowed down with every process below
+it, because the helpers of a browser do its work. A compiler, a test runner or a container
+daemon that no listed app started is not touched. Terminals, editors, the apps of the agents
+and container apps cannot be listed at all, since that is where such work starts.
 
-**The tracked-agent deny rule knows only agents that say who they are.** `DemotionPolicy` is
-given the processes of the sessions, and a session has one only when its hooks run
-`coffeebar hook`, which sends it. The `curl` line sends none. A user who wired that line and
-names an agent's own process in their demotable set is therefore not protected by that rule.
-The other eight rules still apply.
+**An agent is known by its program or by its hook.** The process a hook or a request names,
+every program with `claude`, `codex` or `cursor-agent` in its path, whatever those started
+and whatever started them are left alone, also inside a listed app. An agent that is neither
+is not known, and would be slowed down with a listed app that runs it.
 
 **Behaviour.** `ProcGovernor` demotes processes coffee-bar does not own. A
 demotion applied to a foreign process is state on THAT process, so it outlives whatever
@@ -71,8 +68,31 @@ proving the victim is still demoted, then a later run clearing the bit.
 `Tests/CoffeeBarPowerTests/DemotionCrashPath_test.swift` records the underlying hazard.
 
 **Reopen when.** coffee-bar demotes processes by default rather than by opt-in, or a user
-reports a process that stayed slow after a crash, or enumeration widens past
-`NSWorkspace` to reach headless processes.
+reports a process that stayed slow after a crash, or processes that no listed app started
+are reached.
+
+## Making room does not see everything an app does (v0.4.0)
+
+**Behaviour.** What belongs to an app is what the app started. macOS starts some helpers
+itself, and to coffee-bar they belong to nobody:
+
+- The pages of Safari and of other apps built on WebKit, and other XPC services. **Quiet
+  everything else** slows the app down and not those.
+- An app that an agent opened with `open`. If the user listed that app, coffee-bar can offer
+  to quit it while the agent still uses it.
+
+Whether an app is in use is a guess too. It counts as used while it is in front and for 10
+minutes after, and as busy while it keeps the Mac or the screen awake. A download or an
+export in the background that holds neither is not seen.
+
+**Why accepted.** Nothing quits without a click on a line that names the app, and it is asked
+as its own Quit command asks it, so it can say what is unfinished and stay open. An app that
+is slowed down too little only costs battery.
+
+**Guard.** `Tests/CoffeeBarUITests/MakeRoom_test.swift` holds that a click acts on what it
+named and nothing else, and `nothingInTheAppForcesAnotherAppToQuit` that no app is forced.
+
+**Reopen when.** An app is quit without a click, or macOS says who an XPC service works for.
 
 ## Work that Auto cannot see (audit v0.4.0)
 
@@ -120,10 +140,11 @@ Off and the battery floor win over it, and **Revoke** ends it and refuses every
 new one for an hour. A request does not reach the lid, the floor or the position
 of the control.
 
-It reaches one thing beside sleep. It counts as an agent at work, so on battery
-the apps that the user named under **Quiet everything else** are slowed down for
-as long as it lasts. The user chose the apps and the switch, no request can add
-one, and they are put back when the request ends.
+It reaches one thing beside sleep. It counts as an agent at work. On battery, with
+**Quiet everything else** on, the apps that the user listed are slowed down for as
+long as it lasts, and are put back when it ends. When memory is low, the user is
+offered to quit them. The user chose the apps and the switch, no request can add
+one, and nothing quits without a click.
 
 **Guard.** `Tests/CoffeeBarCoreTests/LeaseBook_test.swift` holds the limits, and
 `offEndsEveryRequestAndRefusesTheNext`, `theFloorEndsEveryRequestForGood` and

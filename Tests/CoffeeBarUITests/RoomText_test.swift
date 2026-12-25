@@ -30,6 +30,7 @@ private func gone(_ name: String) -> QuitApp {
         words: "Quit Music and Browser to make room for the agents? They have not been used for 10 minutes, and "
             + "coffee-bar offers to open them again afterwards.",
         yes: "Quit 2 apps", no: "Not now"))
+    #expect(RoomText.of(.quit([app("Music"), app("Music", 2)])).yes == "Quit Music", "two copies of one app")
 }
 
 @Test func theWaitHasNothingToClick() {

@@ -630,6 +630,10 @@ private let productConstants: [String: Double] = [
     "FloorSleepGate.requiredIdle": FloorSleepGate.requiredIdle,
     "FloorSleepGate.warningLength": FloorSleepGate.warningLength,
     "FloorSleepGate.postponement": FloorSleepGate.postponement,
+    "RoomKeeper.unused": RoomKeeper.unused,
+    "RoomKeeper.silence": RoomKeeper.silence,
+    "RoomKeeper.patience": RoomKeeper.patience,
+    "RoomKeeper.idle": RoomKeeper.idle,
 ]
 
 private let secondsPerUnit: [String: Double] = ["second": 1, "minute": 60, "hour": 3600]

@@ -326,8 +326,9 @@ working, how many are waiting on you, the power source, the charge and the
 battery floor, how short macOS says memory is, how busy the processors are and how
 hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
 awake with the time each has left, one word for the hook health of each tool, and whether
-this process is answering on the socket, and whether a new request would be
-refused. An agent can poll it to find out what coffee-bar is doing. Nothing on the
+this process is answering on the socket, whether a new request would be
+refused, and how many apps the panel offers you to quit, as a number without
+names. An agent can poll it to find out what coffee-bar is doing. Nothing on the
 socket reaches an agent that did not go and read it.
 
 The command is
@@ -359,8 +360,9 @@ bounds it now:
   in the panel and in `/status`, and written to no file and no log. An agent can
   put anything there, so read a reason as a claim and not as a fact.
 - **One effect beside sleep.** A request counts as an agent at work. If you turned
-  **Quiet everything else** on, the apps you named are slowed down on battery while
-  the request lasts, as they are while an agent works. No request can add an app.
+  **Quiet everything else** on, the apps you listed are slowed down on battery while
+  the request lasts, as they are while an agent works. When memory is low, the panel
+  offers you to quit them. No request can add an app, see the list or click.
 - A request can name a process, and then it ends when that process does. The one
   that asks is known too when it is an MCP server, and ends a request that names no
   other. coffee-bar looks up when a process started and does nothing else with it.
@@ -419,6 +421,31 @@ the code rather than of how it is currently called:
 
 If a future release lets an agent change anything else through this socket, that
 is a new commitment and it is written here first.
+
+### It touches other apps only from your list, and quits none without a click
+
+Under **Focus** in Preferences you can list apps that may make room for an agent. The
+list is empty until you add one, and nothing that comes through a socket can read or
+change it. This is what coffee-bar does with it, and its limits:
+
+- **It asks an app to quit when you click a line that names it**, the way the app's own
+  Quit command does. The app can refuse. There is no force: the code has no call for it,
+  and a test holds that.
+- **With Quiet everything else on, it slows listed apps down on battery** while an agent
+  works. That is a priority that macOS lets every program set on processes of the same
+  user. It ends with the work, and a list on the disk undoes it after a crash.
+- **To do this it reads what runs.** Of each app: its identifier, its name, its process
+  number, whether it is in the Dock and which one is in front. Of each process: its
+  number, the process that started it and the path of its program, to find what belongs
+  to an app and what is an agent. And which processes keep the Mac or the screen awake.
+  It never reads the arguments of a process, its windows or its memory. macOS asks you
+  for no permission, because each of these is open to every program that runs as you.
+- **What it writes is short.** The identifiers on your list, in the preferences of the
+  app. The identifier, the name and the time of each app that it quit for you, in
+  `~/Library/Application Support/coffee-bar/state/quit-apps.json`, mode `0600`, until the
+  app runs again or you choose **Leave closed**. The number and the name of each process
+  that it slowed down, in `demotion-journal.json` beside it, until that is undone. None
+  of it leaves the Mac.
 
 ### It never elevates its own privilege
 
