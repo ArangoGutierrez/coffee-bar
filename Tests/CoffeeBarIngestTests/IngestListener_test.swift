@@ -2078,6 +2078,7 @@ private let readFixture = IngestStatus(
     version: "0.3.0-fixture", intent: .serve, standing: .auto, holding: true, because: .on,
     working: 2, attention: 1,
     power: .init(source: .battery, charge: 64, floor: 15), memoryPressure: .warning,
+    heavyWork: HeavyWork(memory: .warning, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true,
     leases: [.init(id: "7f3a", holder: "Codex", reason: "release build", secondsLeft: 540)],
     requestsPausedFor: 1_200,
     hookHealth: .missing(["Stop"]), hooks: [.claudeCode: .missing(["Stop"]), .codex: .wired],
@@ -2166,7 +2167,7 @@ private let readFixture = IngestStatus(
 
     #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "standing", "holding",
                                  "because", "working", "attention", "power", "memoryPressure",
-                                 "leases", "requestsPausedFor", "hookHealth", "hooks",
+                                 "heavyWork", "lidCausesSleep", "leases", "requestsPausedFor", "hookHealth", "hooks",
                                  "listening"], """
         the read payload publishes \(object.keys.sorted()). Every key on this \
         channel is readable by anything running as this user, so the set is \
@@ -2177,6 +2178,8 @@ private let readFixture = IngestStatus(
 
     let power = try #require(object["power"] as? [String: Any])
     #expect(Set(power.keys) == ["source", "charge", "floor"])
+    let heavy = try #require(object["heavyWork"] as? [String: Any])
+    #expect(Set(heavy.keys) == ["room", "against", "loadPerCore", "heat"])
     // The words of the agent that asked, and nothing that says which session.
     let lease = try #require((object["leases"] as? [[String: Any]])?.first)
     #expect(Set(lease.keys) == ["id", "holder", "reason", "secondsLeft"])

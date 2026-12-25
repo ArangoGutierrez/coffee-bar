@@ -70,6 +70,11 @@ session in the same process (`reason`, when it ends), which tool call it is abou
 (`tool_name`, `tool_use_id`), the kind of a notification (`notification_type`),
 and the `type` and `status` of each entry in `background_tasks`.
 
+The `curl` line in the quick start sends the payload and nothing more. The hook
+command also sends the number and the start time of the process it ran under, which
+is the agent. coffee-bar uses that to notice that an agent was killed, and never to
+slow that process down.
+
 Everything else in a payload is dropped where it is decoded: prompts, replies,
 command lines, error output, the text of a notification, and the description of a
 background task. Tests hold that against recorded payloads which carry all of
@@ -318,8 +323,9 @@ returns coffee-bar's own state as JSON: a schema version, the version string the
 panel shows, the control position you chose and the one that applies when On
 ends, whether an assertion is held right now and why, how many sessions are
 working, how many are waiting on you, the power source, the charge and the
-battery floor, how short macOS says memory is, the requests to stay awake with
-the time each has left, one word for the hook health of each tool, and whether
+battery floor, how short macOS says memory is, how busy the processors are and how
+hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
+awake with the time each has left, one word for the hook health of each tool, and whether
 this process is answering on the socket. An agent can poll it to find out what
 coffee-bar is doing. Nothing reaches an agent that did not go and read it.
 

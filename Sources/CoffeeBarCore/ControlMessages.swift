@@ -68,11 +68,15 @@ public struct ControlAnswer: Codable, Equatable, Sendable {
     public private(set) var charge: Int?
     public private(set) var floor: Int?
     public private(set) var problem: String?
+    /// With a lease: whether closing the lid would end the work all the same. A
+    /// lease keeps an idle Mac awake, and no lease can hold a closed one.
+    public private(set) var lidCausesSleep: Bool?
 
     private init(_ result: Result) { self.result = result }
 
-    public static func granted(id: String, seconds: Int) -> Self {
+    public static func granted(id: String, seconds: Int, lidCausesSleep: Bool?) -> Self {
         var answer = Self(.granted)
+        answer.lidCausesSleep = lidCausesSleep
         answer.id = id
         answer.seconds = seconds
         return answer

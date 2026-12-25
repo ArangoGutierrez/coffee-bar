@@ -125,7 +125,7 @@ public final class ServingModel {
     /// What agents asked for. `LeaseBook` has the rules.
     private var requests = LeaseBook()
     private let processes: any ProcessInspecting
-    private let memory: any MemoryPressureReading
+    private let machine: any MachineReading
 
     /// Whether coffee-bar comes back after a reboot (issue #48).
     ///
@@ -1474,11 +1474,14 @@ public final class ServingModel {
     func ingestStatus(version: String) -> IngestStatus {
         // Somebody can ask before the first tick, and nothing is known then.
         if !hasAdvisorySnapshot { refresh() }
+        let pressure = machine.pressure()
         return IngestStatus(
             version: version, intent: intent, standing: controller.standingIntent,
             holding: isServing, because: cause, working: working.count, attention: attention.count,
             power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
-            memoryPressure: memory.pressure(),
+            memoryPressure: pressure,
+            heavyWork: HeavyWork(memory: pressure, loadPerCore: machine.loadPerCore(), heat: machine.heat()),
+            lidCausesSleep: machine.lidCausesSleep(),
             leases: requests.leases.map {
                 .init(id: $0.id, holder: $0.holder, reason: $0.reason, secondsLeft: secondsLeft(until: $0.ends))
             },
@@ -1533,7 +1536,7 @@ public final class ServingModel {
                 refresh(forceAdvisory: false)
                 return .refused(.notHeld)
             }
-            return .granted(id: lease.id, seconds: secondsLeft(until: lease.ends))
+            return .granted(id: lease.id, seconds: secondsLeft(until: lease.ends), lidCausesSleep: machine.lidCausesSleep())
         }
     }
 
@@ -1601,7 +1604,7 @@ public final class ServingModel {
                 governance: ProcessGovernance? = nil,
                 tokens: TokenTap? = nil,
                 processes: any ProcessInspecting = SystemProcessInspector(),
-                memory: any MemoryPressureReading = SystemMemoryPressure(),
+                machine: any MachineReading = SystemMachine(),
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
                 loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.holder = holder
@@ -1622,7 +1625,7 @@ public final class ServingModel {
         self.governance = governance
         self.tokens = tokens
         self.processes = processes
-        self.memory = memory
+        self.machine = machine
         self.updates = updates
         self.loginItem = loginItem
         self.reading = reader.read()

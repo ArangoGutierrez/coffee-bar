@@ -53,7 +53,7 @@ private func object(in response: String) throws -> [String: String] {
 }
 
 @Test func aRequestToHoldReachesTheAppAndItsAnswerComesBack() throws {
-    let desk = Desk(.granted(id: "7f3a", seconds: 600))
+    let desk = Desk(.granted(id: "7f3a", seconds: 600, lidCausesSleep: nil))
     try serving(desk) { path, events in
         let response = try rawExchange(call("/hold", goodHold), to: path)
         #expect(response.hasPrefix("HTTP/1.1 200 OK\r\n"), "\(response)")

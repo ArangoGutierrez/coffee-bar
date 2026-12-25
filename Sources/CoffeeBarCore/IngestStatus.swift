@@ -110,6 +110,10 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public let attention: Int
     public let power: Power
     public let memoryPressure: MemoryPressure
+    public let heavyWork: HeavyWork
+    /// Whether closing the lid would put this Mac to sleep now, held awake or
+    /// not. Left out on a Mac without a lid.
+    public let lidCausesSleep: Bool?
     public let leases: [Request]
     /// Left out unless the user has paused the requests.
     public let requestsPausedFor: Int?
@@ -125,7 +129,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// could choose it could publish a shape it does not produce.
     public init(version: String, intent: UserIntent, standing: UserIntent, holding: Bool,
                 because: Cause, working: Int, attention: Int, power: Power,
-                memoryPressure: MemoryPressure, leases: [Request], requestsPausedFor: Int?,
+                memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?, leases: [Request], requestsPausedFor: Int?,
                 hookHealth: HookHealthStatus, hooks: [AgentTool: HookHealthStatus],
                 listening: Bool) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -138,15 +142,12 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         self.attention = attention
         self.power = power
         self.memoryPressure = memoryPressure
+        self.heavyWork = heavyWork
+        self.lidCausesSleep = lidCausesSleep
         self.leases = leases
         self.requestsPausedFor = requestsPausedFor
         self.hookHealth = HookChannel(hookHealth)
         self.hooks = Dictionary(uniqueKeysWithValues: hooks.map { ($0.key.shimName, HookChannel($0.value)) })
         self.listening = listening
     }
-}
-
-/// How short macOS says that memory is.
-public enum MemoryPressure: String, Codable, CaseIterable, Sendable {
-    case normal, warning, critical, unknown
 }

@@ -791,6 +791,13 @@ private final class FakeSettings: SettingsStoring, @unchecked Sendable {
     }
 }
 
+private struct NoLid: MachineReading {
+    func pressure() -> MemoryPressure { .normal }
+    func loadPerCore() -> Double? { nil }
+    func heat() -> MachineHeat { .nominal }
+    func lidCausesSleep() -> Bool? { nil }
+}
+
 @MainActor
 private func makeModel(fixture: Fixture, settings: FakeSettings,
                        source: PowerSource = .battery) -> ServingModel {
@@ -799,7 +806,8 @@ private func makeModel(fixture: Fixture, settings: FakeSettings,
                  health: WiredHooks(),
                  settings: settings,
                  listener: NoIngest(),
-                 governance: fixture.governance)
+                 governance: fixture.governance,
+                 machine: NoLid())
 }
 
 /// One tool call from an agent, which `SessionHub` turns into a WORKING
@@ -939,7 +947,7 @@ private func aToolCall(session: String = "s1") -> HookEvent {
             settings: FakeSettings([SettingsKey.quietEverythingElse: true,
                                     SettingsKey.demotableProcessNames: ["Slack"]]))
         let request = try LeaseRequest(id: "a", holder: "Codex", reason: "tests", seconds: 600)
-        #expect(model.answer(.hold(request)) == .granted(id: "a", seconds: 600))
+        #expect(model.answer(.hold(request)) == .granted(id: "a", seconds: 600, lidCausesSleep: nil))
         #expect(fixture.kernel.demoted == [slackPID])
         _ = model.answer(.release(id: "a"))
         #expect(fixture.kernel.restored == [slackPID])

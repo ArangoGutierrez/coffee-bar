@@ -51,7 +51,12 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
     func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
 }
 
-private struct Memory: MemoryPressureReading { func pressure() -> MemoryPressure { .warning } }
+private struct Machine: MachineReading {
+    func pressure() -> MemoryPressure { .warning }
+    func loadPerCore() -> Double? { 1.5 }
+    func heat() -> MachineHeat { .fair }
+    func lidCausesSleep() -> Bool? { true }
+}
 
 private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 }
 
@@ -65,7 +70,7 @@ private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 
         model = ServingModel(holder: holder, reader: reader, health: Hooks(), settings: settings,
                              listener: listener, now: { Date(timeIntervalSince1970: clock.now) },
                              monotonicNow: { clock.now }, awakeNow: { clock.now },
-                             processes: processes, memory: Memory())
+                             processes: processes, machine: Machine())
     }
 
     var status: IngestStatus { model.ingestStatus(version: "test") }
@@ -85,6 +90,10 @@ private func hook(_ name: String) -> HookEvent {
     #expect(bench.status.power == .init(source: .ac, charge: 80, floor: 15))
     #expect(bench.status.standing == .auto)
     #expect(bench.status.memoryPressure == .warning)
+    #expect(bench.status.heavyWork.against == [.memory, .processors])
+    #expect(bench.status.heavyWork.loadPerCore == 1.5)
+    #expect(bench.status.heavyWork.heat == .fair)
+    #expect(bench.status.lidCausesSleep == true)
     #expect(bench.status.hooks == ["claude-code": .wired, "codex": .missing])
 
     bench.model.intent = .stop
@@ -150,13 +159,13 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
     try bench.model.startMonitoring(interval: 3_600, version: "test")
     let request = try ask()
     let handler = try #require(bench.listener.answer)
-    #expect(handler(request) == .granted(id: "a", seconds: 600))
+    #expect(handler(request) == .granted(id: "a", seconds: 600, lidCausesSleep: true))
     #expect(bench.model.isServing)
 }
 
 @Test @MainActor func aGrantedRequestHoldsAtOnceAndEndsOnTime() throws {
     let bench = Bench()
-    #expect(bench.model.answer(try ask()) == .granted(id: "a", seconds: 600))
+    #expect(bench.model.answer(try ask()) == .granted(id: "a", seconds: 600, lidCausesSleep: true))
     #expect(bench.model.isServing)
     #expect(bench.status.because == .requests)
     #expect(bench.status.working == 0, "a request is not a session")
@@ -175,7 +184,7 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
     let bench = Bench()
     _ = bench.model.answer(try ask(for: 600))
     bench.clock.now += 100
-    #expect(bench.model.answer(try ask(for: 60)) == .granted(id: "a", seconds: 500))
+    #expect(bench.model.answer(try ask(for: 60)) == .granted(id: "a", seconds: 500, lidCausesSleep: true))
 }
 
 @Test @MainActor func releasingLetsTheMacGoAtOnce() throws {
@@ -209,7 +218,7 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
 @Test @MainActor func underOnThePositionBelowDecides() throws {
     let bench = Bench()
     bench.model.startManualHold(for: 600)
-    #expect(bench.model.answer(try ask(for: 900)) == .granted(id: "a", seconds: 900))
+    #expect(bench.model.answer(try ask(for: 900)) == .granted(id: "a", seconds: 900, lidCausesSleep: true))
     bench.clock.now += 600
     bench.model.refresh()
     #expect(bench.model.intent == .auto)
@@ -323,7 +332,7 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
 
     bench.model.allowRequests()
     #expect(bench.model.requestsPaused == nil)
-    #expect(bench.model.answer(try ask("c")) == .granted(id: "c", seconds: 600))
+    #expect(bench.model.answer(try ask("c")) == .granted(id: "c", seconds: 600, lidCausesSleep: true))
 
     bench.model.revokeLease("b")
     bench.model.revokeLease("c")
