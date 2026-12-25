@@ -43,14 +43,16 @@ five. The hook payloads behind A1 and A2 were captured from Claude Code 2.1.358.
 
 ## Regressions in PR 154
 
-These must be fixed before that PR leaves draft.
+These must be fixed before that PR leaves draft. All four are fixed on the same branch,
+in local commits that are not pushed yet. A second review of those commits found 14 more
+defects, and those are fixed too.
 
-| ID | Severity | Finding | Mark |
-|---|---|---|---|
-| R1 | High | **Upgrading from v0.3.1 stops ingest for good.** v0.3.1 leaves its socket file behind. The new ownership check finds no record for it and throws `alreadyServing` on every launch. The panel tells the user to quit a copy that does not exist. `IngestListener.swift`, the `.stale` case. | Traced |
-| R2 | High | **The battery floor can lock the user out.** At or below the floor on battery, every wake clears the retry limit and asks for sleep again, in every mode including Off, with no warning and no check for a person at the keyboard. Dragging the floor slider past the current charge sleeps the Mac during the drag. Only a charger gets out of it. A test pins this behaviour. | Traced |
-| R3 | High | Nothing tests that the app connects the sleep request. `systemSleep` defaults to `nil`; dropping the argument in `main.swift` disables the feature silently. | Traced |
-| R4 | Medium | `SECURITY.md` says an unreadable charge keeps a lid hold and cites a test that no longer exists. The code now releases it. | Traced |
+| ID | Severity | Finding | Mark | Fixed in |
+|---|---|---|---|---|
+| R1 | High | **Upgrading from v0.3.1 stops ingest for good.** v0.3.1 leaves its socket file behind. The new ownership check finds no record for it and throws `alreadyServing` on every launch. The panel tells the user to quit a copy that does not exist. `IngestListener.swift`, the `.stale` case. | Traced | `b32e85a` |
+| R2 | High | **The battery floor can lock the user out.** At or below the floor on battery, every wake clears the retry limit and asks for sleep again, in every mode including Off, with no warning and no check for a person at the keyboard. Dragging the floor slider past the current charge sleeps the Mac during the drag. Only a charger gets out of it. A test pins this behaviour. | Traced | `445d564`, `2033eb1`, `78db6b6`, `5019826` |
+| R3 | High | Nothing tests that the app connects the sleep request. `systemSleep` defaults to `nil`; dropping the argument in `main.swift` disables the feature silently. | Traced | `2033eb1`, `5019826` |
+| R4 | Medium | `SECURITY.md` says an unreadable charge keeps a lid hold and cites a test that no longer exists. The code now releases it. | Traced | `cd0d8ad` |
 
 ## Published release
 
@@ -70,7 +72,8 @@ These must be fixed before that PR leaves draft.
   formula, so the documented alternative to `curl` cannot be used.
 - **CoffeeBarPower**: a rollback or a refused journal whose `pmset` call fails still
   deletes the journal, so `SleepDisabled` can stay on with nothing left to retry it
-  (Medium, traced). Using the command-line route and the registered helper together can
+  (Medium, traced; fixed in `75be84d` and `a86edb6`). `pmset` can also exit 0 without
+  changing the setting, so the helper now reads the setting back. Using the command-line route and the registered helper together can
   leave a root daemon polling for ever (Medium, reported). No defect was found in the
   helper peer check or in PID-reuse handling.
 - **CoffeeBarProbe**: `revert` does not remove an orphaned watchdog when nothing is
@@ -82,7 +85,10 @@ These must be fixed before that PR leaves draft.
   window does not say so.
 - **CoffeeBarApp**: R3. It never stops its listener on quit, which is what leaves the
   socket file behind for R1.
-- **Tests**: each full run leaves about 20 empty preference files on the developer's Mac;
+- **Tests**: a test process that ends early with exit code 0 reads as a pass. This was
+  seen during this work: a test that ran AppKit's mouse tracking loop ended the process,
+  and `swift test` still returned 0 with no summary line. `ci.yml` relies on the exit code
+  alone (Medium, reproduced). Each full run leaves about 20 empty preference files on the developer's Mac;
   12,818 were present. One test signs a fixture with the real Developer ID key on every
   run. Tests hold 25,173 code lines against 6,270 in Sources, much of it matching source
   text.
