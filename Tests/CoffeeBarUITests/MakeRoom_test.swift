@@ -156,6 +156,33 @@ private final class Bench {
         #expect(bench.desk.file.isEmpty)
     }
 
+    /// Which app is in front is nobody's business until an app is listed.
+    @Test func withoutAListNothingIsRememberedAboutWhatIsInFront() {
+        let bench = Bench(listed: [])
+        bench.room.applicationCameToFront(music.pid)
+        bench.room.applicationCameToFront(mail.pid)
+        bench.time += 1_200
+        bench.settings.setStringArray([music.id], forKey: SettingsKey.listedApplications)
+        bench.tick()
+        #expect(bench.room.offer == nil, "it knows since when Music was not used")
+        bench.tick(after: 600)
+        #expect(bench.room.offer == .quit([music]))
+    }
+
+    /// What was used while nothing was listed is not known, so the time before that must
+    /// not count as unused.
+    @Test func anEmptiedListForgetsWhenTheAppsWereUsed() {
+        let bench = Bench(listed: [music.id])
+        bench.tick()
+        bench.settings.setStringArray([], forKey: SettingsKey.listedApplications)
+        bench.time += 1_200
+        bench.room.applicationCameToFront(music.pid)
+        bench.room.applicationCameToFront(mail.pid)
+        bench.settings.setStringArray([music.id], forKey: SettingsKey.listedApplications)
+        bench.tick()
+        #expect(bench.room.offer == nil, "Music was in front a moment ago")
+    }
+
     @Test func aClickQuitsNothingThatTheUserWentBackToMeanwhile() async {
         let bench = Bench.offering()
         bench.room.applicationCameToFront(music.pid)

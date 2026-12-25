@@ -180,6 +180,12 @@ public struct RoomKeeper: Sendable {
         visit(pid, time: time)
     }
 
+    /// Nobody looks from here on, so what is known about the use of the apps gets old.
+    public mutating func forgetUse() {
+        lastUsed = [:]
+        front = nil
+    }
+
     /// These apps are about to be asked to quit.
     public mutating func asked(_ apps: [RunningApp], at date: Date, time: TimeInterval) {
         let asked = Set(apps.map(\.pid))

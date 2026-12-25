@@ -81,6 +81,8 @@ public final class MakeRoom {
     }
 
     func applicationCameToFront(_ pid: pid_t) {
+        readList()
+        guard isWatching else { return keeper.forgetUse() }
         keeper.applicationCameToFront(pid, time: now())
         publish()
     }
@@ -178,11 +180,14 @@ public final class MakeRoom {
         listed = ids.map { ListedApp(id: $0, name: ListedApps.shownName(control.name(of: $0), of: $0)) }
     }
 
+    /// Most people list nothing. Then nothing is looked at, and nothing is remembered
+    /// about the apps they use.
+    private var isWatching: Bool { !listed.isEmpty || !keeper.isIdle }
+
     private func look() {
         readList()
         let listed = Set(listed.map(\.id))
-        // Most people list nothing, and then there is nothing to look for.
-        guard !listed.isEmpty || !keeper.isIdle else { return publish() }
+        guard isWatching else { return publish() }
         lazy var table = processes.processTable()
         lazy var family = table.family(ofAgents: need.agents)
         lazy var started = table.startedByAgents(need.agents)
