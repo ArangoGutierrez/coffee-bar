@@ -57,6 +57,10 @@ public struct ProcSnapshot: Equatable, Sendable {
     public let name: String
     public let flags: UInt32
 
+    /// This process has started a program (`PROC_FLAG_EXEC`). One that has not is
+    /// still a copy of the process that started it.
+    public var hasStartedAProgram: Bool { flags & UInt32(PROC_FLAG_EXEC) != 0 }
+
     /// Someone else put this process into darwin background state.
     public var isExternallyBackgrounded: Bool {
         flags & Self.externalDarwinBackground != 0

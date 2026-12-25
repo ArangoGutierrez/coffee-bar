@@ -36,12 +36,24 @@ import CoffeeBarCore
 private struct StubInspector: ProcessInspecting {
     let table: [pid_t: ProcSnapshot]
     var identities: [pid_t: ProcIdentity] = [:]
+    /// What it did shows in the next snapshot, as on a Mac. Without it the table
+    /// shows a process slow for ever.
+    var after: (any RememberingSetter)?
     func coalition(of pid: pid_t) -> String? { nil }
-    func snapshot(of pid: pid_t) -> ProcSnapshot? { table[pid] }
+    func snapshot(of pid: pid_t) -> ProcSnapshot? {
+        guard let was = table[pid], after?.gaveBack(pid) == true else { return table[pid] }
+        return ProcSnapshot(pid: was.pid, uid: was.uid, ppid: was.ppid, pgid: was.pgid, name: was.name,
+                            flags: was.flags & ~ProcSnapshot.externalDarwinBackground)
+    }
     func identity(of pid: pid_t) -> ProcIdentity? { identities[pid] }
     func processTable() -> ProcessTable {
         ProcessTable(table.values.map { ProcessTable.Entry(pid: $0.pid, parent: $0.ppid, path: "") })
     }
+}
+
+/// A setter that knows which processes it gave their speed back.
+private protocol RememberingSetter: DarwinBackgroundSetting {
+    func gaveBack(_ pid: pid_t) -> Bool
 }
 
 private func identity(_ pid: pid_t, startedAt: UInt64 = 1_785_911_481,
@@ -55,7 +67,7 @@ private func identity(_ pid: pid_t, startedAt: UInt64 = 1_785_911_481,
 /// That reading is the ordering proof. Asserting that both things happened would
 /// pass for either order; asserting that the journal already named the pid when
 /// `setpriority` was about to run cannot.
-private final class JournalWatchingSetter: DarwinBackgroundSetting, @unchecked Sendable {
+private final class JournalWatchingSetter: RememberingSetter, @unchecked Sendable {
     private let journalURL: URL
     private let lock = NSLock()
     private var _calls: [(on: Bool, pid: pid_t)] = []
@@ -69,6 +81,7 @@ private final class JournalWatchingSetter: DarwinBackgroundSetting, @unchecked S
 
     var calls: [(on: Bool, pid: pid_t)] { lock.withLock { _calls } }
     var journalNamedThePID: [Bool] { lock.withLock { _journalNamedThePID } }
+    func gaveBack(_ pid: pid_t) -> Bool { result == 0 && calls.last { $0.pid == pid }?.on == false }
 
     func setBackground(_ on: Bool, for pid: pid_t) -> Int32 {
         let onDisk = (try? FileDemotionJournalStore(url: journalURL).load())?.entries ?? []
@@ -97,7 +110,7 @@ private struct FailingJournal: DemotionJournalStoring {
 ///
 /// One recovery can then hold a restore that worked AND a restore that failed,
 /// which is what tells "keep the failures" apart from "keep everything".
-private final class PerPIDSetter: DarwinBackgroundSetting, @unchecked Sendable {
+private final class PerPIDSetter: RememberingSetter, @unchecked Sendable {
     private let results: [pid_t: Int32]
     private let lock = NSLock()
     private var _calls: [(on: Bool, pid: pid_t)] = []
@@ -105,6 +118,7 @@ private final class PerPIDSetter: DarwinBackgroundSetting, @unchecked Sendable {
     init(results: [pid_t: Int32]) { self.results = results }
 
     var calls: [(on: Bool, pid: pid_t)] { lock.withLock { _calls } }
+    func gaveBack(_ pid: pid_t) -> Bool { (results[pid] ?? 0) == 0 && calls.last { $0.pid == pid }?.on == false }
 
     func setBackground(_ on: Bool, for pid: pid_t) -> Int32 {
         lock.withLock { _calls.append((on, pid)) }
@@ -354,13 +368,15 @@ private func flattenedWhitespace(_ text: String) -> String {
         let journal = FileDemotionJournalStore(url: url)
         try journal.append(DemotionEntry(identity: identity(5000), name: "cb-parent", priorFlags: 0x1404010,
                                          demotedAt: Date(timeIntervalSince1970: 1_785_911_500)))
+        let setter = PerPIDSetter(results: [5001: EPERM])
         let governor = ProcGovernor(
             policy: openPolicy([]), journal: journal,
             inspector: StubInspector(
                 table: [5000: snapshot(pid: 5000, name: "cb-parent", flags: 0x1414010),
                         5001: snapshot(pid: 5001, name: "cb-child", flags: 0x1414010, ppid: 5000)],
-                identities: [5000: identity(5000), 5001: identity(5001, startedAt: 1_785_911_600)]),
-            setter: PerPIDSetter(results: [5001: EPERM]))
+                identities: [5000: identity(5000), 5001: identity(5001, startedAt: 1_785_911_600)],
+                after: setter),
+            setter: setter)
         let report = try governor.recover()
         #expect(report.restored == [5000] && report.failed == [5001])
         let kept = try #require(try journal.load()).entries
@@ -494,7 +510,7 @@ private func flattenedWhitespace(_ text: String) -> String {
 
         let governor = ProcGovernor(
             policy: openPolicy([]), journal: store,
-            inspector: StubInspector(table: [5000: demoted], identities: [5000: identity(5000)]),
+            inspector: StubInspector(table: [5000: demoted], identities: [5000: identity(5000)], after: setter),
             setter: setter)
 
         let report = try governor.recover()
@@ -603,7 +619,8 @@ private func flattenedWhitespace(_ text: String) -> String {
             policy: openPolicy(["cb-named"]), journal: store,
             inspector: StubInspector(table: [5000: named, 5001: bystander],
                                      identities: [5000: identity(5000),
-                                                  5001: identity(5001, startedAt: 1_785_911_999)]),
+                                                  5001: identity(5001, startedAt: 1_785_911_999)],
+                                     after: setter),
             setter: setter)
 
         _ = try governor.recover()
@@ -662,7 +679,8 @@ private func flattenedWhitespace(_ text: String) -> String {
             inspector: StubInspector(
                 table: [5000: snapshot(pid: 5000, name: "cb-stubborn", flags: 0x1014010),
                         5001: snapshot(pid: 5001, name: "cb-obliging", flags: 0x1014010)],
-                identities: [5000: identity(5000), 5001: identity(5001)]),
+                identities: [5000: identity(5000), 5001: identity(5001)],
+                after: setter),
             setter: setter)
 
         let report = try governor.recover()
@@ -692,7 +710,7 @@ private func flattenedWhitespace(_ text: String) -> String {
         try store.append(DemotionEntry(identity: identity(5000), name: "cb-stubborn",
                                        priorFlags: 0x1404010, demotedAt: Date()))
 
-        let live = StubInspector(
+        var live = StubInspector(
             table: [5000: snapshot(pid: 5000, name: "cb-stubborn", flags: 0x1014010)],
             identities: [5000: identity(5000)])
 
@@ -705,6 +723,7 @@ private func flattenedWhitespace(_ text: String) -> String {
         // has: the file and nothing else.
         let laterStore = FileDemotionJournalStore(url: url)
         let retrySetter = PerPIDSetter(results: [5000: 0])
+        live.after = retrySetter
         let secondRun = ProcGovernor(policy: openPolicy([]), journal: laterStore,
                                      inspector: live, setter: retrySetter)
 

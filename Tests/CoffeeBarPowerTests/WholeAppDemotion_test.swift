@@ -129,3 +129,148 @@ func aChildThatIsBornSlowIsGivenBackWithItsApp(looksAgain: Bool) throws {
     #expect(try Set(governor([app.pid, daemon]).recover().restored) == [app.pid, daemon])
     #expect(try !isSlow(daemon))
 }
+
+// MARK: - A process that starts its program just then
+
+/// Gives the speed back at the moment when the process starts its program.
+///
+/// macOS makes the new program a task of its own and copies the state to it
+/// first. A change that comes after the copy goes to the old task and is lost,
+/// although the call says that it worked.
+private final class WhileItStarts: DarwinBackgroundSetting, @unchecked Sendable {
+    /// The pipe with a name that each process waits at. Each opens once: nobody
+    /// reads from it later, and opening it again would wait for ever.
+    private var gates: [pid_t: URL]
+
+    init(gates: [pid_t: URL]) { self.gates = gates }
+
+    func setBackground(_ on: Bool, for pid: pid_t) -> Int32 {
+        if !on, let gate = gates.removeValue(forKey: pid), let writer = FileHandle(forWritingAtPath: gate.path) {
+            try? writer.write(contentsOf: Data("go\n".utf8))
+            usleep(UInt32(pid % 8) * 50)
+        }
+        return SystemDarwinBackground().setBackground(on, for: pid)
+    }
+}
+
+@Test func aProcessThatStartsItsProgramMeanwhileIsGivenBackToo() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "cb-start-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // Each child is a copy of the shell until its gate opens. `env` then starts
+    // the last program in its own place, as a script with `#!/usr/bin/env` does.
+    let shell = Process(), output = Pipe(), input = Pipe()
+    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+    shell.arguments = ["-c", """
+        cd "$1" || exit 1
+        all=""
+        for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
+          mkfifo $n
+          (read go <$n; exec /usr/bin/env sleep 60) >/dev/null &
+          all="$all $!"
+        done
+        echo $all
+        read end
+        kill $all
+        """, "sh", folder.path]
+    (shell.standardInput, shell.standardOutput) = (input, output)
+    try shell.run()
+    defer {
+        try? input.fileHandleForWriting.close()
+        shell.waitUntilExit()
+    }
+    let children = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        .split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
+    #expect(children.count == 24)
+    let gates = Dictionary(uniqueKeysWithValues: children.enumerated().map { ($1, folder.appending(path: "\($0 + 1)")) })
+    let governor = ProcGovernor(
+        policy: DemotionPolicy(demotableNames: [], demotablePIDs: Set(children), selfPID: getpid(),
+                               selfUID: getuid(), selfPGID: -1),
+        journal: FileDemotionJournalStore(url: folder.appending(path: "journal.json")),
+        inspector: KernelOfOneTest(pids: Set(children)), setter: WhileItStarts(gates: gates))
+    #expect(try governor.demote(all: Set(children)).isEmpty)
+
+    let report = try governor.recover()
+
+    #expect(Set(report.restored) == Set(children) && report.failed.isEmpty)
+    #expect(report.restored.count == 24, "and each is named once")
+    usleep(50_000)
+    #expect(try children.filter(isSlow) == [], "slow, and in no journal")
+}
+
+/// One process whose slow state comes back some time after it was taken away.
+private final class ComesBack: ProcessInspecting, DarwinBackgroundSetting, @unchecked Sendable {
+    static let subject = ProcIdentity(pid: 5000, startedAtSeconds: 1_785_911_481, startedAtMicroseconds: 0)
+    private let after: TimeInterval, times: Int, hasProgram: Bool, takenOver: Bool
+    private(set) var given: [Date] = []
+
+    /// - Parameter takenOver: whether the process ends after it was given back,
+    ///   and another one gets its number.
+    init(after: TimeInterval, times: Int, hasProgram: Bool, takenOver: Bool = false) {
+        (self.after, self.times, self.hasProgram, self.takenOver) = (after, times, hasProgram, takenOver)
+    }
+
+    var isSlow: Bool {
+        guard let last = given.last else { return true }
+        return given.count <= times && Date().timeIntervalSince(last) >= after
+    }
+    func setBackground(_ on: Bool, for pid: pid_t) -> Int32 { given.append(Date()); return 0 }
+    func identity(of pid: pid_t) -> ProcIdentity? {
+        guard pid == 5000 else { return nil }
+        guard takenOver, !given.isEmpty else { return Self.subject }
+        return ProcIdentity(pid: 5000, startedAtSeconds: 1_785_999_999, startedAtMicroseconds: 0)
+    }
+    func coalition(of pid: pid_t) -> String? { nil }
+    func processTable() -> ProcessTable { ProcessTable([ProcessTable.Entry(pid: 5000, parent: 1, path: "")]) }
+    func snapshot(of pid: pid_t) -> ProcSnapshot? {
+        guard pid == 5000 else { return nil }
+        // 0x4000: it has started a program. 0x1_0000: somebody slowed it down.
+        return ProcSnapshot(pid: 5000, uid: getuid(), ppid: 1, pgid: 999_001, name: "cb-back",
+                            flags: 0x10 | (hasProgram ? 0x4000 : 0) | (isSlow ? 0x1_0000 : 0))
+    }
+}
+
+private func recover(_ kernel: ComesBack) throws -> (report: RecoveryReport, kept: [pid_t]) {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "cb-back-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let journal = FileDemotionJournalStore(url: folder.appending(path: "journal.json"))
+    try journal.append(DemotionEntry(identity: ComesBack.subject, name: "cb-back", priorFlags: 0x4010,
+                                     demotedAt: Date(timeIntervalSince1970: 1_785_911_500)))
+    let report = try ProcGovernor(policy: DemotionPolicy(demotableNames: [], selfPID: 1_000_001,
+                                                         selfUID: getuid(), selfPGID: 1_000_002),
+                                  journal: journal, inspector: kernel, setter: kernel).recover()
+    return (report, try journal.load()?.entries.map(\.identity.pid) ?? [])
+}
+
+@Test func aProcessWithNoProgramYetIsWatchedForLonger() throws {
+    // It is fast at the first look, and slow again only later: on a busy Mac the
+    // program of a slow process takes its time to start.
+    let kernel = ComesBack(after: 0.008, times: 1, hasProgram: false)
+    let (report, kept) = try recover(kernel)
+    #expect(report.restored == [5000] && report.failed.isEmpty && kept.isEmpty)
+    #expect(kernel.given.count == 2)
+    #expect(!kernel.isSlow)
+}
+
+@Test func aProcessThatStaysSlowIsNotCalledRestored() throws {
+    // The call says that it worked, and nothing comes of it. The journal keeps
+    // the process, so that the next tick tries again.
+    let kernel = ComesBack(after: 0, times: .max, hasProgram: true)
+    let (report, kept) = try recover(kernel)
+    #expect(report.failed == [5000] && report.restored.isEmpty && kept == [5000])
+    #expect(kernel.given.count == 6, "and the tries have an end")
+}
+
+@Test func aSlowProcessThatTakesOverTheNumberMeanwhileStaysSlow() throws {
+    // Somebody else slowed that one down, and it is not the one in the journal.
+    let kernel = ComesBack(after: 0, times: .max, hasProgram: true, takenOver: true)
+    let (report, kept) = try recover(kernel)
+    #expect(kernel.given.count == 1)
+    #expect(report.restored == [5000] && report.failed.isEmpty && kept.isEmpty)
+}
+
+@Test func aProcessThatStaysFastIsAskedOnce() throws {
+    let kernel = ComesBack(after: 0, times: 0, hasProgram: true)
+    let (report, kept) = try recover(kernel)
+    #expect(report.restored == [5000] && kept.isEmpty && kernel.given.count == 1)
+}

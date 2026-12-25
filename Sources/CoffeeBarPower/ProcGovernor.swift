@@ -112,6 +112,10 @@ public struct ProcGovernor: Sendable {
     private let setter: any DarwinBackgroundSetting
     private let now: @Sendable () -> Date
 
+    /// How long `recover` waits before it reads a process again, in seconds. Five
+    /// times the longest that a start was measured to hide the state.
+    private static let timeToStart: TimeInterval = 0.005
+
     public init(policy: DemotionPolicy,
                 journal: any DemotionJournalStoring,
                 inspector: any ProcessInspecting,
@@ -286,6 +290,14 @@ public struct ProcGovernor: Sendable {
     /// can be born slow. A program that starts them without an end is given up
     /// after a few rounds.
     ///
+    /// **A restore can be lost.** When a process starts a program, macOS makes a
+    /// new task, copies the state to it, and only then puts it in the place of
+    /// the old one. A restore in between goes to the old task: the call says that
+    /// it worked, and the process is slow again a moment later. In 187 of 400
+    /// tries on macOS 26 it was, and the longest took 1 ms. So each process is
+    /// read again after `timeToStart`, and for longer while it has started no
+    /// program yet. One that is still slow at the end counts as `failed`.
+    ///
     /// - Parameters:
     ///   - table: who started whom, when the caller has just read it.
     ///   - isDue: which entries to act on. The others stay as they are.
@@ -340,15 +352,37 @@ public struct ProcGovernor: Sendable {
             }
         }
 
+        func isSlowAgain(_ entry: DemotionEntry) -> Bool {
+            inspector.identity(of: entry.identity.pid) == entry.identity
+                && inspector.snapshot(of: entry.identity.pid)?.isExternallyBackgrounded == true
+        }
+
+        /// Takes back what `giveBack` said about these.
+        func forget(_ entries: [DemotionEntry]) {
+            let lost = Set(entries.map(\.identity))
+            fast.removeAll { lost.contains($0.identity) }
+            restored.removeAll { pid in lost.contains { $0.pid == pid } }
+        }
+
         for _ in 0..<5 where !fast.isEmpty {
+            Thread.sleep(forTimeInterval: Self.timeToStart)
+            let lost = fast.filter(isSlowAgain)
             // Part of a coalition can stay slow on purpose. Then being in it does
             // not say from whom a process has its state, and only its parents do.
             let stillSlow = Set(keep.compactMap(\.coalition))
             let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
             let late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
-            if late.isEmpty { break }
-            late.forEach(giveBack)
+            let haveStarted = fast.allSatisfy {
+                inspector.snapshot(of: $0.identity.pid)?.hasStartedAProgram != false
+            }
+            if lost.isEmpty, late.isEmpty, haveStarted { break }
+            forget(lost)
+            (lost + late).forEach(giveBack)
         }
+        let stillSlow = fast.filter(isSlowAgain)
+        forget(stillSlow)
+        failed += stillSlow.map(\.identity.pid)
+        keep += stillSlow
 
         try journal.replace(with: keep)
         return RecoveryReport(restored: restored, gone: gone, reused: reused,
