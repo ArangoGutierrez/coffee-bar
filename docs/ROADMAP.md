@@ -354,6 +354,10 @@ request cannot move the control, the floor or the lid, and the user's Off, floor
 and **Revoke** end it. `Tests/CoffeeBarIngestTests/ControlChannel_test.swift` pins
 that there are two such routes and what they take.
 
+The plugin lives in `plugin/`, and the repository is its own marketplace. Its
+version is that of the app, so a commit on `main` is no update for anybody: change
+both together.
+
 ## Design principle: no hidden durations
 
 **If the UI does not expose a time control, the behaviour is indefinite.**

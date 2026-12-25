@@ -61,7 +61,8 @@ local activity bridge. A timed manual hold is available for other apps.
   assertions. A key press or a pointer move cancels it. macOS can refuse the
   request; the panel reports failures.
 - Missing battery data releases Coffee Bar's holds until valid data returns.
-- Native hook setup for Claude Code, Codex CLI, and Cursor. ChatGPT, Claude
+- [A plugin for Claude Code](docs/QUICKSTART.md#2-wire-the-claude-code-hooks) that
+  one command installs, and hook setup for Codex CLI and Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;
   opening an app alone does not show that an agent is working.
 - Asks what it needs to know the first time it runs: whether to hold the

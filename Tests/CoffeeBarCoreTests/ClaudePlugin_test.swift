@@ -155,3 +155,16 @@ private final class Places {
 
         """))
 }
+
+@Test func theQuickStartHasTheLineOfTheAppAndItsConditions() throws {
+    let page = try String(contentsOf: repository.appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
+    let line = try #require(ControlSnippet.pluginLine(
+        command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+    #expect(line == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
+    #expect(page.contains("```bash\n\(line)\n```"))
+    // An older one refuses the hook that it does not know.
+    #expect(page.contains("It needs Claude Code \(HookHealth.interruptNeedsVersion) or later."))
+    for verb in ["update", "uninstall"] {
+        #expect(page.contains("`claude plugin \(verb) \(ControlSnippet.pluginID)`"))
+    }
+}

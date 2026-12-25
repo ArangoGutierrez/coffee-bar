@@ -41,6 +41,35 @@ Homebrew prefix and the install prints the one command that links it there.
 
 ## 2. Wire the Claude Code hooks
 
+**One command does it.** The plugin brings the hooks, so there is nothing to paste.
+Run this in a terminal and start a new session:
+
+```bash
+claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar
+```
+
+It needs Claude Code 2.1.335 or later. It finds the app in `Applications`, in your
+own or in that of the Mac, or where Homebrew puts it. Without the app its hooks do
+nothing and say nothing.
+
+- It also brings [the tools](#let-an-agent-ask) with which Claude can ask for the
+  Mac, and a short text that tells it when to use them.
+- Its hooks run [`coffeebar hook`](#alternative-wire-it-with-coffeebar-hook), so a
+  session ends when its process does.
+- Everything it runs is in the folder
+  [`plugin`](https://github.com/ArangoGutierrez/coffee-bar/tree/main/plugin): one
+  short shell script that finds the app and starts `coffeebar`.
+- If you pasted the hooks by hand before, take them out. Both together still count
+  every event once, and start two programs for each. If you ran `claude mcp add`,
+  run `claude mcp remove coffee-bar`, or Claude has every tool twice.
+- Install it for yourself and not for one project. With `--scope project` the hooks
+  work, but coffee-bar reads only `~/.claude/settings.json`, so the panel goes on
+  asking for them.
+- After an update of the app, run `claude plugin update coffee-bar@coffee-bar`. To
+  take the plugin out, run `claude plugin uninstall coffee-bar@coffee-bar`.
+
+### Or copy the hooks into your settings
+
 **Let coffee-bar write the entries for you.** Open Preferences… from the foot of
 the panel, or press ⌘, while coffee-bar is frontmost. Under **Agent tools** each
 settings file is listed with a **Copy hook snippet** button beside it. Click the
@@ -363,6 +392,7 @@ starts something large.
 
 ### Give your agent the tools
 
+The [plugin](#2-wire-the-claude-code-hooks) brings them to Claude Code. Without it,
 Preferences has the lines under **Requests from agents**, with the path of your
 copy. For Claude Code it is one command:
 
@@ -378,6 +408,17 @@ Codex takes a table in `~/.codex/config.toml`, and Cursor an entry in
 | `keep_awake` | Holds the Mac awake for 1 to 240 minutes, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work |
 | `release` | Ends such a request as soon as the work is done |
 | `power_status` | Says what holds the Mac and why, how much battery is left, what the lid does, and whether there is room for heavy work or the Mac is already busy, hot or short of memory |
+
+The plugin also tells Claude when to use them. For Codex and Cursor you can put
+that into the `AGENTS.md` that they read:
+
+```text
+When work goes on after your turn, such as a long build or a wait for CI, call
+keep_awake with the minutes it needs and a short reason, and call release when it
+is done. Call power_status before heavy work, and use fewer workers when it says
+that the Mac is busy, hot or short of memory. If coffee-bar refuses, tell the user
+and do not keep the Mac awake in another way.
+```
 
 A request ends by itself after its time. If it names a process, it also ends
 within half a minute after that process does. If it names none, it ends with the

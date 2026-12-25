@@ -376,6 +376,14 @@ nothing about you or this Mac. What other programs wrote about their requests is
 quoted and named as theirs in the answer of `power_status`. That makes it harder and
 not impossible for one agent to mislead another through a reason.
 
+**The Claude Code plugin is text and one short script.** You install it with a command
+of Claude Code, and coffee-bar neither installs it nor asks for it to be installed. Its
+hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the app in four
+fixed folders and becomes the `coffeebar` command in it. It downloads nothing, and
+without the app it does nothing. It asks for no permission: Claude Code still asks you
+before a tool runs, unless you have told it otherwise. coffee-bar learns that the plugin
+is on from the key `enabledPlugins` in `~/.claude/settings.json`.
+
 Four commitments bound the channels to read and to ask, and each one is a property of
 the code rather than of how it is currently called:
 
