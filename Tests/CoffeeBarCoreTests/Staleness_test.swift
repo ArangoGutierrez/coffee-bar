@@ -70,13 +70,11 @@ private func stateAfterExpiry(_ state: SessionState,
     #expect(stateAfterExpiry(.awaitingInput, silentFor: 999) == .awaitingInput)
 }
 
-@Test func aStartingSessionUsesTheWorkingTimeout() {
-    // `.starting` holds the assertion, so it needs a timeout. Named bug this
-    // catches: a switch that handles `.working` and lets `.starting` fall
-    // through to never expiring — an agent that dies during startup then holds
-    // the machine awake forever.
-    #expect(stateAfterExpiry(.starting, silentFor: 100) == .stale)
-    #expect(stateAfterExpiry(.starting, silentFor: 99) == .starting)
+@Test func aSessionThatNeverGotAPromptIsKeptAsLongAsOneThatWaits() {
+    // It holds nothing, so only the list is at stake. Named bugs this catches:
+    // retiring it on the first tick, and never retiring it at all.
+    #expect(stateAfterExpiry(.starting, silentFor: 999) == .starting)
+    #expect(stateAfterExpiry(.starting, silentFor: 1000) == .stale)
 }
 
 // MARK: - States that must not be re-expired

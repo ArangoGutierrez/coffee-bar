@@ -63,9 +63,7 @@ public enum SessionHub {
     }
 
     static func compacted(_ sessions: [AgentSession]) -> [AgentSession] {
-        let terminal = sessions.indices.filter {
-            sessions[$0].state == .done || sessions[$0].state == .stale || sessions[$0].state == .failed
-        }
+        let terminal = sessions.indices.filter { sessions[$0].state.isOver }
         guard terminal.count > terminalHistoryLimit else { return sessions }
 
         let retained = Set(terminal.sorted { left, right in
@@ -80,8 +78,7 @@ public enum SessionHub {
         }.prefix(terminalHistoryLimit))
 
         return sessions.enumerated().compactMap { index, session in
-            let isTerminal = session.state == .done || session.state == .stale || session.state == .failed
-            return !isTerminal || retained.contains(index) ? session : nil
+            !session.state.isOver || retained.contains(index) ? session : nil
         }
     }
 
@@ -90,6 +87,9 @@ public enum SessionHub {
         enum Calls { case unchanged, opens, closes, clears }
 
         let state: SessionState
+        /// `state` is only for a session that is new or over. One that is under
+        /// way stays as it is.
+        var onlyFromRest = false
         var calls: Calls = .unchanged
         /// `nil` when the event says nothing about background tasks.
         var backgroundTasks: Int?
@@ -120,12 +120,16 @@ public enum SessionHub {
     /// housekeeping, and it deliberately does not even refresh `lastEventAt`.
     ///
     /// `stopFailure` and `interrupt` leave the background count alone, because
-    /// neither payload lists the tasks. `sessionStart` does too: a compaction in
-    /// the middle of work sends one.
+    /// neither payload lists the tasks.
     private static func transition(for kind: HookEventKind, of event: HookEvent) -> Transition? {
         switch kind {
         case .sessionStart:
-            return Transition(state: .starting, calls: .clears)
+            // A compaction sends one too, in the middle of a turn or at an idle
+            // prompt, and changes nothing. Every other start is a new process
+            // that waits for its first prompt.
+            return event.source == "compact"
+                ? Transition(state: .working, onlyFromRest: true)
+                : Transition(state: .starting, calls: .clears, backgroundTasks: 0)
         case .userPromptSubmit:
             return Transition(state: .working, calls: .clears)
         case .preToolUse:
@@ -160,7 +164,8 @@ public enum SessionHub {
     /// call.
     private static func transition(for kind: CursorEventKind) -> Transition {
         switch kind {
-        case .sessionStart: return Transition(state: .starting)
+        // Each hook is its own process, so a start may arrive after the prompt.
+        case .sessionStart: return Transition(state: .starting, onlyFromRest: true)
         case .beforeSubmitPrompt, .beforeShellExecution, .afterShellExecution,
              .beforeReadFile, .afterFileEdit: return Transition(state: .working)
         case .stop: return Transition(state: .awaitingInput)
@@ -182,9 +187,11 @@ public enum SessionHub {
 
     private static func advance(_ before: AgentSession, with event: HookEvent,
                                 by transition: Transition, at moment: Moment) -> AgentSession {
-        let changed = before.state != transition.state
+        let state = transition.onlyFromRest && !before.state.isOver
+            ? before.state : transition.state
+        let changed = before.state != state
         var session = before
-        session.state = transition.state
+        session.state = state
         session.lastEventAt = moment.date
         session.lastEventAwake = moment.awake
 
@@ -201,9 +208,9 @@ public enum SessionHub {
             session.stateEnteredAt = moment.date
             // Set on entry only, so the "waiting since" the panel orders by is
             // when the wait began, not when the newest event landed.
-            session.attentionSince = SessionState.attentionStates.contains(transition.state)
+            session.attentionSince = SessionState.attentionStates.contains(state)
                 ? moment.date : nil
-            if transition.state == .awaitingInput { session.turnCount += 1 }
+            if state == .awaitingInput { session.turnCount += 1 }
         }
 
         switch transition.calls {
@@ -224,4 +231,12 @@ extension SessionState {
     /// The two states where the agent is blocked on the human.
     public static let attentionStates: Set<SessionState> = [.awaitingPermission,
                                                             .awaitingInput]
+
+    /// Whether only a new event can bring the session back.
+    var isOver: Bool {
+        switch self {
+        case .done, .failed, .stale: return true
+        case .starting, .working, .awaitingPermission, .awaitingInput: return false
+        }
+    }
 }

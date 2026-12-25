@@ -95,10 +95,9 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     /// `startup`, `resume`, `clear` or `compact`, on `SessionStart` only.
     ///
-    /// The recorded payload carries `startup`; the other three values come from
-    /// design §3 and none has been observed. `SessionHub` therefore reads the
-    /// event, not this field: no transition branches on a value with no
-    /// evidence behind it.
+    /// All four were observed from Claude Code 2.1.358 on 2026-12-25. Only
+    /// `compact` can arrive in the middle of a turn, and it is the only value
+    /// `SessionHub` tells apart.
     public let source: String?
 
     public let toolName: String?

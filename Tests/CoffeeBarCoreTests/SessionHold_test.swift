@@ -49,8 +49,15 @@ private func expectLimit(_ limit: TimeInterval, for reason: SessionHold.Reason,
 
 @Test func aWorkingSessionHoldsForFifteenSilentMinutes() {
     expectLimit(900, for: .working, session(.working))
-    expectLimit(900, for: .working, session(.starting))
     expectLimit(900, for: .working, session(.working), on: .battery)
+}
+
+@Test func aSessionNobodyHasPromptedHoldsNothing() {
+    // Named bug this catches: opening an agent and walking away kept the Mac
+    // awake for 15 minutes. Measured with Claude Code 2.1.358, which reports the
+    // start at once and the prompt separately.
+    #expect(hold(session(.starting), silentFor: 0) == nil)
+    #expect(hold(session(.starting), silentFor: 0, on: .battery, secondsSinceInput: 0) == nil)
 }
 
 @Test func anOpenCallHoldsForFourHoursWhenAnInterruptWouldBeSeen() {
@@ -230,7 +237,7 @@ private func event(_ name: String, call: String? = nil, notification: Notificati
                     (600, nil),
                     (3_000, event("UserPromptSubmit")),
                     (3_010, event("Stop"))])
-            == [true, true, true, true, true, true, false])
+            == [false, true, true, true, true, true, false])
 }
 
 @Test func h2ALongAnswerWithNoToolCallIsProtected() {
@@ -239,7 +246,7 @@ private func event(_ name: String, call: String? = nil, notification: Notificati
                     (120, event("UserPromptSubmit")),
                     (420, nil),
                     (430, event("PreToolUse", call: "a"))])
-            == [true, false, true, true, true])
+            == [false, false, true, true, true])
 }
 
 @Test func h3ACallLongerThanTheOldTimeoutKeepsItsHold() {
@@ -249,7 +256,7 @@ private func event(_ name: String, call: String? = nil, notification: Notificati
                     (1_800, nil),
                     (1_801, event("PostToolUse", call: "a")),
                     (1_802, event("Stop"))])
-            == [true, true, true, true, true, false])
+            == [false, true, true, true, true, false])
 }
 
 @Test func h4AnAgentThatWasRefusedCarriesOn() {

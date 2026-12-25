@@ -148,12 +148,41 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
     #expect(try apply(event, to: before) == before)
 }
 
-@Test func aSessionStartKeepsTheBackgroundCount() throws {
-    // A compaction in the middle of work sends `SessionStart`.
-    let out = try apply(recorded("session-start.json"), to: midTurn())
+@Test func aCompactionLeavesTheSessionAsItWas() throws {
+    // A compaction sends `SessionStart` too, in the middle of a turn or typed at
+    // an idle prompt. Named bug this catches: reading it as a new session, so
+    // that the Mac sleeps on a long turn at the moment its context fills up, or
+    // stays awake because somebody typed /compact and left.
+    let compaction = try recorded("session-start-compact.json")
+    for state in [SessionState.starting, .working, .awaitingPermission, .awaitingInput] {
+        let before = try midTurn(state, promptedAwake: 550)
+        let out = try apply(compaction, to: before)
+        #expect(out.state == state)
+        #expect(out.openCalls == ["other"])
+        #expect(out.backgroundTasks == 2)
+        #expect(out.promptedAwake == 550)
+        #expect(out.stateEnteredAt == before.stateEnteredAt)
+        #expect(out.lastEventAwake == 600, "a compaction is a sign of life")
+    }
+}
+
+@Test func aCompactionOfASessionNotFollowedMeansWork() throws {
+    // coffee-bar was started in the middle of a turn, or it had given up on the
+    // session. Nothing says which kind of compaction this is, so the work wins.
+    let compaction = try recorded("session-start-compact.json")
+    let new = SessionHub.apply(from: .claudeCode, compaction, to: [],
+                               at: Moment(date: t0, awake: 600))
+    #expect(new.map(\.state) == [.working])
+    #expect(try apply(compaction, to: midTurn(.stale)).state == .working)
+}
+
+@Test func aSessionThatOpensHasNothingRunning() throws {
+    // A resumed session is a new process. What the old one had running is gone.
+    let out = try apply(recorded("session-start.json"), to: midTurn(promptedAwake: 550))
     #expect(out.state == .starting)
     #expect(out.openCalls.isEmpty)
-    #expect(out.backgroundTasks == 2)
+    #expect(out.backgroundTasks == 0)
+    #expect(out.promptedAwake == nil)
 }
 
 @Test func anEndedSessionCarriesNothing() throws {

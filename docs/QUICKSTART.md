@@ -328,6 +328,7 @@ hold. How much silence is allowed depends on the last thing a session reported:
 | A permission prompt opened | 15 minutes | 15 minutes |
 | Anything else while the agent works | 15 minutes | 15 minutes |
 | The turn ended and nothing is running | No hold | No hold |
+| The session opened, and nobody has sent a prompt | No hold | No hold |
 
 - Every event starts the time again, and time the Mac spends asleep does not
   count. When two rows apply, the longer time does.
@@ -431,6 +432,7 @@ curl --silent --show-error --unix-socket "$SOCKET" -X POST \
 ```
 
 The event names mean session starting, active work, waiting for input, and done.
+A start alone does not keep the Mac awake, so report work when it begins.
 The bridge stores the session ID and optional working directory. Do not send
 prompt text, replies, file contents, commands, or other private content.
 

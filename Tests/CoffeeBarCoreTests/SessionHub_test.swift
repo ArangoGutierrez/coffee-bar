@@ -78,8 +78,8 @@ private func recordedSessionID() throws -> String {
     // empty or wrong directory returns an empty list, and every `for` loop over
     // it then passes vacuously — so the count is asserted before anything else.
     let names = try fixtureFileNames()
-    #expect(names.count >= 13,
-            "read \(names.count) fixtures at \(fixturesDir.path); the transitions rest on 13")
+    #expect(names.count >= 14,
+            "read \(names.count) fixtures at \(fixturesDir.path); the transitions rest on 14")
 
     var recordedKinds: [HookEventKind: Set<String>] = [:]
     for name in names {
@@ -90,7 +90,7 @@ private func recordedSessionID() throws -> String {
     }
 
     let driven: [HookEventKind: Set<String>] = [
-        .sessionStart: ["session-start.json"],
+        .sessionStart: ["session-start-compact.json", "session-start.json"],
         .userPromptSubmit: ["user-prompt-submit.json"],
         .preToolUse: ["pre-tool-use.json"],
         .postToolUse: ["post-tool-use.json"],
@@ -234,7 +234,7 @@ private func recordedSessionID() throws -> String {
     // while the agent is still running.
     let later = t0.addingTimeInterval(120)
     let names = try fixtureFileNames()
-    #expect(names.count >= 13, "read \(names.count) fixtures; this loop would pass vacuously")
+    #expect(names.count >= 14, "read \(names.count) fixtures; this loop would pass vacuously")
 
     for name in names {
         let out = SessionHub.apply(from: .claudeCode, try recorded(name),

@@ -74,15 +74,11 @@ extension SessionHub {
             secondsSinceInput: conditions.secondsSinceInput,
             interruptsReported: conditions.interruptsReported, limits: conditions.limits)
         let updated = sessions.map { session in
-            switch session.state {
-            case .done, .failed, .stale:
-                // Holds nothing already. Rewriting it would move
-                // `stateEnteredAt` on every tick.
-                return session
-            case .starting, .working, .awaitingPermission, .awaitingInput:
-                break
-            }
-            let waits = SessionState.attentionStates.contains(session.state)
+            // Holds nothing already. Rewriting it would move `stateEnteredAt` on
+            // every tick.
+            if session.state.isOver { return session }
+            let waits = session.state == .starting
+                || SessionState.attentionStates.contains(session.state)
                 || session.promptedAwake != nil
             let silentFor = moment.awake - session.lastEventAwake
             guard hold(of: session, under: onMains) == nil,
@@ -110,9 +106,10 @@ extension SessionHub {
 
         switch session.state {
         case .done, .failed, .stale: return nil
-        case .starting, .working: reasons.append((.working, limits.workingTimeout))
+        case .working: reasons.append((.working, limits.workingTimeout))
         case .awaitingPermission: reasons.append((.permissionPrompt, limits.workingTimeout))
-        case .awaitingInput: break
+        // An open session that nobody has prompted has nothing to do yet.
+        case .starting, .awaitingInput: break
         }
         if session.backgroundTasks > 0 {
             // A server left running looks the same as a build, so a battery is

@@ -154,15 +154,14 @@ private func runningTasks(_ json: String) throws -> Int {
     //
     // Named bug this catches: `source` decoded from the wrong key, or applied
     // to every event. `Interrupt` uses the same key for who interrupted, and
-    // nothing here reads either value.
-    let starts = try fixtureNames().filter { $0 == "session-start.json" }
-    #expect(starts.count == 1, "the SessionStart fixture is missing; this test cannot discriminate")
-
+    // nothing reads that value.
     #expect(try decode("session-start.json").source == "startup")
+    #expect(try decode("session-start-compact.json").source == "compact")
 
     #expect(try decode("interrupt.json").source == "user")
 
-    for name in try fixtureNames() where !["session-start.json", "interrupt.json"].contains(name) {
+    let carriers = ["session-start.json", "session-start-compact.json", "interrupt.json"]
+    for name in try fixtureNames() where !carriers.contains(name) {
         #expect(try decode(name).source == nil, "\(name) carries `source`; only SessionStart should")
     }
 }

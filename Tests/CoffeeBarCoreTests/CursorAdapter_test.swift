@@ -191,6 +191,16 @@ private func cursorSessionID() throws -> String {
     #expect(out.first?.sessionID == (try cursorSessionID()))
 }
 
+@Test func aCursorStartThatArrivesLateDoesNotEndTheWork() throws {
+    // Cursor runs each hook as its own process, so nothing promises that the
+    // start is delivered before the first prompt.
+    let sid = try cursorSessionID()
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.working, id: sid)]).map(\.state) == [.working])
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.done, id: sid)]).map(\.state) == [.starting])
+}
+
 @Test func everyCursorWorkEventIsWorking() throws {
     // Cursor reports what the agent is DOING — running a command, reading a
     // file, editing one. All four mean the agent has the turn.

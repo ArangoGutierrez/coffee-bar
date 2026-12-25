@@ -2011,6 +2011,8 @@ private struct SilenceRow {
                    events: [HookEvent(hookEventName: "UserPromptSubmit", sessionID: "s")]),
         SilenceRow(says: "The turn ended and nothing is running",
                    events: [HookEvent(hookEventName: "Stop", sessionID: "s")]),
+        SilenceRow(says: "The session opened, and nobody has sent a prompt",
+                   events: [HookEvent(hookEventName: "SessionStart", sessionID: "s")]),
     ]
 
     /// What the shipped rule gives after those events, in the table's words.
