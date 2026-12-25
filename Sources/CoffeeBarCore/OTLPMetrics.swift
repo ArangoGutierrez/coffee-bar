@@ -46,7 +46,6 @@ public enum OTLPMetrics {
         "type", "token_type", "model", "query_source", "session.id",
     ]
 
-    private static let longestName = 64
     private static let mostUnknownNames = 8
     /// More tokens than one export can carry. Above it the value is an error.
     private static let largestCount = 1e12
@@ -98,8 +97,8 @@ public enum OTLPMetrics {
                 }
                 guard let count = count(value) else { continue }
                 out.samples.append(TokenSample(
-                    tool: .claudeCode, model: printable(attributes["model"]) ?? "unknown",
-                    kind: kind, source: printable(attributes["query_source"]),
+                    tool: .claudeCode, model: attributes["model"].flatMap(PrintableName.cut) ?? "unknown",
+                    kind: kind, source: attributes["query_source"].flatMap(PrintableName.cut),
                     sessionID: attributes["session.id"], count: count))
             }
         case codexMetric:
@@ -114,7 +113,7 @@ public enum OTLPMetrics {
                     continue
                 }
                 guard value > 0, value <= largestCount else { continue }
-                codex[printable(attributes["model"]) ?? "unknown", default: [:]][kind, default: 0] += value
+                codex[attributes["model"].flatMap(PrintableName.cut) ?? "unknown", default: [:]][kind, default: 0] += value
             }
         case codexCopy:
             break
@@ -188,28 +187,12 @@ public enum OTLPMetrics {
     /// Long enough for every allowed name, so a longer one cannot match by its
     /// beginning.
     private static func text(_ bytes: ArraySlice<UInt8>) -> String {
-        String(decoding: bytes.prefix(4 * longestName + 4), as: UTF8.self)
-    }
-
-    /// What may be shown and stored: no control or direction characters, and no
-    /// more than 64 in all. `nil` when nothing is left.
-    private static func printable(_ raw: String?) -> String? {
-        guard let raw else { return nil }
-        let visible = raw.unicodeScalars.filter {
-            switch $0.properties.generalCategory {
-            case .control, .format, .lineSeparator, .paragraphSeparator,
-                 .surrogate, .privateUse, .unassigned: return false
-            default: return true
-            }
-        }
-        let name = String(String.UnicodeScalarView(visible))
-            .trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : String(name.prefix(longestName))
+        String(decoding: bytes.prefix(4 * PrintableName.longest + 4), as: UTF8.self)
     }
 
     private static func note(_ name: String, in out: inout Decoded) {
         guard out.unknownTokenMetrics.count < mostUnknownNames,
-              let name = printable(name) else { return }
+              let name = PrintableName.cut(name) else { return }
         out.unknownTokenMetrics.insert(name)
     }
 

@@ -106,6 +106,16 @@ public enum SessionLabel {
     /// `nil` means the path names nothing at all — "/" is the whole of that
     /// case — and the caller falls back to the session id.
     public static func repositoryLabel(for cwd: URL) -> String? {
+        guard let (repository, worktree) = parse(cwd) else { return nil }
+        return worktree.map { "\(repository) [\($0)]" } ?? repository
+    }
+
+    /// The repository alone, so that what its worktrees did can be added up.
+    ///
+    /// With the same limits as `repositoryLabel(for:)`.
+    static func repository(for cwd: URL) -> String? { parse(cwd)?.repository }
+
+    private static func parse(_ cwd: URL) -> (repository: String, worktree: String?)? {
         // Split rather than `pathComponents`: `SessionHub` builds this URL with
         // `isDirectory: true`, so the path may carry a trailing slash, and
         // omitting empty subsequences makes that — and any doubled slash —
@@ -126,10 +136,9 @@ public enum SessionLabel {
             let qualifier = index + length
             // The marker directory itself is not a name. A session sitting in
             // `…/coffee-bar/.worktrees` is in the repository and in no worktree.
-            guard qualifier < parts.count else { return repository }
-            return "\(repository) [\(parts[qualifier])]"
+            return (repository, qualifier < parts.count ? parts[qualifier] : nil)
         }
-        return parts.last
+        return parts.last.map { ($0, nil) }
     }
 
     /// How many components of `parts` at `index` are a worktree marker, or nil.

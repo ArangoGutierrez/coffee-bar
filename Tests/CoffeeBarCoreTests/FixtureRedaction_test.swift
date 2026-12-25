@@ -141,12 +141,45 @@ func trackedTextFiles() throws -> [String] {
         throw GitListingFailed(status: git.terminationStatus)
     }
 
-    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip"]
+    // `.bin` is a captured metrics message. Its own check is
+    // `noCapturedMessageCarriesAPersonOrASession`.
+    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip", ".bin"]
     return String(decoding: data, as: UTF8.self)
         .split(separator: "\n")
         .map(String.init)
         .filter { name in !skip.contains(where: { name.hasSuffix($0) }) }
         .sorted()
+}
+
+@Test func noCapturedMessageCarriesAPersonOrASession() throws {
+    // The messages are protobuf and not text, so the scan of tracked files skips
+    // them. Named bug this catches: a re-capture committed as it came. Each one
+    // carries the address, the account and the machine of whoever made it.
+    let folder = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Fixtures/otlp")
+    let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        .filter { $0.hasSuffix(".bin") }
+    #expect(names.count >= 3, "read \(names.count) messages at \(folder.path)")
+
+    func found(_ pattern: String, in text: String) throws -> Set<String> {
+        let matches = try NSRegularExpression(pattern: pattern)
+            .matches(in: text, range: NSRange(text.startIndex..., in: text))
+        return Set(matches.compactMap { Range($0.range, in: text).map { String(text[$0]) } })
+    }
+    for name in names {
+        // One character for each byte, so nothing is unreadable.
+        let text = try #require(String(data: Data(contentsOf: folder.appending(path: name)),
+                                       encoding: .isoLatin1))
+        // Bound first, for the reason the scan below gives.
+        let carriesUsername = text.contains(forbiddenUsername)
+        #expect(carriesUsername == false, "\(name) carries the real username")
+        let others = try found("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\\.[A-Za-z.]+", in: text)
+            .subtracting(["person@example.com"]).count
+        #expect(others == 0, "\(name) carries \(others) address(es) that are not the example")
+        let ids = try found("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", in: text)
+            .subtracting(["11111111-2222-3333-4444-555555555555"]).count
+        #expect(ids == 0, "\(name) carries \(ids) identifier(s) that are not the example")
+    }
 }
 
 @Test func noTrackedFileCarriesLiveSessionProse() throws {
