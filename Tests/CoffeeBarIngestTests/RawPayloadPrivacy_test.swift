@@ -123,8 +123,11 @@ private var packageRoot: URL {
 /// describe` — what SwiftPM COMPILES — while this list is compared against a
 /// directory walk. A file that defeats one of those is caught by the other.
 private let ingestPathEntries = [
+    "Sources/CoffeeBarIngest/Exchange.swift",
+    "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/OTLPReceiver.swift",
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
 ]

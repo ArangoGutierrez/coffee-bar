@@ -160,8 +160,11 @@ private let displayAssertionEntitlement = (file: "AssertionHolder.swift",
 /// somebody reads the new file against design §6.1.
 private let expectedAppLayerEntries = [
     "Sources/CoffeeBarApp/main.swift",
+    "Sources/CoffeeBarIngest/Exchange.swift",
+    "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/OTLPReceiver.swift",
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",

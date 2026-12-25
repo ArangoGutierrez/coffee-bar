@@ -19,7 +19,7 @@ import CoffeeBarCore
 /// Its OWN directory, never the shared temporary directory: `start()` sets the
 /// socket's parent to 0700, and a test has no business changing the mode of a
 /// directory it shares with the rest of the system.
-private struct SocketSandbox {
+struct SocketSandbox {
     let directory: URL
 
     init() {
@@ -68,7 +68,7 @@ private struct RelocationTarget {
     func remove() { try? FileManager.default.removeItem(at: directory) }
 }
 
-private func mode(ofItemAtPath path: String) -> Int16? {
+func mode(ofItemAtPath path: String) -> Int16? {
     (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
         as? NSNumber)??.int16Value
 }
@@ -151,7 +151,7 @@ private func post(contentsOfFile path: String, to socketPath: String) throws -> 
 /// A raw `AF_UNIX` client, for the two things `curl` cannot express: a half-open
 /// connection that sends an incomplete header and then waits, and a direct look
 /// at whether the server has closed its end.
-private final class RawClient {
+final class RawClient {
     private let descriptor: Int32
 
     init?(path: String) {
@@ -186,9 +186,10 @@ private final class RawClient {
         descriptor = opened
     }
 
-    func transmit(_ text: String) {
-        let bytes = Array(text.utf8)
-        _ = bytes.withUnsafeBufferPointer {
+    func transmit(_ text: String) { transmit(Data(text.utf8)) }
+
+    func transmit(_ bytes: Data) {
+        _ = bytes.withUnsafeBytes {
             Darwin.send(descriptor, $0.baseAddress, $0.count, 0)
         }
     }
@@ -213,17 +214,22 @@ private final class RawClient {
     /// listener writes fits in a single delivery today, and a test that assumed
     /// so would start truncating silently the day one did not.
     func readResponse(seconds: Int = 30) -> String {
+        String(decoding: readBytes(seconds: seconds), as: UTF8.self)
+    }
+
+    /// The same bytes, for an answer that is not text.
+    func readBytes(seconds: Int = 30) -> Data {
         var window = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &window,
                    socklen_t(MemoryLayout<timeval>.size))
-        var text = ""
+        var answer = Data()
         var chunk = [UInt8](repeating: 0, count: 1024)
         while true {
             let got = recv(descriptor, &chunk, chunk.count, 0)
             guard got > 0 else { break }
-            text += String(decoding: chunk[0..<got], as: UTF8.self)
+            answer += chunk[0..<got]
         }
-        return text
+        return answer
     }
 
     func close() { Darwin.close(descriptor) }
