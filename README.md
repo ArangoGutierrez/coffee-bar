@@ -131,16 +131,16 @@ your password because `sudo` does.
   Preferences, the `sudo` command the window prints carries the same number, and
   24 hours is the ceiling either way. A root process still holding the setting
   after whatever armed it has gone is the failure that ceiling exists to bound.
-- **On an unsigned build the button is disabled.** A Homebrew install is
+- **On an unsigned build the button copies the command.** A Homebrew install is
   unsigned by design: the formula compiles the source on your machine, so the
   bundle carries no team identifier and macOS has nothing to pin a helper to.
   Those builds arm the mode with `sudo coffee-bar-probe arm`, the route it has
   always had. That route is **not deprecated**.
 
 coffee-bar tells you the mode is armed at the moment you arm it from the
-Preferences window. It cannot answer that question afterwards — the journal
-belongs to root and the app runs as you — so the probe's own `report` verb is
-what answers it later.
+Preferences window. Later, `coffeebar status` says whether closing the lid puts
+the Mac to sleep. Off does not end the mode: **Remove the helper** does, or the
+probe's `revert`.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
 

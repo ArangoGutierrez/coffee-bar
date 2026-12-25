@@ -456,6 +456,10 @@ change it. It is a preference of the app, so any program that runs as you can. T
   Mac, in `demotion-journal.json` beside it, until that is undone. None of it leaves the
   Mac.
 
+Without an app on the list, coffee-bar follows none of this: a test holds that it does
+not even remember which app was in front. The menu in Preferences from which you add an
+app shows what is open, so it reads that while the window is there.
+
 ### It never elevates its own privilege
 
 v0.1 holds `PreventUserIdleSystemSleep`, an unprivileged
@@ -512,6 +516,10 @@ by design, and anything built by `scripts/build-app.sh`. There the app prints
 the command for you to run — the same posture it already takes with hook
 configuration, where it prints the snippet and refuses to write
 `~/.claude/settings.json` for you.
+
+**Open coffee-bar at login writes one file outside its own folder**, as you and for
+you alone: `~/Library/LaunchAgents/com.coffeebar.loginitem.plist`. It holds the path of
+the app. Turning the switch off removes it. Deleting the app does not.
 
 You can see exactly what it holds, at any time, with:
 

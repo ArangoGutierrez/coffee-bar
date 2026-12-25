@@ -242,7 +242,8 @@ all of them except `Interrupt` before it reports the install as complete.
 ### If you wired an earlier version
 
 Versions before 0.4.0 asked for five of these. The panel names what your file
-lacks. Copy the snippet again and add the missing entries:
+lacks, all but `Interrupt`: Claude Code knows that one only from 2.1.335 on, so
+only Preferences mentions it. Copy the snippet again and add the missing entries:
 
 | Entry | What it adds |
 |---|---|
@@ -522,28 +523,35 @@ coffee-bar**, and it takes no credentials from you to do it.
 Settings → General → Login Items & Extensions and turn coffee-bar on there.
 There is no dialog to accept and **no password at any point**. Until you flip
 that switch the helper is installed and will not run, and the button reports a
-refusal that reads like a bug and is not one.
+refusal that reads like a bug and is not one. **Then click the button again.**
+The first click armed nothing, and the switch alone arms nothing either.
 
 The window then tells you the hold is armed and for how long, taken from what
 the helper recorded rather than from the slider you set. **It cannot tell you
-again later** — the journal that records the hold belongs to root and coffee-bar
-runs as you — so ask the probe instead:
+again later** how much time is left, because the record of the hold belongs to
+root. Whether the hold is still there is something you can ask as yourself:
 
-    sudo /Library/PrivilegedHelperTools/coffee-bar-probe report
+    /Applications/CoffeeBar.app/Contents/MacOS/coffeebar status
+
+One line of the answer says whether closing the lid puts the Mac to sleep.
 
 **To take it away**, use **Remove the helper** in the same window. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
-with nothing to put it back.
+with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
+itself holds, and this hold belongs to the helper. It also ends when its time is
+up, at the battery floor, and when the Mac gets too hot.
 
 ### On an unsigned build
 
 **Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
-refuses the helper that came with them. The button works from v0.4.0 on.
+refuses the helper that came with them. The button works from v0.4.0 on. If you
+approved the helper of one of these images, it goes on running after the update:
+choose **Remove the helper** once, and then **Arm lid-closed mode**.
 
-**The button is disabled**, and a Homebrew install is unsigned by design: the
-formula compiles the source on your machine, so the bundle carries no team
-identifier and macOS has nothing to pin a helper to. The window says as much and
-names the command instead.
+**The button copies the command instead**, and says so. A Homebrew install is
+unsigned by design: the formula compiles the source on your machine, so the bundle
+carries no team identifier and macOS has nothing to pin a helper to. The window
+says as much.
 
 Lid-closed mode still works there, by the route it has always had, and **that
 route is not deprecated**. It is two commands, because the probe refuses to arm
@@ -554,6 +562,9 @@ every boot, so a binary somebody else could swap is root persistence:
       /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe \
       /Library/PrivilegedHelperTools/coffee-bar-probe
     sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm
+
+With `report` in place of `arm`, the same command says what is held and for how
+long, and `revert` ends it.
 
 A Homebrew install does not land in `/Applications`, so take the source path
 from the Preferences window rather than from this page: it asks the running app
