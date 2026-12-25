@@ -63,7 +63,8 @@ struct CoffeeBarMenuBarApp: App {
                                    input: SystemInputAge(),
                                    warning: FloorWarningPanel()),
             governance: ProcessGovernance(),
-            tokens: tokens)
+            tokens: tokens,
+            room: MakeRoom())
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak model] _ in

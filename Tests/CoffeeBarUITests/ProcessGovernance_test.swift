@@ -1153,6 +1153,23 @@ private extension ProcessGovernance {
         #expect(Set(kernel.demoted) == [musicPID, 5101])
     }
 
+    @Test func theAppInFrontKeepsItsSpeedAlsoWhenAListedAppStartedIt() {
+        let table = [snapshot(browserPID, "Browser"), snapshot(5001, "Helper", ppid: browserPID),
+                     snapshot(musicPID, "Music", ppid: 5001), snapshot(5101, "Helper", ppid: musicPID)]
+        let kernel = FakeKernel(
+            table: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, $0) }),
+            identities: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, identity($0.pid)) }))
+        let journal = FileDemotionJournalStore(url: journalPath())
+        defer { try? journal.clear() }
+        let governance = ProcessGovernance(
+            applications: FakeApplications(pids: [browserPID, musicPID], frontmost: musicPID,
+                                           ids: [browserPID: browser, musicPID: music]),
+            inspector: kernel, journal: journal, setter: kernel, selfPID: selfPID, selfUID: getuid(),
+            selfPGID: selfPGID, report: { _ in })
+        governance.quietListed([browser])
+        #expect(Set(kernel.demoted) == [browserPID, 5001])
+    }
+
     @Test func anAppTakenOffTheListIsGivenBackAndTheOthersStaySlow() throws {
         let (governance, kernel, journal) = threeApps()
         defer { try? journal.clear() }

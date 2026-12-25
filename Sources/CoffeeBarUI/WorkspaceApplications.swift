@@ -22,12 +22,23 @@ public protocol RunningApplicationsProviding: Sendable {
     func frontmostApplicationPID() -> pid_t?
 }
 
+/// What coffee-bar asks another app, always after a click of the user.
+public protocol AppControlling: Sendable {
+    /// Asks the app to quit, as its own Quit command does. It may ask the user
+    /// whether to save, and it may stay open.
+    func quit(_ app: RunningApp)
+    /// Opens the app behind the others.
+    func open(_ id: String)
+    /// The name of an installed app.
+    func name(of id: String) -> String?
+}
+
 /// The real one, over `NSWorkspace`.
 ///
 /// It reaches apps only. A program that no app started, such as a build in a
 /// terminal, is nowhere in it and cannot be listed. `docs/ACCEPTED-RISKS.md`
 /// records the bound.
-public struct WorkspaceApplications: RunningApplicationsProviding {
+public struct WorkspaceApplications: RunningApplicationsProviding, AppControlling {
 
     public init() {}
 
@@ -40,6 +51,26 @@ public struct WorkspaceApplications: RunningApplicationsProviding {
 
     public func frontmostApplicationPID() -> pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    /// Only while the process is still that app: a number can go to another one.
+    /// `forceTerminate` is not used anywhere, and a test holds that.
+    public func quit(_ app: RunningApp) {
+        guard let running = NSRunningApplication(processIdentifier: app.pid), running.bundleIdentifier == app.id
+        else { return }
+        running.terminate()
+    }
+
+    public func open(_ id: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    }
+
+    public func name(of id: String) -> String? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            .map { FileManager.default.displayName(atPath: $0.path).replacing(".app", with: "") }
     }
 
     /// The app that a notice of the workspace is about.

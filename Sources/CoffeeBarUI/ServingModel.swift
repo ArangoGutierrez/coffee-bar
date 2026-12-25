@@ -122,6 +122,10 @@ public final class ServingModel {
     /// every test gets that is not about tokens: the real one opens a socket and
     /// reads the user's own counts.
     let tokens: TokenTap?
+    /// Offers to quit apps the user listed. `nil` offers nothing, which is what
+    /// every test gets that is not about it: the real one reads the apps that run
+    /// on this Mac.
+    let room: MakeRoom?
     /// What agents asked for. `LeaseBook` has the rules.
     private var requests = LeaseBook()
     private let processes: any ProcessInspecting
@@ -1608,6 +1612,7 @@ public final class ServingModel {
                 safetyTimeout: TimeInterval = 5,
                 governance: ProcessGovernance? = nil,
                 tokens: TokenTap? = nil,
+                room: MakeRoom? = nil,
                 processes: any ProcessInspecting = SystemProcessInspector(),
                 machine: any MachineReading = SystemMachine(),
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
@@ -1629,6 +1634,7 @@ public final class ServingModel {
         self.safetyTimeout = safetyTimeout
         self.governance = governance
         self.tokens = tokens
+        self.room = room
         self.processes = processes
         self.machine = machine
         self.updates = updates
@@ -2604,6 +2610,7 @@ public final class ServingModel {
     /// The user went to another app.
     public func applicationCameToFront(_ pid: pid_t) {
         governance?.applicationCameToFront(pid)
+        room?.applicationCameToFront(pid)
     }
 
     /// Re-samples power, retires silent sessions, and reconciles the assertion.
@@ -2766,15 +2773,19 @@ public final class ServingModel {
         //
         // `working` and `sessions` are the arrays `evaluate` was handed above,
         // never a second source. The count is the trigger's second condition;
-        // the pids are a deny rule, for the agents whose hook names its process.
+        // the pids are a deny rule, for the agents whose hook names its process
+        // and for the work that a request names.
+        let agents = Set(sessions.compactMap(\.process?.pid) + requests.leases.compactMap(\.process?.pid))
+        // Somebody who asks works, also where no hook reports it.
+        let atWork = working.count + requests.leases.count
         governance?.reconcile(
             onBattery: reading.source == .battery,
-            // Somebody who asks works, also where no hook reports it.
-            workingAgentCount: working.count + requests.leases.count,
-            protectedAgentPIDs: Set(sessions.compactMap(\.process?.pid)),
+            workingAgentCount: atWork,
+            protectedAgentPIDs: agents,
             listed: Set(settings.listedApplications()),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
+        room?.tick(isNeeded: atWork > 0, pressure: machine.pressure(), agents: agents)
 
         // The clock that counts sleep, and not `moment.awake`: what the battery
         // loses while the Mac sleeps belongs to nobody's work.

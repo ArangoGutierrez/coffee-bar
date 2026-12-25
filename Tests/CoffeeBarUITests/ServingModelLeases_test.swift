@@ -52,7 +52,7 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
     /// Processes that run as somebody else. The kernel says that they are there
     /// and not when they started.
     var foreign: Set<pid_t> = []
-    func processTable() -> ProcessTable { ProcessTable([]) }
+    func processTable() -> ProcessTable { ProcessTable([.init(pid: 41, parent: 1, path: "/x/builder")]) }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard foreign.contains(pid) || running[pid] != nil else { return nil }
         return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)
@@ -67,19 +67,37 @@ private struct Machine: MachineReading {
     func lidCausesSleep() -> Bool? { true }
 }
 
+/// Two apps that the user listed, and what they are asked.
+private final class Desk: RunningApplicationsProviding, AppControlling, QuitAppsStoring, @unchecked Sendable {
+    let music = RunningApp(id: "com.example.music", name: "Music", pid: 70)
+    let builder = RunningApp(id: "com.example.builder", name: "Builder", pid: 41)
+    var front: pid_t?
+    func runningApplications() -> [RunningApp] { [music, builder] }
+    func frontmostApplicationPID() -> pid_t? { front }
+    func quit(_ app: RunningApp) {}
+    func open(_ id: String) {}
+    func name(of id: String) -> String? { nil }
+    func load() -> [QuitApp] { [] }
+    func save(_ apps: [QuitApp]) throws {}
+}
+
 private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 }
 
 @MainActor private final class Bench {
     let reader = Reader(), holder = Holder(), listener = Listener(), settings = Settings()
-    let clock = Clock(), processes = Processes()
-    let model: ServingModel
+    let clock = Clock(), processes = Processes(), desk = Desk()
+    let room: MakeRoom, model: ServingModel
 
     init() {
         let clock = clock
+        settings.setStringArray([desk.music.id, desk.builder.id], forKey: SettingsKey.listedApplications)
+        room = MakeRoom(applications: desk, control: desk, processes: processes, store: desk, settings: settings,
+                        wakeful: { [] }, now: { clock.now }, date: { Date(timeIntervalSince1970: clock.now) },
+                        pause: {})
         model = ServingModel(holder: holder, reader: reader, health: Hooks(), settings: settings,
                              listener: listener, now: { Date(timeIntervalSince1970: clock.now) },
                              monotonicNow: { clock.now }, awakeNow: { clock.now },
-                             processes: processes, machine: Machine())
+                             room: room, processes: processes, machine: Machine())
     }
 
     var status: IngestStatus { model.ingestStatus(version: "test") }
@@ -432,4 +450,39 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.model.refresh()
     #expect(bench.model.requestsPaused == nil)
     #expect(bench.status.requestsPausedFor == nil)
+}
+
+// MARK: - Room for the work
+
+@Test @MainActor func theOfferNeedsAnAgentThatWorksOrAsked() throws {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 600
+    bench.model.refresh()
+    #expect(bench.room.offer == nil, "nobody needs the memory")
+    bench.work()
+    #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+    bench.model.ingest(from: .claudeCode, hook("Stop"))
+    #expect(bench.room.offer == nil)
+    _ = bench.model.answer(try ask())
+    #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+}
+
+@Test @MainActor func anAppWhoseWorkAnAgentAskedForIsNotOffered() throws {
+    let bench = Bench()
+    bench.processes.running = [41: alive]
+    bench.model.refresh()
+    bench.clock.now += 600
+    _ = bench.model.answer(try ask(pid: 41))
+    #expect(bench.room.offer == .quit([bench.desk.music]))
+}
+
+@Test @MainActor func goingToAnAppTakesItOutOfTheOffer() {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 599
+    bench.model.applicationCameToFront(bench.desk.music.pid)
+    bench.clock.now += 1
+    bench.work()
+    #expect(bench.room.offer == .quit([bench.desk.builder]))
 }

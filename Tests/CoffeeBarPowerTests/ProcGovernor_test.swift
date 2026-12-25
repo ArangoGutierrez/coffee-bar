@@ -84,7 +84,7 @@ private final class JournalWatchingSetter: DarwinBackgroundSetting, @unchecked S
 private struct FailingJournal: DemotionJournalStoring {
     func load() throws -> DemotionJournalRecord? { nil }
     func append(_ entry: DemotionEntry) throws {
-        throw DemotionJournalError.writeFailed("the disk said no")
+        throw PrivateFileError.notCreated("the disk said no")
     }
     func replace(with entries: [DemotionEntry]) throws {}
     func clear() throws {}
@@ -300,7 +300,7 @@ private func flattenedWhitespace(_ text: String) -> String {
             inspector: StubInspector(table: [5000: subject], identities: [5000: identity(5000)]),
             setter: setter)
 
-        #expect(throws: DemotionJournalError.self) { try governor.demote(5000) }
+        #expect(throws: PrivateFileError.self) { try governor.demote(5000) }
         #expect(setter.calls.isEmpty, "the process was demoted although its journal write failed")
     }
 

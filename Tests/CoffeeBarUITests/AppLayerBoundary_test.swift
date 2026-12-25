@@ -178,6 +178,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
     "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
     "Sources/CoffeeBarUI/PreferencesView.swift",
@@ -1048,7 +1049,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     let main = try #require(files.first { $0.lastPathComponent == "main.swift" })
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     #expect(code.contains("let tokens = TokenTap()"))
-    #expect(code.contains("tokens: tokens)"))
+    #expect(code.contains("tokens: tokens,"))
     let quit = try #require(braceBlock(after: "NSApplication.willTerminateNotification", in: code))
     #expect(quit.block.contains("tokens.save()"), "up to a minute of counts is lost at every quit")
 
@@ -1217,10 +1218,6 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // that appears configured and does nothing is worse than one that fails
     // loudly, because there is no thread to pull.
     //
-    // Comment stripping is proven LIVE here rather than argued:
-    // `ProcessGovernance.swift`'s own doc comment names `localizedName` while
-    // explaining this trap, so this check reads red on correct code the moment
-    // it stops stripping.
     let files = try appLayerSources()
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
@@ -2974,4 +2971,18 @@ private func httpsAddresses(in code: String) -> [String] {
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     let observer = try #require(braceBlock(after: "NSWorkspace.didActivateApplicationNotification", in: code))
     #expect(observer.block.contains("applicationCameToFront(pid)"))
+}
+
+@Test func theAppOffersToMakeRoom() throws {
+    // `ServingModel` offers nothing when it is given nothing to ask with.
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    #expect(code.contains("room: MakeRoom()"))
+}
+
+@Test func nothingInTheAppForcesAnotherAppToQuit() throws {
+    for file in try appLayerSources() {
+        let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        #expect(!code.contains("forceTerminate"), "\(file.lastPathComponent)")
+    }
 }
