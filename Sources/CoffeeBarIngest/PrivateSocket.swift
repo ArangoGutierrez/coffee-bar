@@ -56,6 +56,9 @@ final class PrivateSocket: @unchecked Sendable {
 
         func release() {
             guard descriptor >= 0 else { return }
+            // A child that is being started has a copy of the descriptor until
+            // its `exec`, and the lock would last as long as that.
+            _ = lockSocketFile(descriptor, LOCK_UN)
             Darwin.close(descriptor)
             descriptor = -1
         }

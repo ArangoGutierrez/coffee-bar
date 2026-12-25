@@ -9,6 +9,21 @@ import Testing
 @_silgen_name("flock")
 private func ownershipTestFlock(_ descriptor: Int32, _ operation: Int32) -> Int32
 
+/// A second descriptor for the open file at `path`, as a child process has it for
+/// a moment between its start and its `exec`.
+private func inheritedCopy(of path: String, not own: Int32 = -1) -> Int32? {
+    let wanted = URL(fileURLWithPath: path).pathComponents.suffix(2)
+    for descriptor in 0..<getdtablesize() where descriptor != own {
+        var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(descriptor, F_GETPATH, &name) == 0 else { continue }
+        let bytes = name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
+        if URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).pathComponents.suffix(2) == wanted {
+            return fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
+        }
+    }
+    return nil
+}
+
 @Test func listenerLockBlocksStartAndIsReleasedAfterCancellation() throws {
     let directory = FileManager.default.temporaryDirectory
         .appending(path: "cb-\(UUID().uuidString.prefix(6))")
@@ -30,6 +45,8 @@ private func ownershipTestFlock(_ descriptor: Int32, _ operation: Int32) -> Int3
     try listener.start { _, _ in }
     try requireReady(listener)
     #expect(ownershipTestFlock(fd, LOCK_EX | LOCK_NB) == -1 && errno == EWOULDBLOCK)
+    let child = try #require(inheritedCopy(of: path + ".lock", not: fd))
+    defer { Darwin.close(child) }
     listener.stop()
     var acquired = false
     pump(until: {
