@@ -15,7 +15,8 @@ import Network
 final class Exchange: @unchecked Sendable {
 
     enum Step {
-        /// Answer and read on. Nothing is sent when `send` is empty.
+        /// Answer, and read on when the client has taken it. Nothing is sent when
+        /// `send` is empty.
         case more(send: Data)
         /// Answer and close.
         case close(send: Data)
@@ -36,25 +37,33 @@ final class Exchange: @unchecked Sendable {
 
     /// `timeLimit` is for the whole exchange, so a client that sends one byte at
     /// a time cannot stay. `ended` runs once.
+    @discardableResult
     static func run(_ connection: NWConnection, timeLimit: TimeInterval,
-                    reader: @escaping (Data) -> Step, ended: @escaping () -> Void) {
+                    reader: @escaping (Data) -> Step, ended: @escaping () -> Void) -> Exchange {
         let exchange = Exchange(connection, reader: reader, ended: ended)
         DispatchQueue.main.asyncAfter(deadline: .now() + timeLimit) { [weak exchange] in
             exchange?.finish()
         }
         exchange.read()
+        return exchange
     }
 
     private func read() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.readBytes) {
             [self] data, _, isComplete, error in
             guard let reader else { return }
+            let isLast = isComplete || error != nil
             if let data, !data.isEmpty {
                 switch reader(data) {
+                case .more(let answer) where answer.isEmpty:
+                    break
                 case .more(let answer):
-                    if !answer.isEmpty {
-                        connection.send(content: answer, completion: .idempotent)
-                    }
+                    // Reading on at once would let a client that takes no
+                    // answers fill the memory with them.
+                    connection.send(content: answer, completion: .contentProcessed { [self] error in
+                        if isLast || error != nil { finish() } else { read() }
+                    })
+                    return
                 case .close(let answer):
                     connection.send(content: answer, completion: .contentProcessed { [self] _ in
                         finish()
@@ -62,11 +71,12 @@ final class Exchange: @unchecked Sendable {
                     return
                 }
             }
-            if isComplete || error != nil { finish() } else { read() }
+            if isLast { finish() } else { read() }
         }
     }
 
-    private func finish() {
+    /// Ends it now. Does nothing to one that has ended.
+    func finish() {
         guard reader != nil else { return }
         reader = nil
         connection.cancel()

@@ -169,9 +169,19 @@ private func post(_ file: String, to port: UInt16, path: String = "/v1/metrics",
 @Test func aTakenPortIsReportedAndCanBeTriedAgain() throws {
     let (first, port) = try started()
     let received = Received()
-    // The side that closes first keeps the address for a while. A restarted app
-    // must get its port back all the same.
-    #expect(try post("codex.bin", to: port, headers: ["x-coffee-bar-token: \(token)"]) == "200")
+    // The side that closes first keeps the address for half a minute. A restarted
+    // app must get its port back all the same. `curl` would close first.
+    let client = try #require(RawClient(loopbackPort: port))
+    let body = try fixture("codex.bin")
+    client.transmit("POST /v1/metrics HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/x-protobuf\r\n"
+        + "x-coffee-bar-token: \(token)\r\nContent-Length: \(body.count)\r\n\r\n")
+    client.transmit(body)
+    #expect(client.readResponse().hasPrefix("HTTP/1.1 200 "))
+    client.close()
+    #expect(try run("/usr/sbin/netstat", ["-an", "-p", "tcp"]).split(separator: "\n").contains {
+        let parts = $0.split(separator: " ")
+        return parts.count > 5 && parts[3] == "127.0.0.1.\(port)" && parts[5] == "TIME_WAIT"
+    }, "the receiver did not close first, so this proves nothing about its address")
     let second = LoopbackOTLPReceiver(port: port, token: token, timeLimit: 60)
     defer { second.stop() }
     try second.start { received.add($0) }
@@ -187,7 +197,7 @@ private func post(_ file: String, to port: UInt16, path: String = "/v1/metrics",
         if second.failure != nil { try? second.start { received.add($0) } }
         Thread.sleep(forTimeInterval: 0.1)
         return second.isReady
-    })
+    }, seconds: 10)
     #expect(second.isReady)
     #expect(second.failure == nil)
     #expect(try post("codex.bin", to: port, headers: ["x-coffee-bar-token: \(token)"]) == "200")
@@ -221,24 +231,80 @@ private func post(_ file: String, to port: UInt16, path: String = "/v1/metrics",
     #expect(receiver.boundPort == port)
 }
 
-@Test func silentConnectionsAreCountedAndEnded() throws {
-    let (receiver, port) = try started(timeLimit: 1.5)
-    defer { receiver.stop() }
-    let clients = try (0..<8).map { _ in try #require(RawClient(loopbackPort: port)) }
-    defer { clients.forEach { $0.close() } }
-    pump(until: { receiver.activeConnectionCount == 8 })
-    try #require(receiver.activeConnectionCount == 8)
+private func strangers(_ count: Int, at receiver: LoopbackOTLPReceiver, _ port: UInt16) throws -> [RawClient] {
+    try (0..<count).map { index in
+        let client = try #require(RawClient(loopbackPort: port))
+        // One by one, so that the first one here is the first one there.
+        pump(until: { receiver.activeConnectionCount == min(index + 1, 16) })
+        return client
+    }
+}
 
+@Test func strangersCannotKeepAnExportOut() throws {
+    // Named bug this catches: another user of the Mac opens connections, says
+    // nothing, and every count of Codex is lost while the port reads as open.
+    let received = Received()
+    let (receiver, port) = try started(received)
+    defer { receiver.stop() }
+    let silent = try strangers(16, at: receiver, port)
+    defer { silent.forEach { $0.close() } }
+    #expect(receiver.activeConnectionCount == 16)
+
+    #expect(try post("codex.bin", to: port, headers: ["x-coffee-bar-token: \(token)"]) == "200")
+    #expect(received.all.count == 1)
+    // The one that said nothing for longest made room.
+    #expect(silent[0].peerClosed)
+    #expect(!silent[1].peerClosed)
+}
+
+@Test func whoShowedTheTokenIsNotPushedOut() throws {
+    let received = Received()
+    let (receiver, port) = try started(received)
+    defer { receiver.stop() }
+    let head = "POST /v1/metrics HTTP/1.1\r\nx-coffee-bar-token: \(token)\r\nContent-Length: 2\r\n\r\n"
+    let known = try (0..<8).map { index in
+        let client = try #require(RawClient(loopbackPort: port))
+        client.transmit(head + "a")
+        pump(until: { receiver.activeConnectionCount == index + 1 })
+        return client
+    }
+    defer { known.forEach { $0.close() } }
+    pump(until: { receiver.knownConnectionCount == 8 })
+    #expect(receiver.knownConnectionCount == 8)
+
+    // Each of these may hold 4 MiB, so there is a limit for them too.
     let ninth = try #require(RawClient(loopbackPort: port))
     defer { ninth.close() }
-    pump(until: { ninth.peerClosed })
-    #expect(ninth.peerClosed)
-    #expect(!clients.contains { $0.peerClosed }, "the ninth was closed by the time limit and not by the count")
+    ninth.transmit(head + "a")
+    #expect(ninth.readResponse().hasPrefix("HTTP/1.1 503 "))
 
+    let silent = try (0..<17).map { _ in try #require(RawClient(loopbackPort: port)) }
+    defer { silent.forEach { $0.close() } }
+    pump(until: { silent[0].peerClosed })
+    #expect(silent[0].peerClosed)
+    known.forEach { $0.transmit("b") }
+    pump(until: { received.all.count == 8 })
+    #expect(received.all == Array(repeating: Data("ab".utf8), count: 8))
+}
+
+@Test func silentConnectionsAreEnded() throws {
+    let (receiver, port) = try started(timeLimit: 0.5)
+    defer { receiver.stop() }
+    let clients = try (0..<3).map { _ in try #require(RawClient(loopbackPort: port)) }
+    defer { clients.forEach { $0.close() } }
     pump(until: { clients.allSatisfy { $0.peerClosed } })
     #expect(clients.allSatisfy { $0.peerClosed })
     pump(until: { receiver.activeConnectionCount == 0 })
     #expect(receiver.activeConnectionCount == 0)
+}
+
+@Test func headersWithoutAnEndAreRefusedEarly() throws {
+    let (receiver, port) = try started()
+    defer { receiver.stop() }
+    let client = try #require(RawClient(loopbackPort: port))
+    defer { client.close() }
+    client.transmit("POST /v1/metrics HTTP/1.1\r\n" + String(repeating: ":\r\n", count: 8_000))
+    #expect(client.readResponse().hasPrefix("HTTP/1.1 413 "))
 }
 
 @Test func theFramerFindsAHeaderByName() {

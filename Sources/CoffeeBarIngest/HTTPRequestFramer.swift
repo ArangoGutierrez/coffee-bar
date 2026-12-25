@@ -41,6 +41,13 @@ struct HTTPRequestFramer {
     /// value. See the comment there.
     static let maximumBytes = 1_048_576
 
+    /// The most the header block may take of that.
+    ///
+    /// Every question about a header reads the whole block, on the main thread
+    /// and before anybody knows who sent it. `curl` sends about 200 bytes and
+    /// Codex about 300.
+    static let maximumHeaderBytes = 16_384
+
     enum Outcome: Equatable {
         case needMore
         case body(Data)
@@ -115,8 +122,9 @@ struct HTTPRequestFramer {
             headerScanBytes += scanRange.count
             guard let separator = buffer.range(of: Self.terminator, in: scanRange) else {
                 nextHeaderScan = max(0, buffer.count - (Self.terminator.count - 1))
-                return .needMore
+                return buffer.count < Self.maximumHeaderBytes + Self.terminator.count ? .needMore : .tooLarge
             }
+            guard separator.lowerBound <= Self.maximumHeaderBytes else { return .tooLarge }
 
             let headers = buffer[..<separator.lowerBound]
             headerBlock = Data(headers)

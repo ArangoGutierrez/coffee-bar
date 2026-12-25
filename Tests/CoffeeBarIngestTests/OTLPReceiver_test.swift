@@ -376,11 +376,14 @@ private func started(_ receiver: UnixOTLPReceiver, _ received: Received = Receiv
     for _ in 0..<9 {
         let client = try #require(RawClient(path: sandbox.path))
         client.transmit(recorded.prefix(100))
+        // `require`, so that a place which is not given back ends the test after
+        // one wait and not after eighteen.
         pump(until: { receiver.activeConnectionCount == 1 })
+        try #require(receiver.activeConnectionCount == 1)
         client.close()
         pump(until: { receiver.activeConnectionCount == 0 })
+        try #require(receiver.activeConnectionCount == 0)
     }
-    #expect(receiver.activeConnectionCount == 0)
     #expect(received.all.isEmpty)
 }
 
@@ -449,6 +452,35 @@ private func started(_ receiver: UnixOTLPReceiver, _ received: Received = Receiv
     pump(until: { client.peerClosed })
     pump(until: { count.ended > 1 }, seconds: 0.5)
     #expect(count.ended == 1)
+}
+
+@Test func nothingMoreIsReadFromAClientThatDoesNotTakeItsAnswers() throws {
+    // Named bug this catches: small frames that each want an answer, from a
+    // client that reads none. The answers waited in memory, 80 MB a second.
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    let socket = PrivateSocket(path: sandbox.path, maximumConnections: 4)
+    defer { socket.stop() }
+    let answer = Data(repeating: 0x61, count: 8 * 1024 * 1024)
+    let read = Received()
+    try socket.start(onConnection: { connection in
+        Exchange.run(connection, timeLimit: 60, reader: { data in
+            read.add(data)
+            return read.all.count == 1 ? .more(send: answer) : .close(send: Data("bye".utf8))
+        }, ended: {})
+    }, onRefused: { $0.cancel() })
+    pump(until: { socket.isReady })
+
+    let client = try #require(RawClient(path: sandbox.path))
+    defer { client.close() }
+    client.transmit("one")
+    pump(until: { read.all.count == 1 })
+    client.transmit("two")
+    pump(until: { read.all.count > 1 }, seconds: 0.5)
+    #expect(read.all == [Data("one".utf8)], "it read on with 8 MiB not taken")
+
+    #expect(client.readBytes() == answer + Data("bye".utf8))
+    #expect(read.all == [Data("one".utf8), Data("two".utf8)])
 }
 
 private final class Kept: Sendable {}

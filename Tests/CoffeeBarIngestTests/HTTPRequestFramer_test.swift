@@ -131,6 +131,27 @@ private func requestWithRawContentLength(_ raw: String, body: String = "") -> Da
     #expect(framer.append(raw) == .body(Data(body.utf8)))
 }
 
+@Test func headersHaveALimitOfTheirOwn() {
+    // Named bug this catches: 4 MiB of header lines read three times on the main
+    // thread before anybody asks who sent them.
+    func head(_ total: Int) -> Data {
+        let start = "POST / HTTP/1.1\r\nContent-Length: 0\r\nX: "
+        return Data((start + String(repeating: "x", count: total - start.utf8.count) + "\r\n\r\n").utf8)
+    }
+    var largest = HTTPRequestFramer()
+    #expect(largest.append(head(16_384)) == .body(Data()))
+    var larger = HTTPRequestFramer()
+    #expect(larger.append(head(16_385)) == .tooLarge)
+    #expect(larger.headerParseCount == 0, "they were read all the same")
+
+    // Without an end in sight nobody waits for one.
+    var endless = HTTPRequestFramer(maximumBytes: 4 * 1024 * 1024)
+    #expect(endless.append(head(1_000_000).dropLast(4)) == .tooLarge)
+    var slow = HTTPRequestFramer()
+    #expect(slow.append(head(16_384).dropLast(4)) == .needMore)
+    #expect(slow.append(Data("yyyy".utf8)) == .tooLarge)
+}
+
 @Test func anOversizedRequestIsRefusedRatherThanBuffered() {
     // Design §4.1: a same-user process can post. Without a cap it can also pin
     // unbounded memory in a menu-bar app that is meant to be invisible.

@@ -23,7 +23,16 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
 
     /// Headers and body together. A Codex export measured 171 KB.
     static let maximumRequestBytes = 4 * 1024 * 1024
+    /// Connections that showed the token. Each may buffer a whole request.
     static let maximumConnections = 8
+    /// Connections that did not show it yet. When there is one more, the oldest
+    /// is closed, so whoever sends its headers at once is always heard.
+    static let maximumStrangers = 16
+
+    private final class Visitor {
+        weak var exchange: Exchange?
+        var isKnown = false
+    }
 
     private let port: UInt16
     private let token: [UInt8]
@@ -35,7 +44,8 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
     private var generation = 0
     private var opened: UInt16?
     private var failed: OTLPReceiverError?
-    private var activeConnections = 0
+    /// In the order they came.
+    private var visitors: [Visitor] = []
 
     /// Port 0 lets the system choose one. See `boundPort`.
     public init(port: UInt16, token: String,
@@ -54,7 +64,8 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
     /// `start` may then be called again.
     public var failure: OTLPReceiverError? { lock.withLock { failed } }
 
-    var activeConnectionCount: Int { lock.withLock { activeConnections } }
+    var activeConnectionCount: Int { lock.withLock { visitors.count } }
+    var knownConnectionCount: Int { lock.withLock { visitors.count { $0.isKnown } } }
 
     public func start(onChange: @escaping @Sendable () -> Void,
                       onMessage: @escaping @Sendable (Data) -> Void) throws {
@@ -117,23 +128,24 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
     // MARK: - Serving
 
     private func admit(_ connection: NWConnection, onMessage: @escaping (Data) -> Void) {
-        let admitted = lock.withLock {
-            guard activeConnections < Self.maximumConnections else { return false }
-            activeConnections += 1
-            return true
-        }
-        guard admitted else { connection.cancel(); return }
+        let strangers = lock.withLock { visitors.filter { !$0.isKnown } }
+        if strangers.count >= Self.maximumStrangers { strangers[0].exchange?.finish() }
 
+        let visitor = Visitor()
+        lock.withLock { visitors.append(visitor) }
         connection.start(queue: .main)
         var framer = HTTPRequestFramer(maximumBytes: Self.maximumRequestBytes)
         var allowed = false
-        Exchange.run(connection, timeLimit: timeLimit, reader: { [token] data in
+        visitor.exchange = Exchange.run(connection, timeLimit: timeLimit, reader: { [weak self, token] data in
             let outcome = framer.append(data)
             // Decided on the headers alone. Nobody who is refused gets to send
             // a body.
             if framer.hasHeaders, !allowed {
                 if let refusal = Self.refusal(of: framer, token: token) {
                     return .close(send: refusal)
+                }
+                guard self?.letIn(visitor) == true else {
+                    return .close(send: Self.response("503 Service Unavailable"))
                 }
                 allowed = true
             }
@@ -149,8 +161,16 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
                 return .close(send: Self.response("400 Bad Request"))
             }
         }, ended: { [weak self] in
-            self?.lock.withLock { self?.activeConnections -= 1 }
+            self?.lock.withLock { self?.visitors.removeAll { $0 === visitor } }
         })
+    }
+
+    private func letIn(_ visitor: Visitor) -> Bool {
+        lock.withLock {
+            guard visitors.count(where: \.isKnown) < Self.maximumConnections else { return false }
+            visitor.isKnown = true
+            return true
+        }
     }
 
     private static func refusal(of request: HTTPRequestFramer, token: [UInt8]) -> Data? {
