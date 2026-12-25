@@ -36,13 +36,28 @@ private final class CoffeeBarHookShimAnchor: NSObject {}
 /// the product silently stops every wired hook being recognised as coffee-bar's.
 private let shimProductName = "coffeebar-hook"
 
-/// The two names of one hook. Both have to keep its contract.
+/// The ways to one hook. All have to keep its contract.
 private enum HookSpelling: String, CaseIterable {
     case shim = "coffeebar-hook"
     case command = "coffeebar hook"
+    /// The script in the plugin, which looks for an app to run the command of.
+    case plugin = "coffeebar hook, from the plugin"
 
-    /// The product, and what comes before the hook's own arguments.
-    var words: [String] { rawValue.components(separatedBy: " ") }
+    /// The program, and what comes before the hook's own arguments. `home` is
+    /// where the plugin finds its app.
+    func line(home: URL) throws -> [String] {
+        switch self {
+        case .shim: return [try shimBinaryPath()]
+        case .command: return [try builtProduct("coffeebar"), "hook"]
+        case .plugin:
+            let programs = home.appending(path: "Applications/CoffeeBar.app/Contents/MacOS")
+            try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(
+                atPath: programs.appending(path: "coffeebar").path, withDestinationPath: try builtProduct("coffeebar"))
+            let repository = fixtureRoot.deletingLastPathComponent().deletingLastPathComponent()
+            return [repository.appending(path: "plugin/scripts/coffeebar").path, "hook"]
+        }
+    }
 }
 
 func builtProduct(_ name: String) throws -> String {
@@ -212,7 +227,10 @@ private func shimEnvironment(totalTimeout: TimeInterval?,
 /// reads as a choice rather than an omission — which is the entire point.
 private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInterval?,
                      as spelling: HookSpelling = .shim) throws -> ShimRun {
-    let binary = try builtProduct(spelling.words[0])
+    let home = FileManager.default.temporaryDirectory.appending(path: "cb-shim-home-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let line = try spelling.line(home: home)
 
     let inputFile = FileManager.default.temporaryDirectory
         .appending(path: "cb-shim-stdin-\(UUID().uuidString)")
@@ -237,12 +255,13 @@ private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInter
     }
 
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: binary)
-    process.arguments = spelling.words.dropFirst() + arguments
+    process.executableURL = URL(fileURLWithPath: line[0])
+    process.arguments = line.dropFirst() + arguments
     process.standardInput = input
     process.standardOutput = outPipe
     process.standardError = errPipe
     process.environment = shimEnvironment(totalTimeout: totalTimeout)
+    if spelling == .plugin { process.environment?["HOME"] = home.path }
 
     let started = Date()
     try process.run()
@@ -826,7 +845,7 @@ private func helpIsWrittenToStandardErrorAndNeverToStandardOutput(_ spelling: Ho
     #expect(run.status == 0, "asking for help is not an error")
     #expect(run.standardOutput.isEmpty,
             "usage went to stdout, which the agent reads as a decision")
-    #expect(run.errorText.contains("usage: \(spelling.rawValue) "))
+    #expect(run.errorText.contains(spelling == .shim ? "usage: coffeebar-hook " : "usage: coffeebar hook "))
     #expect(run.errorText.contains("--tool="))
     for tool in AgentTool.hookTools {
         #expect(run.errorText.contains(tool.shimName),

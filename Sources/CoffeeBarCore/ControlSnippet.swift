@@ -26,6 +26,14 @@ public enum ControlSnippet {
         return (parts + [commandName]).joined(separator: "/")
     }
 
+    /// The plugin for Claude Code, as its settings name it.
+    public static let pluginID = "coffee-bar@coffee-bar"
+
+    /// The folders in which the plugin looks for the app, in its order.
+    public static func pluginPlaces(home: String) -> [String] {
+        ["\(home)/Applications", "/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar"]
+    }
+
     /// Where the lines of this tool go.
     public static func place(for tool: AgentTool) -> String? {
         switch tool {
