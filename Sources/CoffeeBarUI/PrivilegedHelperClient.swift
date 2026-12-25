@@ -244,6 +244,10 @@ public enum HelperRevertOutcome: Equatable, Sendable {
     case reverted(wasArmed: Bool)
     /// It did not. The sentence is the helper's own, or this layer's.
     case refused(String)
+    /// Nobody that this build trusts answered, so nothing is known about a hold.
+    /// The helper of the 0.3.x images ends here: it carries another identifier, and it
+    /// goes on running after an update of the app.
+    case unanswered(String)
 }
 
 /// Where a registration stands, as this file needs to know it.
@@ -803,8 +807,7 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 // connection reports it as an invalidation — so this is also
                 // the message a user sees if the helper on disk is not the one
                 // this app was built to trust.
-                resume.finish(.refused("The helper did not answer, or is not the "
-                                       + "one this build trusts: \(error.localizedDescription)"))
+                resume.finish(.refused(Self.armUnanswered(error.localizedDescription)))
             }) else {
                 resume.finish(.refused("The helper is not reachable."))
                 return
@@ -818,6 +821,19 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 }
             }
         }
+    }
+
+    /// What the button says when nobody that this build trusts answers.
+    ///
+    /// `register()` leaves a job alone that is registered already, and an update of the
+    /// app does not replace a helper that runs. So the way out is to take it off first.
+    static func armUnanswered(_ reason: String) -> String {
+        unanswered(reason) + ". If an earlier version of coffee-bar installed it, choose "
+            + "\(ServingModel.removeHelperLabel) and arm again."
+    }
+
+    private static func unanswered(_ reason: String) -> String {
+        "The helper did not answer, or is not the one this build trusts: \(reason)"
     }
 
     /// Asks the helper to put the sleep setting back.
@@ -861,10 +877,9 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
             let resume = OneShot(continuation)
             guard let control = channel.control(onFailure: { error in
                 // The pin lands here, exactly as it does for `arm`.
-                resume.finish(.refused("The helper did not answer, or is not the "
-                                       + "one this build trusts: \(error.localizedDescription)"))
+                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
             }) else {
-                resume.finish(.refused("The helper is not reachable."))
+                resume.finish(.unanswered("The helper is not reachable."))
                 return
             }
 

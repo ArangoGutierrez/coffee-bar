@@ -2326,7 +2326,7 @@ public final class ServingModel {
     /// It names the HELPER rather than "lid-closed mode", because the two are
     /// not the same thing and only one of them this button ends. Lid-closed
     /// mode still works afterwards, by the `sudo` route it always worked by.
-    static let removeHelperLabel = "Remove the helper"
+    nonisolated static let removeHelperLabel = "Remove the helper"
 
     /// What the user is told when the HELPER refused to end its hold.
     ///
@@ -2402,6 +2402,12 @@ public final class ServingModel {
     /// back. Carrying on to the unregister after it has said no deletes exactly
     /// that.
     ///
+    /// **A helper that gives NO answer does not abort by itself.** The helper of the
+    /// 0.3.x images runs on after an update and this build does not trust it, so it can
+    /// neither be armed nor be asked. What decides then is the machine: with sleep not
+    /// disabled there is no hold to lose, and removing it is what lets the button
+    /// install the helper of this version.
+    ///
     /// **The verification READS THE MACHINE**, rather than believing the reply.
     /// The helper reports what it thinks it did, across a process boundary,
     /// about a setting this process cannot write. A reply saying the hold ended
@@ -2427,8 +2433,11 @@ public final class ServingModel {
             return .refused(Self.nothingRegisteredRefusal)
         }
 
-        if case .refused(let reason) = await removal.revert() {
-            return .refused(Self.revertRefusedRefusal(reason))
+        var noAnswer: String?
+        switch await removal.revert() {
+        case .refused(let reason): return .refused(Self.revertRefusedRefusal(reason))
+        case .unanswered(let reason): noAnswer = reason
+        case .reverted: break
         }
 
         do {
@@ -2439,7 +2448,7 @@ public final class ServingModel {
             // `await` releases the actor and the ORDER survives it untouched,
             // because the unregister below cannot start until this has answered.
             if try await sleepHold.sleepIsDisabled() {
-                return .refused(Self.sleepStillHeldRefusal)
+                return .refused(noAnswer.map(Self.revertRefusedRefusal) ?? Self.sleepStillHeldRefusal)
             }
         } catch {
             return .refused(Self.sleepUnreadableRefusal(error))
@@ -2880,10 +2889,11 @@ public final class ServingModel {
         safetyAttempt = nil
         safetyRevertWaiting = false
         lastSafetyAttempt = monotonicNow()
-        if case .refused(let reason) = outcome {
+        switch outcome {
+        case .refused(let reason), .unanswered(let reason):
             releaseError = reason
             holdsReleased = false
-        } else {
+        case .reverted:
             releaseError = nil
             holdsReleased = true
         }

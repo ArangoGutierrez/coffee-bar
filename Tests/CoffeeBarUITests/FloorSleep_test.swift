@@ -108,7 +108,7 @@ private actor SuspendedRevert: HelperRemovalControlling {
     nonisolated func unregisterHelper() throws {}
     var calls: Int { pending.count }
     func completeFirst() { pending.removeFirst().resume(returning: .reverted(wasArmed: true)) }
-    func refuseFirst() { pending.removeFirst().resume(returning: .refused("refused")) }
+    func answerFirst(_ outcome: HelperRevertOutcome) { pending.removeFirst().resume(returning: outcome) }
 }
 
 private actor TimeoutGate {
@@ -488,7 +488,8 @@ private final class FloorRig {
 }
 
 @MainActor
-@Test func unknownPowerNeverSleeps() async throws {
+@Test(arguments: [HelperRevertOutcome.refused("refused"), .unanswered("refused")])
+func unknownPowerNeverSleeps(answer: HelperRevertOutcome) async throws {
     let removal = SuspendedRevert()
     let timeout = TimeoutGate()
     defer { Task { await timeout.open() } }
@@ -496,7 +497,7 @@ private final class FloorRig {
     rig.model.safetyTimeoutWait = { await timeout.wait() }
     rig.model.refresh()
     try #require(await waitFor { await removal.calls == 1 })
-    await removal.refuseFirst()
+    await removal.answerFirst(answer)
     #expect(await waitFor { rig.model.sleepRequestError == "refused" })
     rig.run(50)
     #expect(rig.sleep.requests == 0)
