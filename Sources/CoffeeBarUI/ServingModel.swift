@@ -72,6 +72,8 @@ public final class ServingModel {
     private let policy: StalePolicy
     private let now: @Sendable () -> Date
     private let monotonicNow: @Sendable () -> TimeInterval
+    /// Stops while the Mac sleeps, so a night asleep is not a silent agent.
+    private let awakeNow: @Sendable () -> TimeInterval
     private let safetyTimeout: TimeInterval
     private var controller = HoldController()
     private var manualHoldDeadline: TimeInterval?
@@ -79,6 +81,7 @@ public final class ServingModel {
     @ObservationIgnored private var manualHoldTimer: Timer?
     public private(set) var manualHoldRemaining: TimeInterval?
     private var hasAdvisorySnapshot = false
+    private var interruptsReported: Set<AgentTool> = []
     private var safetyRevertsInFlight = 0
     private var safetyRevertWaiting = false
     private var safetyAttempt: UUID?
@@ -144,11 +147,6 @@ public final class ServingModel {
 
     /// Every agent session ingest is tracking right now.
     ///
-    /// This is the array `PowerBroker` reads, and design §14 requires the panel
-    /// to name what is holding the machine awake FROM THIS ARRAY rather than
-    /// from a second source that can disagree with the decision. Task 8 renders
-    /// it.
-    ///
     /// Internal, not `public`, for the reason `desired` is: the test target
     /// reaches it through `@testable import CoffeeBarUI`, and no production
     /// code outside this module reads it.
@@ -162,16 +160,21 @@ public final class ServingModel {
     /// runs on the ticker and nothing else would ever revisit the row.
     public private(set) var attention: [AgentSession] = []
 
-    /// The sessions holding the machine awake right now.
+    /// The sessions that hold the machine awake now, and why.
     ///
-    /// Design §14 requires the panel to name what is causing a hold, FROM THIS
-    /// ARRAY rather than from a second source that can disagree with the
-    /// decision — so this is `AttentionList.working(from:)` over exactly the
-    /// array handed to `evaluate` on the same line of `refresh()`.
+    /// The array `HoldController.evaluate` was handed, so the panel cannot
+    /// disagree with the decision (design §14).
+    private(set) var holds: [SessionHold] = []
+
+    /// The sessions in `holds`. `workingSummary` below is what the panel renders.
+    var working: [AgentSession] { holds.map(\.session) }
+
+    /// One line for each session that has held the Mac awake through more than
+    /// fifteen minutes of silence: why, and until when.
     ///
-    /// Internal: `workingSummary` below is what the panel renders, and nothing
-    /// outside this module reads the sessions themselves.
-    private(set) var working: [AgentSession] = []
+    /// The count above cannot tell a build from an agent that died, and a hold
+    /// can now last for hours without news. A person who sees the line can.
+    private(set) var longHolds: [String] = []
 
     /// The repeating refresh installed by `startMonitoring`.
     ///
@@ -1382,6 +1385,37 @@ public final class ServingModel {
         return working.count == 1 ? "1 session working" : "\(working.count) sessions working"
     }
 
+    /// The lines `longHolds` shows, longest silence first, because that session is
+    /// the likeliest to be dead. Three at most: this is a 260 pt panel.
+    private static func lines(for holds: [SessionHold], at date: Date,
+                              quietAfter limit: TimeInterval) -> [String] {
+        let quiet = holds.filter { $0.silentFor > limit }.sorted { $0.silentFor > $1.silentFor }
+        let names = SessionLabel.rowNames(for: quiet.map(\.session))
+        var lines = quiet.prefix(3).map { hold in
+            let name = names[hold.session.id] ?? hold.session.sessionID
+            let end = clockTime(date.addingTimeInterval(hold.remaining))
+            return "\(name): \(words(for: hold.reason)), held until \(end)"
+        }
+        if quiet.count > lines.count { lines.append("and \(quiet.count - lines.count) more") }
+        return lines
+    }
+
+    private static func words(for reason: SessionHold.Reason) -> String {
+        switch reason {
+        case .working: return "working"
+        case .toolCall: return "tool call"
+        case .backgroundWork: return "background work"
+        case .permissionPrompt: return "permission prompt"
+        }
+    }
+
+    /// A time as the user's own clock writes it.
+    nonisolated static func clockTime(_ date: Date, locale: Locale = .current,
+                                      timeZone: TimeZone = .current) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
+                                        locale: locale, timeZone: timeZone))
+    }
+
     /// What the ingest socket's read route answers with (issue #9).
     ///
     /// **Derived at the moment of the read, from the properties the panel
@@ -1433,6 +1467,7 @@ public final class ServingModel {
                 policy: StalePolicy = .standard,
                 now: @escaping @Sendable () -> Date = { Date() },
                 monotonicNow: @escaping @Sendable () -> TimeInterval = { SystemMonotonicClock.now() },
+                awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
                 safetyTimeout: TimeInterval = 5,
                 governance: ProcessGovernance? = nil,
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
@@ -1450,6 +1485,7 @@ public final class ServingModel {
         self.policy = policy
         self.now = now
         self.monotonicNow = monotonicNow
+        self.awakeNow = awakeNow
         self.safetyTimeout = safetyTimeout
         self.governance = governance
         self.updates = updates
@@ -2439,9 +2475,16 @@ public final class ServingModel {
                 manualHoldRemaining = remaining
             }
         }
-        sessions = SessionHub.expiring(sessions, now: now(), policy: policy)
-
         reading = reader.read()
+        let moment = Moment(date: now(), awake: awakeNow())
+        let conditions = HoldConditions(
+            awake: moment.awake, powerSource: reading.source,
+            secondsSinceInput: floorSleep?.input.secondsSinceInput(),
+            interruptsReported: interruptsReported, limits: policy)
+        sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
+        holds = SessionHub.holds(sessions, under: conditions)
+        longHolds = Self.lines(for: holds, at: moment.date, quietAfter: policy.workingTimeout)
+
         // Timer ticks and user actions refresh these advisories. The user’s recovery path is
         // to paste the snippet back, and this app runs for days. It re-reads
         // every TOOL's file for the same reason, and because a user who
@@ -2455,6 +2498,7 @@ public final class ServingModel {
         if forceAdvisory || !hasAdvisorySnapshot {
             hookHealths = health.statuses(
                 advising: selectedAgentTools ?? Self.assumedAgentTools)
+            interruptsReported = health.reportsInterrupts() ? [.claudeCode] : []
         // Re-read with the health snapshot, for the reason above and one
         // of its own: the user's recovery path here is to paste the install
         // command the advisory carries, and a state frozen at launch would keep
@@ -2490,16 +2534,12 @@ public final class ServingModel {
         // as a released hold.
         let state = controller.evaluate(powerSource: reading.source,
                                         batteryPercent: reading.percent,
-                                        sessions: sessions,
+                                        holds: holds,
                                         batteryFloorPercent: batteryFloorPercentStorage,
                                         holdDisplayAwake: holdDisplayAwakeStorage,
                                         assertionIsHeld: isServing)
         if state.suppression != nil { clearManualHold(restoringIntent: false) }
-        // Derived from the SAME array handed to `evaluate` above, on purpose.
-        // Design §14 forbids a second source here: a panel that disagrees with
-        // the hold decision is worse than a panel with nothing on it.
         attention = AttentionList.rows(from: sessions)
-        working = AttentionList.working(from: sessions)
         desired = state
         // `controller.floorInForce`, never `batteryFloorPercentStorage`. The
         // stored setting is UNBOUNDED, so passing it here printed "at or below
@@ -2729,7 +2769,8 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
-        sessions = SessionHub.apply(from: tool, event, to: sessions, at: Moment(date: now(), awake: monotonicNow()))
+        sessions = SessionHub.apply(from: tool, event, to: sessions,
+                                    at: Moment(date: now(), awake: awakeNow()))
         refresh(forceAdvisory: false)
     }
 

@@ -457,3 +457,20 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
         not excuse it, but the verdict is \(String(describing: status))
         """)
 }
+
+// MARK: - Whether an interrupted call would be reported
+
+@Test func interruptsAreReportedOnlyWhenTheEntryWouldReachUs() throws {
+    let ours = #"{"type": "command", "command": "coffeebar-hook"}"#
+    func file(_ entry: String) -> Data { Data(#"{"hooks": {"Interrupt": \#(entry)}}"#.utf8) }
+
+    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"hooks\": [\(ours)]}]")))
+    // Somebody else's command, and ours behind a matcher the event never has.
+    #expect(!HookHealth.reportsInterrupts(inSettings: file(
+        #"[{"hooks": [{"type": "command", "command": "/opt/other.sh"}]}]"#)))
+    #expect(!HookHealth.reportsInterrupts(inSettings: file("[{\"matcher\": \"*\", \"hooks\": [\(ours)]}]")))
+    // Every other entry wired, a file that is not JSON, and no file.
+    #expect(!HookHealth.reportsInterrupts(inSettings: try settings("missing-stop.json")))
+    #expect(!HookHealth.reportsInterrupts(inSettings: try settings("malformed.json")))
+    #expect(!HookHealth.reportsInterrupts(inSettings: nil))
+}

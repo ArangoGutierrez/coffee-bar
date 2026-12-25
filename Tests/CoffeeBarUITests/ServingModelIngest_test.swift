@@ -196,15 +196,24 @@ private final class FakeSettings: SettingsStoring, @unchecked Sendable {
 
 private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
-/// A clock the check moves by hand, so the stale timeout is exercised without
-/// waiting for it.
+/// The two clocks the model reads, moved by hand.
 private final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var value = t0
+    private var awakeValue: TimeInterval = 5_000
 
     var now: Date { lock.lock(); defer { lock.unlock() }; return value }
+    var awake: TimeInterval { lock.lock(); defer { lock.unlock() }; return awakeValue }
 
+    /// Time passes while the Mac runs, so both clocks move.
     func advance(_ seconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        value = value.addingTimeInterval(seconds)
+        awakeValue += seconds
+    }
+
+    /// The Mac sleeps, or somebody sets the date. Only the date moves.
+    func moveTheDateOnly(_ seconds: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
         value = value.addingTimeInterval(seconds)
     }
@@ -226,10 +235,11 @@ private func fixtureHealth() -> HookHealthReader {
 private func makeModel(listener: any IngestListening,
                        reader: StubReader = StubReader(),
                        holder: CountingHolder = CountingHolder(),
+                       health: any HookHealthProviding = fixtureHealth(),
                        clock: TestClock = TestClock(),
                        policy: StalePolicy = .standard) -> ServingModel {
-    ServingModel(holder: holder, reader: reader, health: fixtureHealth(), settings: FakeSettings(),
-                 listener: listener, policy: policy, now: { clock.now })
+    ServingModel(holder: holder, reader: reader, health: health, settings: FakeSettings(),
+                 listener: listener, policy: policy, now: { clock.now }, awakeNow: { clock.awake })
 }
 
 // MARK: - An agent holds the machine awake with no toggle
@@ -506,6 +516,183 @@ private func makeModel(listener: any IngestListening,
     #expect(model.isServing == false, "a dead agent held the machine awake")
     #expect(model.sessions.first?.state == .stale)
     #expect(holder.releaseCount >= 1)
+}
+
+// MARK: - Which clock measures the silence
+
+@MainActor
+@Test func aBuildThatRunsForHalfAnHourKeepsTheMacAwake() throws {
+    // Named bug this catches: audit A4. A build reports its start and its end
+    // and nothing between, so 15 minutes of silence ended the hold under it.
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+
+    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1",
+                               toolName: "Bash", toolUseID: "build"))
+    clock.advance(1800)
+    model.refresh()
+    #expect(model.isServing, "the Mac may sleep under a build that is still running")
+
+    listener.deliver(HookEvent(hookEventName: "PostToolUse", sessionID: "s1",
+                               toolName: "Bash", toolUseID: "build"))
+    clock.advance(900)
+    model.refresh()
+    #expect(!model.isServing, "a call that ended still held the Mac awake")
+}
+
+@MainActor
+@Test func aNightAsleepIsNotSilence() throws {
+    // Named bug this catches: audit A8. Silence was measured on the date, so a
+    // night asleep retired every session, and a date set back kept a dead one.
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
+
+    clock.moveTheDateOnly(8 * 3600)
+    model.refresh()
+    #expect(model.sessions.map(\.state) == [.working])
+    #expect(model.isServing)
+
+    clock.moveTheDateOnly(-24 * 3600)
+    clock.advance(900)
+    model.refresh()
+    #expect(model.sessions.map(\.state) == [.stale], "a date set back kept a dead session")
+    #expect(!model.isServing)
+}
+
+@MainActor
+@Test func theShippedClockForSilenceStopsWhileTheMacSleeps() {
+    // Every other check here brings its own clock, so nothing else would see the
+    // app measure silence on the one that keeps counting. On a Mac that has not
+    // slept since it started the two agree and this proves nothing.
+    //
+    // `floorSleep` is named so that this is the shipping initialiser and not the
+    // one in the test target.
+    let model = ServingModel(holder: CountingHolder(), reader: StubReader(), floorSleep: nil,
+                             health: fixtureHealth(), settings: FakeSettings(),
+                             listener: StubListener())
+    model.ingest(from: .claudeCode, HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
+    let awake = TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000
+    let stamped = model.sessions.first?.lastEventAwake ?? 0
+    #expect(abs(stamped - awake) < 5, "stamped \(stamped) s, awake for \(awake) s")
+}
+
+// MARK: - A hold that outlives fifteen minutes of silence
+
+@MainActor
+@Test func thePanelSaysWhyAQuietSessionStillHoldsAndUntilWhen() throws {
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1",
+                               cwd: "/Users/example/src/coffee-bar",
+                               runningBackgroundTasks: 1))
+    #expect(model.isServing, "nothing is held, so nothing below is about a hold")
+    // The count on the socket reads the same holds as the panel.
+    #expect(model.ingestStatus(version: "test").working == 1)
+
+    clock.advance(900)
+    model.refresh()
+    #expect(model.longHolds.isEmpty)
+
+    clock.advance(1)
+    model.refresh()
+    // Four hours after the event, not after the refresh.
+    let end = ServingModel.clockTime(t0.addingTimeInterval(4 * 3600))
+    #expect(model.longHolds == ["claude · coffee-bar: background work, held until \(end)"])
+
+    listener.deliver(HookEvent(hookEventName: "SessionEnd", sessionID: "s1"))
+    #expect(model.longHolds.isEmpty, "the line outlived the hold")
+}
+
+@MainActor
+@Test func aQuietToolCallIsNamedAsOne() throws {
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1",
+                               cwd: "/Users/example/src/coffee-bar",
+                               toolName: "Bash", toolUseID: "build"))
+    clock.advance(901)
+    model.refresh()
+    let end = ServingModel.clockTime(t0.addingTimeInterval(3600))
+    #expect(model.longHolds == ["claude · coffee-bar: tool call, held until \(end)"])
+}
+
+@MainActor
+@Test func manyQuietSessionsDoNotFillThePanel() throws {
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    for name in ["a", "b", "c", "d", "e"] {
+        listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: name,
+                                   cwd: "/Users/example/src/\(name)",
+                                   toolName: "Bash", toolUseID: name))
+        clock.advance(1)
+    }
+    clock.advance(1000)
+    model.refresh()
+    // The longest silence first: that is the one most likely to be dead.
+    #expect(model.longHolds.map { String($0.prefix(10)) }
+            == ["claude · a", "claude · b", "claude · c", "and 2 more"])
+}
+
+@Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {
+    let evening = Date(timeIntervalSince1970: 1_766_688_000)    // 2025-12-25 18:40 UTC
+    let utc = try #require(TimeZone(identifier: "UTC"))
+    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_GB"), timeZone: utc)
+            == "18:40")
+    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_US"), timeZone: utc)
+            .hasPrefix("6:40"))
+}
+
+// MARK: - Whether an interrupted call would be reported
+
+@MainActor
+@Test func aCallHoldsForOneHourUntilInterruptsAreWiredAndFourAfter() throws {
+    // Without the `Interrupt` entry a call the user stopped with Esc looks the
+    // same as a long build, so it is trusted for less.
+    let wired = try Data(contentsOf: #require(fixtureHealth().hookFiles[.claudeCode]))
+    let file = FileManager.default.temporaryDirectory
+        .appending(path: "coffee-bar-interrupt-\(UUID().uuidString).json")
+    try wired.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, health: HookHealthReader(settingsURL: file), clock: clock)
+    try model.startMonitoring(interval: 3600)
+    let call = HookEvent(hookEventName: "PreToolUse", sessionID: "s1", toolName: "Bash", toolUseID: "b")
+
+    listener.deliver(call)
+    clock.advance(3599)
+    model.refresh()
+    #expect(model.isServing)
+    clock.advance(1)
+    model.refresh()
+    #expect(!model.isServing, "a call that may have been stopped held for more than an hour")
+
+    var root = try #require(JSONSerialization.jsonObject(with: wired) as? [String: Any])
+    var hooks = try #require(root["hooks"] as? [String: Any])
+    hooks["Interrupt"] = hooks["Stop"]
+    root["hooks"] = hooks
+    try JSONSerialization.data(withJSONObject: root).write(to: file)
+    model.refresh()
+
+    listener.deliver(call)
+    clock.advance(4 * 3600 - 1)
+    model.refresh()
+    #expect(model.isServing, "the entry in the settings file changed nothing")
+    clock.advance(1)
+    model.refresh()
+    #expect(!model.isServing)
 }
 
 // MARK: - What the panel is told about those sessions

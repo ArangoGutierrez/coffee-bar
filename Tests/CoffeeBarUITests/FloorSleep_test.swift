@@ -159,7 +159,8 @@ private final class FloorRig {
             floorSleep: FloorSleep(sleep: sleep, input: input, warning: window),
             health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
             registration: StubRegistration(active: helperIsActive), removal: removal,
-            settings: NoSettings(), monotonicNow: { clock.read() }, safetyTimeout: safetyTimeout)
+            settings: NoSettings(), monotonicNow: { clock.read() }, awakeNow: { clock.read() },
+            safetyTimeout: safetyTimeout)
     }
 
     /// Time passes the way the app sees it: the 30 s refresh always, and the
@@ -639,4 +640,25 @@ private func invisiblePanel(announce: @escaping (String) -> Void = { _ in }) -> 
     // Top right, where macOS puts what it wants you to notice.
     #expect(screen.maxX - frame.maxX < 40)
     #expect(screen.maxY - frame.maxY < 40)
+}
+
+// MARK: - The other reader of the same input
+
+@MainActor
+@Test(arguments: [true, false])
+func inputAfterAPermissionPromptIsWhatLetsTheCallHoldOn(someoneIsThere: Bool) {
+    // Named bug this catches: a model that never hands the input age to the hold
+    // rule. Every approved build would then lose its hold after 15 minutes, with
+    // every check on the rule itself green.
+    let rig = FloorRig(source: .ac, percent: 80, idleFor: 60)
+    rig.model.ingest(from: .claudeCode, HookEvent(hookEventName: "PreToolUse", sessionID: "s1",
+                                                  toolName: "Bash", toolUseID: "build"))
+    rig.model.ingest(from: .claudeCode, HookEvent(hookEventName: "Notification", sessionID: "s1",
+                                                  notification: .permissionPrompt))
+    #expect(rig.model.isServing)
+
+    rig.run(10)
+    if someoneIsThere { rig.input.touch() }
+    rig.run(1800)
+    #expect(rig.model.isServing == someoneIsThere)
 }

@@ -1382,6 +1382,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     }
     /// What a second, independent read would say. `hookHealth` must NOT be this.
     func status() -> HookHealthStatus { .missing(["Stop"]) }
+    func reportsInterrupts() -> Bool { false }
 }
 
 @MainActor
@@ -3398,6 +3399,13 @@ private final class CountingHealth: HookHealthProviding, @unchecked Sendable {
         count += 1
         return [:]
     }
+    private var interruptCount = 0
+    var interruptReads: Int { lock.lock(); defer { lock.unlock() }; return interruptCount }
+    func reportsInterrupts() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        interruptCount += 1
+        return true
+    }
 }
 
 @MainActor
@@ -3410,9 +3418,11 @@ private final class CountingHealth: HookHealthProviding, @unchecked Sendable {
     model.ingest(from: .claudeCode, HookEvent(hookEventName: "SessionStart", sessionID: "a"))
     model.ingest(from: .claudeCode, HookEvent(hookEventName: "PreToolUse", sessionID: "a"))
     #expect(health.reads == before)
+    #expect(health.interruptReads == before, "an event read the settings file for `Interrupt`")
     #expect(model.isServing)
     model.refresh()
     #expect(health.reads == before + 1)
+    #expect(health.interruptReads == before + 1)
     model.setAdvises(true, for: .claudeCode)
     #expect(health.reads == before + 2)
 }

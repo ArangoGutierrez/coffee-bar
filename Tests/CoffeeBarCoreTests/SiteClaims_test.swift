@@ -176,7 +176,7 @@ private func publishedPolicyRows(_ page: String) throws -> [PolicyRow] {
         }
 
         let real = PowerBroker.decide(PowerInputs(
-            sessions: row.sessionsActive ? [workingSession()] : [],
+            holds: holds(row.sessionsActive ? [workingSession()] : []),
             powerSource: row.atOrBelowFloor ? .battery : .ac,
             batteryPercent: row.atOrBelowFloor ? realFloor : nil,
             userIntent: intent,

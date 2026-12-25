@@ -203,6 +203,17 @@ public enum HookHealth {
         return missing.isEmpty ? .wired : .missing(missing)
     }
 
+    /// Whether Claude Code would tell coffee-bar that the user stopped a call.
+    ///
+    /// Without that entry a call ended with Esc looks the same as a long build,
+    /// so `SessionHub` trusts an open call for less time.
+    public static func reportsInterrupts(inSettings data: Data?) -> Bool {
+        guard let data, let hooks = decodeObject(data)?["hooks"] as? [String: Any]
+        else { return false }
+        let event = HookEventKind.interrupt.rawValue
+        return isWired(hooks[event], event: event, nesting: nesting(of: .claudeCode))
+    }
+
     /// The parsed top level, or `nil` when the bytes are not a JSON object.
     ///
     /// A top-level array or string parses as JSON and is still not a settings

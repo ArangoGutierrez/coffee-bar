@@ -31,3 +31,19 @@ extension AgentSession {
                   attentionSince: attentionSince, turnCount: turnCount)
     }
 }
+
+/// The holds a list gives at the moment of its last event, on mains power.
+func holds(_ sessions: [AgentSession]) -> [SessionHold] {
+    SessionHub.holds(sessions, under: HoldConditions(
+        awake: sessions.map(\.lastEventAwake).max() ?? 0, powerSource: .ac,
+        secondsSinceInput: nil, interruptsReported: []))
+}
+
+extension SessionHub {
+    static func expiring(_ sessions: [AgentSession], now: Date,
+                         policy: StalePolicy) -> [AgentSession] {
+        expiring(sessions, at: Moment(now), under: HoldConditions(
+            awake: Moment(now).awake, powerSource: .ac, secondsSinceInput: nil,
+            interruptsReported: [], limits: policy))
+    }
+}

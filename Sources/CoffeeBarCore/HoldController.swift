@@ -293,8 +293,7 @@ public struct HoldController: Equatable, Sendable {
     /// it only widens a hold that the broker has already granted.
     public mutating func evaluate(powerSource: PowerSource,
                                   batteryPercent: Int?,
-                                  sessions: [AgentSession] = [],
-                                  holdAwakeWhileBlocked: Bool = false,
+                                  holds: [SessionHold] = [],
                                   batteryFloorPercent: Int = BatteryFloor.default,
                                   holdDisplayAwake: Bool = false,
                                   assertionIsHeld: Bool = false) -> DesiredPowerState {
@@ -303,11 +302,10 @@ public struct HoldController: Equatable, Sendable {
         // is bounded, so its own output is the only honest answer to "what
         // floor is the machine being judged against right now".
         let inputs = PowerInputs(
-            sessions: sessions,
+            holds: holds,
             powerSource: powerSource,
             batteryPercent: batteryPercent,
             userIntent: intent,
-            holdAwakeWhileBlocked: holdAwakeWhileBlocked,
             batteryFloorPercent: batteryFloorPercent,
             holdDisplayAwake: holdDisplayAwake)
         floorInForce = inputs.batteryFloorPercent

@@ -294,6 +294,12 @@ public struct PanelView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            ForEach(model.longHolds, id: \.self) { line in
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Divider()
 

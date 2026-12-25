@@ -105,19 +105,20 @@ private func stateAfterExpiry(_ state: SessionState,
     #expect(SessionHub.expiring([busy], now: now, policy: policy).first?.state == .working)
 }
 
-@Test func aBackwardClockDoesNotRetireAWorkingSession() {
-    // `expiring` measures with `Date`, a WALL clock. An NTP correction, a manual
-    // change or a VM restore steps it backwards, which leaves `lastEventAt`
-    // future-dated and the elapsed time negative. Named bug this catches: an
-    // `abs()` around the elapsed time — the obvious wrong way to "handle" clock
-    // skew. It reads a one-hour backward step as an hour of silence and retires
-    // a session whose agent is still running, which is the exact failure this
-    // product exists to prevent. Staying alive is the fail-safe direction: a
-    // backward step suspends expiry until the clock catches up, and a suspended
-    // backstop is survivable where a dropped assertion is not.
+@Test func aStepOfTheWallClockIsNotSilence() {
+    // An NTP correction, a manual change or a VM restore moves the date and no
+    // time passes for the agent. Named bug this catches: silence measured on
+    // `date`, which reads a step forward as an hour of silence and drops the
+    // hold under a running agent.
     let live = session(.working, lastEventAt: t0)
-    let now = t0.addingTimeInterval(-3600)
-    #expect(SessionHub.expiring([live], now: now, policy: policy).first?.state == .working)
+    for step in [-3_600.0, 3_600] {
+        let awake = t0.timeIntervalSince1970 + 5
+        let out = SessionHub.expiring(
+            [live], at: Moment(date: t0.addingTimeInterval(step), awake: awake),
+            under: HoldConditions(awake: awake, powerSource: .ac, secondsSinceInput: nil,
+                                  interruptsReported: [], limits: policy))
+        #expect(out == [live], "a step of \(step) s retired the session")
+    }
 }
 
 // MARK: - Ordering and identity survive expiry
@@ -192,33 +193,31 @@ private func stateAfterExpiry(_ state: SessionState,
     // Precondition: before expiry it DOES hold, so a broker stuck at false
     // cannot satisfy the assertion below.
     #expect(PowerBroker.decide(PowerInputs(
-        sessions: crashed, powerSource: .ac, batteryPercent: 80,
+        holds: holds(crashed), powerSource: .ac, batteryPercent: 80,
         userIntent: .auto)).idleSleepAssertion == true)
 
     let expired = SessionHub.expiring(crashed, now: now, policy: policy)
     #expect(PowerBroker.decide(PowerInputs(
-        sessions: expired, powerSource: .ac, batteryPercent: 80,
+        holds: holds(expired), powerSource: .ac, batteryPercent: 80,
         userIntent: .auto)).idleSleepAssertion == false)
 }
 
-// MARK: - The declared defaults (design §10.2)
+// MARK: - The declared defaults
 
 @Test func stalePolicyAppliesItsDocumentedDefaults() {
-    // Every other test injects its own policy, so all of them are blind to the
-    // shipped numbers: changing them leaves the file green. Design §10.2 marks
-    // these as provisional, which is exactly why they need a test that sees
-    // them. Pinned to literals, not to the type's own properties.
+    // Pinned to literals, not to the type's own properties. `SessionHold_test`
+    // checks what each one does.
     #expect(StalePolicy.standard.workingTimeout == 900)
     #expect(StalePolicy.standard.blockedTimeout == 14_400)
-    #expect(StalePolicy.standard.timeout(for: .starting) == 900)
-    #expect(StalePolicy.standard.timeout(for: .awaitingPermission) == 14_400)
-    #expect(StalePolicy.standard.timeout(for: .stale) == nil)
+    #expect(StalePolicy.standard.callTimeout == 14_400)
+    #expect(StalePolicy.standard.unwatchedCallTimeout == 3_600)
+    #expect(StalePolicy.standard.backgroundTimeout == 14_400)
+    #expect(StalePolicy.standard.backgroundTimeoutOnBattery == 3_600)
 }
 
-@Test func theWorkingTimeoutOutlivesTheLongestLegalToolCall() {
-    // Claude Code documents Bash timeout max = 600_000 ms. Nothing fires
-    // between PreToolUse and PostToolUse, so a working session must survive a
-    // tool call of that length or the assertion drops mid-build.
-    let longestDocumentedToolCall: TimeInterval = 600
-    #expect(StalePolicy.standard.workingTimeout > longestDocumentedToolCall)
+@Test func theWorkingTimeoutOutlivesAnOrdinaryToolCall() {
+    // A sender with no call ids has only this limit, and nothing arrives between
+    // the start and the end of a call. Claude Code's own ceiling for a shell
+    // command is 600 s unless the user raises it.
+    #expect(StalePolicy.standard.workingTimeout > 600)
 }
