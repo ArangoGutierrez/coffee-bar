@@ -1831,7 +1831,7 @@ private let egressSweepExclusions: [String: String] = [
     "docs/QUICKSTART.md":
         """
         The quick start says an unrecognised --tool name "posts nothing rather \
-        than guessing", and it is true of the shim: CoffeeBarShim/main.swift \
+        than guessing", and it is true of the shim: HookCommand \
         refuses an unknown name with "Nothing was posted." The subject is a \
         local unix-socket post, not the app's egress, and the ban cannot tell \
         those apart by phrasing alone.

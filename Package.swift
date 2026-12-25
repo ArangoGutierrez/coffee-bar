@@ -33,13 +33,14 @@ let package = Package(
                           swiftSettings: [.swiftLanguageMode(.v6)]),
         .executableTarget(name: "CoffeeBarApp", dependencies: ["CoffeeBarUI"],
                           swiftSettings: [.swiftLanguageMode(.v6)]),
-        // The hook shim. Depends on CoffeeBarCore ONLY, and adds no third-party
-        // dependency: a hook runs on every tool call, so process start-up is
-        // the dominant cost against the handoff's 50 ms budget. It talks to the
-        // socket with raw POSIX calls rather than Network.framework for the
-        // same reason. Everything testable about it lives in `HookShim`,
-        // because SwiftPM treats this target's `main.swift` as top-level code.
-        .executableTarget(name: "CoffeeBarShim", dependencies: ["CoffeeBarCore"],
+        // What an agent runs to talk to the app: the hook, and the exchange over
+        // the socket under it. Depends on CoffeeBarCore ONLY, and adds no
+        // third-party dependency: a hook runs on every tool call, so process
+        // start-up is the dominant cost against the handoff's 50 ms budget. It
+        // uses raw POSIX calls rather than Network.framework for the same reason.
+        .target(name: "CoffeeBarClient", dependencies: ["CoffeeBarCore"],
+                swiftSettings: [.swiftLanguageMode(.v6)]),
+        .executableTarget(name: "CoffeeBarShim", dependencies: ["CoffeeBarClient"],
                           swiftSettings: [.swiftLanguageMode(.v6)]),
         // A demoter a check can SIGKILL. `ProcGovernor` is the first thing here
         // that touches a pid it does not own, and the demotion outlives whatever

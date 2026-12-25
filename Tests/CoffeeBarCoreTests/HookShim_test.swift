@@ -14,7 +14,7 @@ import Foundation
 // cannot import. Everything here would otherwise be untestable.
 //
 // It also has no I/O, so it respects `CoffeeBarCore`'s no-I/O rule. The socket
-// work stays in `Sources/CoffeeBarShim/main.swift`, and the END-TO-END proof
+// work stays in `Sources/CoffeeBarClient/`, and the END-TO-END proof
 // that the two halves fit is `Tests/CoffeeBarIngestTests/CoffeeBarHookShim_test.swift`,
 // which runs the built binary against a real listener. Nothing in this file
 // proves the shim works; it proves the bytes are right.

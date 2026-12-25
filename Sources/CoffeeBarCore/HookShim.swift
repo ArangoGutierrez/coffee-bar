@@ -9,8 +9,7 @@ import Foundation
 /// constraint at the `CoffeeBarUI` target: SwiftPM treats an executable
 /// target's `main.swift` as top-level code, which a test target cannot import.
 /// Everything in this file would otherwise be untestable, so the socket work
-/// stays in `Sources/CoffeeBarShim/main.swift` and the byte-level decisions
-/// live here.
+/// stays in `Sources/CoffeeBarClient/` and the byte-level decisions live here.
 ///
 /// **It respects `CoffeeBarCore`'s no-I/O rule.** Turning a tool and a body
 /// into the bytes of one POST is a pure function. Nothing here opens, reads or

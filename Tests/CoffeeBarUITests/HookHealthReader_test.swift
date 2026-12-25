@@ -418,7 +418,7 @@ let forbiddenWriteCalls = [
     // no file either this guard or
     // `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile` reads contains
     // the substring anywhere, comments included. Every `write(` under
-    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarShim`,
+    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarClient`,
     // `CoffeeBarProbe` or `CoffeeBarGovernorHarness`, and none of those names
     // a way to reach an agent tool's settings file.
     "write(",
