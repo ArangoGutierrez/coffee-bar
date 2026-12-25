@@ -167,6 +167,8 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/AppVersion.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
+    "Sources/CoffeeBarUI/FloorSleep.swift",
+    "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
@@ -973,6 +975,34 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         the processes it was holding down stay there and the journal it wrote is \
         the only record naming them. docs/ACCEPTED-RISKS.md says the launch \
         recovery is what closes that window.
+        """)
+}
+
+@Test func theAppWiresTheRealSleepInputAndWarning() throws {
+    // Audit R3: `ServingModel` defaulted its sleep seam to nil, `main.swift` was
+    // the one place that filled it, and no check read the call. Deleting it left
+    // every suite green and the battery floor unable to sleep anything.
+    //
+    // The seam has no default now, so leaving it out does not compile. Passing
+    // `nil` still would, and so would a double.
+    let files = try appLayerSources()
+    let main = try #require(files.first { $0.lastPathComponent == "main.swift" },
+                            "the app layer no longer compiles a main.swift")
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+        .filter { !$0.isWhitespace }
+
+    #expect(!code.contains("floorSleep:nil"))
+    #expect(code.contains("floorSleep:FloorSleep(sleep:SystemSleepRequester(),"), """
+        main.swift does not hand the model the real sleep request, so the battery \
+        floor releases its holds and the Mac stays awake until the battery is flat.
+        """)
+    #expect(code.contains("input:SystemInputAge(),"), """
+        main.swift does not hand the model the real input reading, so the floor \
+        cannot tell a person at the keyboard from an empty room.
+        """)
+    #expect(code.contains("warning:FloorWarningPanel())"), """
+        main.swift does not hand the model the warning window, so the Mac sleeps \
+        with nothing on screen saying that it is about to.
         """)
 }
 

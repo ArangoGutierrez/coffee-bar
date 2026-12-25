@@ -7,11 +7,6 @@ import CoffeeBarCore
 import CoffeeBarIngest
 import CoffeeBarPower
 
-@MainActor
-public protocol SystemSleepRequesting {
-    func requestSleep() throws
-}
-
 // `import Observation` is required: the `@Observable` macro lives there. The
 // POC got it transitively from `import SwiftUI` in the same file. This file
 // has no SwiftUI import, so it must ask for Observation directly.
@@ -26,7 +21,7 @@ public protocol SystemSleepRequesting {
 public final class ServingModel {
     private let holder: any AssertionHolding
     private let reader: any PowerReadingProviding
-    private let systemSleep: (any SystemSleepRequesting)?
+    private let floorSleep: FloorSleep?
     private let health: any HookHealthProviding
     private let helper: any PrivilegedHelperStateProviding
     /// Where the answer to "is the registered helper the thing running lid-closed
@@ -88,10 +83,18 @@ public final class ServingModel {
     private var safetyRevertWaiting = false
     private var safetyAttempt: UUID?
     private var lastSafetyAttempt: TimeInterval?
-    private var sleepRequestAccepted = false
+    private var holdsReleased = false
     private enum SafetyCondition { case normal, floor, unknown }
     private var safetyCondition = SafetyCondition.normal
-    public private(set) var sleepRequestError: String?
+    private var floorGate = FloorSleepGate()
+    private var floorTimer: Timer?
+    private var releaseError: String?
+    private var sleepError: String?
+    /// What stopped the floor from doing its work, for the panel.
+    public var sleepRequestError: String? {
+        let parts = [releaseError, sleepError].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
     @ObservationIgnored var onSafetyCompletion: (@MainActor () -> Void)?
     /// Tests can hold the deadline pending; nil uses the real timeout.
     @ObservationIgnored var safetyTimeoutWait: (@Sendable () async -> Void)?
@@ -1403,7 +1406,7 @@ public final class ServingModel {
     /// instead of waiting five real minutes.
     public init(holder: any AssertionHolding = AssertionHolder(),
                 reader: any PowerReadingProviding = SystemPowerReader(),
-                systemSleep: (any SystemSleepRequesting)? = nil,
+                floorSleep: FloorSleep?,
                 health: any HookHealthProviding = HookHealthReader(),
                 helper: any PrivilegedHelperStateProviding = PrivilegedHelperReader(),
                 registration: any RegisteredHelperReporting = PrivilegedHelperClient(),
@@ -1420,7 +1423,7 @@ public final class ServingModel {
                 loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.holder = holder
         self.reader = reader
-        self.systemSleep = systemSleep
+        self.floorSleep = floorSleep
         self.health = health
         self.helper = helper
         self.registration = registration
@@ -2543,10 +2546,13 @@ public final class ServingModel {
             quietEverythingElse: quietEverythingElseStorage)
     }
 
-    /// Bounds helper recovery before a battery-floor sleep request.
-    /// Unknown power releases this app's assertions without requesting sleep.
+    /// The battery floor, in two halves that must not be confused.
+    ///
+    /// RELEASING what coffee-bar holds happens at once, whoever is at the Mac:
+    /// the floor is absolute. SLEEPING the Mac reaches every other program, so
+    /// `FloorSleepGate` decides it. Unknown power releases and never sleeps.
     private func reconcileSafety() {
-        guard systemSleep != nil else { return }
+        guard floorSleep != nil else { return }
         let floor = reading.source == .battery && reading.percent.map { $0 <= controller.floorInForce } == true
         let unknown = reading.source == .unknown || (reading.source == .battery && reading.percent == nil)
         let condition: SafetyCondition = floor ? .floor : (unknown ? .unknown : .normal)
@@ -2555,37 +2561,47 @@ public final class ServingModel {
             safetyAttempt = nil
             safetyRevertWaiting = false
             lastSafetyAttempt = nil
-            sleepRequestAccepted = false
+            holdsReleased = false
         }
-        guard floor || unknown else {
-            lastSafetyAttempt = nil
-            sleepRequestAccepted = false
-            safetyAttempt = nil
-            safetyRevertWaiting = false
-            sleepRequestError = nil
+        if condition != .floor {
+            floorGate.end()
+            hideFloorWarning()
+            sleepError = nil
+        }
+        guard condition != .normal else {
+            releaseError = nil
             return
         }
-        if unknown { safetyRevertWaiting = false }
+        releaseLidHold()
+        considerFloorSleep()
+    }
+
+    /// Asks the helper to end its hold, with a bounded wait and bounded retries:
+    /// after 60 s when it refused or did not answer, after 300 s when it agreed.
+    private func releaseLidHold() {
+        guard !safetyRevertWaiting else { return }
         let time = monotonicNow()
-        if sleepRequestAccepted, let lastSafetyAttempt, time - lastSafetyAttempt < 300 { return }
-        if safetyRevertWaiting { return }
-        if let lastSafetyAttempt, time - lastSafetyAttempt < 60 { return }
+        let isFirst = lastSafetyAttempt == nil
+        if let lastSafetyAttempt, time - lastSafetyAttempt < (holdsReleased ? 300 : 60) { return }
         lastSafetyAttempt = time
-        sleepRequestAccepted = false
         let attempt = UUID()
         safetyAttempt = attempt
-        if safetyRevertsInFlight >= 2 {
-            safetyRevertsInFlight += 1
-            finishSafetyRevert(.refused("The lid hold did not respond."), attempt: attempt, requestSleep: floor)
+        safetyRevertsInFlight += 1
+        if safetyRevertsInFlight > 2 {
+            finishSafetyRevert(.refused("The lid hold did not respond."), attempt: attempt)
             return
         }
-        let registrationStatus = registration.safetyRegistrationStatus()
-        if case .active = registrationStatus {
-            safetyRevertsInFlight += 1
-            safetyRevertWaiting = floor
+        switch registration.safetyRegistrationStatus() {
+        case .active:
+            // Only the first answer is worth waiting for. A retry falls due as
+            // the countdown ends, and must not hold it at its last second.
+            safetyRevertWaiting = safetyCondition == .floor && isFirst
             Task { [weak self, removal] in
                 let outcome = await removal.revert()
-                self?.finishSafetyRevert(outcome, attempt: attempt, requestSleep: floor)
+                self?.finishSafetyRevert(outcome, attempt: attempt)
+                // A refresh, so what follows the answer uses the power there is
+                // now and not the power there was when the question was asked.
+                self?.refresh(forceAdvisory: false)
             }
             Task { [weak self, safetyTimeout, safetyTimeoutWait] in
                 if let safetyTimeoutWait {
@@ -2594,55 +2610,99 @@ public final class ServingModel {
                     try? await Task.sleep(for: .seconds(safetyTimeout))
                 }
                 self?.safetyRevertTimedOut(attempt: attempt)
+                self?.refresh(forceAdvisory: false)
             }
-        } else {
-            safetyRevertsInFlight += 1
-            finishSafetyRevert(.reverted(wasArmed: false), attempt: attempt, requestSleep: floor)
-            if case .unavailable = registrationStatus {
-                sleepRequestError = [sleepRequestError, "Could not check or release the lid hold."]
-                    .compactMap { $0 }.joined(separator: " ")
-            }
+        case .inactive:
+            finishSafetyRevert(.reverted(wasArmed: false), attempt: attempt)
+        case .unavailable:
+            finishSafetyRevert(.refused("Could not check or release the lid hold."), attempt: attempt)
         }
     }
 
-    public func systemDidWake() {
-        sleepRequestAccepted = false
-        lastSafetyAttempt = nil
-        refresh()
-    }
-
-    private func finishSafetyRevert(_ outcome: HelperRevertOutcome, attempt: UUID, requestSleep: Bool, timedOut: Bool = false) {
+    private func finishSafetyRevert(_ outcome: HelperRevertOutcome, attempt: UUID, timedOut: Bool = false) {
         defer { onSafetyCompletion?() }
-        guard safetyAttempt == attempt else {
-            safetyRevertsInFlight -= 1
-            return
-        }
+        if !timedOut { safetyRevertsInFlight -= 1 }
+        guard safetyAttempt == attempt else { return }
+        safetyAttempt = nil
         safetyRevertWaiting = false
         lastSafetyAttempt = monotonicNow()
         holder.release()
         isServing = false
-        if !timedOut { safetyRevertsInFlight -= 1 }
-        safetyAttempt = nil
-        let revertError: String?
-        if case .refused(let reason) = outcome { revertError = reason } else { revertError = nil }
-        sleepRequestError = revertError
-        guard requestSleep else { return }
-        let latest = reader.read()
-        guard latest.source == .battery, let percent = latest.percent,
-              percent <= controller.floorInForce else { return }
-        do {
-            try systemSleep?.requestSleep()
-            sleepRequestAccepted = true
-            sleepRequestError = revertError
-        } catch {
-            sleepRequestError = error.localizedDescription
+        if case .refused(let reason) = outcome {
+            releaseError = reason
+            holdsReleased = false
+        } else {
+            releaseError = nil
+            holdsReleased = true
         }
     }
 
     private func safetyRevertTimedOut(attempt: UUID) {
         guard safetyAttempt == attempt, safetyRevertsInFlight > 0 else { return }
-        finishSafetyRevert(.refused("The lid hold did not respond."), attempt: attempt,
-                           requestSleep: true, timedOut: true)
+        finishSafetyRevert(.refused("The lid hold did not respond."), attempt: attempt, timedOut: true)
+    }
+
+    /// The other half: waits for the lid hold, then does what the gate says.
+    /// Only `reconcileSafety` calls it, straight after a power reading.
+    private func considerFloorSleep() {
+        guard let floorSleep, safetyCondition == .floor, !safetyRevertWaiting else { return }
+        switch floorGate.evaluate(now: monotonicNow(), inputAge: floorSleep.input.secondsSinceInput()) {
+        case .wait:
+            hideFloorWarning()
+        case .warn(let remaining):
+            showFloorWarning(remaining: remaining)
+        case .sleep:
+            hideFloorWarning()
+            do {
+                try floorSleep.sleep.requestSleep()
+                sleepError = nil
+                // Accepted is not asleep. If the Mac is still up, the next
+                // request is five minutes and a whole warning away.
+                floorGate.didWake(at: monotonicNow())
+            } catch {
+                sleepError = error.localizedDescription
+            }
+        }
+    }
+
+    private func showFloorWarning(remaining: TimeInterval) {
+        guard let percent = reading.percent else { return }
+        floorSleep?.warning.show(
+            FloorSleepWarning(percent: percent, secondsRemaining: Int(remaining.rounded(.up)))
+        ) { [weak self] in self?.postponeFloorSleep() }
+        guard floorTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.floorTick() }
+        }
+        floorTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func hideFloorWarning() {
+        guard let floorTimer else { return }
+        floorTimer.invalidate()
+        self.floorTimer = nil
+        floorSleep?.warning.hide()
+    }
+
+    /// Once a second while the window is up. A whole refresh and not only the
+    /// gate, because a charger connected now has to close the window now.
+    func floorTick() {
+        refresh(forceAdvisory: false)
+    }
+
+    /// The window's button. It buys no awake time: the floor stays absolute and
+    /// macOS may still sleep by itself.
+    public func postponeFloorSleep() {
+        floorGate.postpone(at: monotonicNow())
+        hideFloorWarning()
+    }
+
+    /// The Mac is awake again, so whoever woke it gets the whole idle time and a
+    /// whole warning before the floor may sleep it (audit R2).
+    public func systemDidWake() {
+        floorGate.didWake(at: monotonicNow())
+        refresh()
     }
 
     /// Applies one hook event and reconciles immediately.

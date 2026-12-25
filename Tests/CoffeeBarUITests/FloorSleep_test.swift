@@ -1,0 +1,546 @@
+// Copyright 2026 Carlos Eduardo Arango Gutierrez
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+import Foundation
+import Testing
+import CoffeeBarCore
+import CoffeeBarPower
+@testable import CoffeeBarUI
+
+// What the model does at the battery floor, driven second by second.
+//
+// `FloorSleepGate_test` proves the rule on its own. This file proves the model
+// asks it, shows what it says, and never reaches `requestSleep()` another way.
+
+// MARK: - Doubles
+
+private final class FloorClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TimeInterval = 10_000
+    func read() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
+    func advance(_ seconds: TimeInterval) { lock.lock(); value += seconds; lock.unlock() }
+}
+
+/// Input as a person makes it: a moment on the clock, not an age that a test
+/// has to keep up to date.
+private final class FakeInput: InputAgeReporting, @unchecked Sendable {
+    private let lock = NSLock()
+    private let clock: FloorClock
+    private var last: TimeInterval?
+    init(clock: FloorClock, idleFor idle: TimeInterval) {
+        self.clock = clock
+        last = clock.read() - idle
+    }
+    func touch() { let now = clock.read(); lock.lock(); last = now; lock.unlock() }
+    func becomeUnreadable() { lock.lock(); last = nil; lock.unlock() }
+    func secondsSinceInput() -> TimeInterval? {
+        let now = clock.read()
+        lock.lock(); defer { lock.unlock() }
+        return last.map { now - $0 }
+    }
+}
+
+@MainActor
+private final class RecordingWarning: FloorWarningPresenting {
+    private(set) var current: FloorSleepWarning?
+    private(set) var shown: [FloorSleepWarning] = []
+    private var postpone: (@MainActor () -> Void)?
+    func show(_ warning: FloorSleepWarning, postpone: @escaping @MainActor () -> Void) {
+        current = warning
+        shown.append(warning)
+        self.postpone = postpone
+    }
+    func hide() { current = nil; postpone = nil }
+    /// The user clicks the window's only button.
+    func clickPostpone() { postpone?() }
+}
+
+@MainActor
+private final class SleepRequestSpy: SystemSleepRequesting {
+    var requests = 0
+    var fails = false
+    func requestSleep() throws {
+        requests += 1
+        if fails { throw NSError(domain: "test", code: 1) }
+    }
+}
+
+private final class FakeReader: PowerReadingProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var next: PowerReading
+    init(source: PowerSource, percent: Int?) { next = PowerReading(source: source, percent: percent) }
+    func set(source: PowerSource, percent: Int?) {
+        lock.lock(); next = PowerReading(source: source, percent: percent); lock.unlock()
+    }
+    func read() -> PowerReading { lock.lock(); defer { lock.unlock() }; return next }
+}
+
+private final class SpyHolder: AssertionHolding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var held = false
+    var isHeld: Bool { lock.lock(); defer { lock.unlock() }; return held }
+    @discardableResult
+    func acquire(displaySleep: Bool) -> Bool { lock.lock(); held = true; lock.unlock(); return true }
+    func release() { lock.lock(); held = false; lock.unlock() }
+}
+
+private struct NoSettings: SettingsStoring {
+    func bool(forKey key: String) -> Bool? { nil }
+    func setBool(_ value: Bool, forKey key: String) {}
+    func integer(forKey key: String) -> Int? { nil }
+    func setInteger(_ value: Int, forKey key: String) {}
+    func stringArray(forKey key: String) -> [String]? { nil }
+    func setStringArray(_ value: [String], forKey key: String) {}
+}
+
+private struct StubRegistration: RegisteredHelperReporting {
+    var status: HelperSafetyRegistration
+    func registeredHelperIsActive() -> Bool { status == .active }
+    func safetyRegistrationStatus() -> HelperSafetyRegistration { status }
+}
+
+/// A helper that answers only when the test says so.
+private actor SuspendedRevert: HelperRemovalControlling {
+    private var pending: [CheckedContinuation<HelperRevertOutcome, Never>] = []
+    func revert() async -> HelperRevertOutcome {
+        await withCheckedContinuation { pending.append($0) }
+    }
+    nonisolated func unregisterHelper() throws {}
+    var calls: Int { pending.count }
+    func completeFirst() { pending.removeFirst().resume(returning: .reverted(wasArmed: true)) }
+    func refuseFirst() { pending.removeFirst().resume(returning: .refused("refused")) }
+}
+
+private actor TimeoutGate {
+    private var opened = false
+    private var pending: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        guard !opened else { return }
+        await withCheckedContinuation { pending.append($0) }
+    }
+    func open() {
+        opened = true
+        let continuations = pending
+        pending.removeAll()
+        for continuation in continuations { continuation.resume() }
+    }
+}
+
+@MainActor
+private func waitFor(_ predicate: @MainActor () async -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if await predicate() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return false
+}
+
+/// A Mac at 10% on battery, under the shipped 15% floor.
+@MainActor
+private final class FloorRig {
+    let clock = FloorClock()
+    let input: FakeInput
+    let sleep = SleepRequestSpy()
+    let window = RecordingWarning()
+    let holder = SpyHolder()
+    let reader: FakeReader
+    let model: ServingModel
+    private var elapsed = 0
+
+    init(source: PowerSource = .battery, percent: Int? = 10, idleFor idle: TimeInterval = 400,
+         helper: HelperSafetyRegistration = .inactive,
+         removal: any HelperRemovalControlling = SuspendedRevert(),
+         safetyTimeout: TimeInterval = 30) {
+        let clock = self.clock
+        input = FakeInput(clock: clock, idleFor: idle)
+        reader = FakeReader(source: source, percent: percent)
+        model = ServingModel(
+            holder: holder, reader: reader,
+            floorSleep: FloorSleep(sleep: sleep, input: input, warning: window),
+            health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
+            registration: StubRegistration(status: helper), removal: removal,
+            settings: NoSettings(), monotonicNow: { clock.read() }, safetyTimeout: safetyTimeout)
+    }
+
+    /// Time passes the way the app sees it: the 30 s refresh always, and the
+    /// one-second tick only while the window is up.
+    func run(_ seconds: Int) {
+        for _ in 0..<seconds {
+            clock.advance(1)
+            elapsed += 1
+            if window.current != nil { model.floorTick() }
+            if elapsed % 30 == 0 { model.refresh() }
+        }
+    }
+}
+
+// MARK: - A person at the keyboard
+
+@MainActor
+@Test func theFloorReleasesHoldsAtOnceAndDoesNotSleepAPersonWhoIsTyping() {
+    // Named bug this catches: audit R2. At the floor the Mac slept at once and
+    // again on every wake, so only a charger let the user back in.
+    let rig = FloorRig(source: .ac, percent: 10, idleFor: 0)
+    rig.model.intent = .serve
+    #expect(rig.holder.isHeld, "nothing was held, so nothing below proves a release")
+
+    rig.reader.set(source: .battery, percent: 10)
+    rig.model.refresh()
+    #expect(!rig.holder.isHeld)
+    #expect(!rig.model.isServing)
+
+    for _ in 0..<30 { rig.input.touch(); rig.run(60) }
+    #expect(rig.sleep.requests == 0)
+    #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func anIdleMacIsWarnedAndThenSlept() {
+    let rig = FloorRig()
+    rig.model.refresh()
+    #expect(rig.window.current == FloorSleepWarning(percent: 10, secondsRemaining: 60))
+    rig.run(59)
+    #expect(rig.window.current?.secondsRemaining == 1)
+    #expect(rig.sleep.requests == 0)
+    rig.run(1)
+    #expect(rig.sleep.requests == 1)
+    #expect(rig.window.current == nil)
+}
+
+@MainActor
+@Test func aKeyPressDuringTheCountdownClosesTheWindow() {
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.run(40)
+    rig.input.touch()
+    rig.run(1)
+    #expect(rig.window.current == nil)
+    rig.run(200)
+    #expect(rig.sleep.requests == 0)
+}
+
+@MainActor
+@Test func anUnreadableInputAgeNeverSleepsTheMac() {
+    let rig = FloorRig()
+    rig.input.becomeUnreadable()
+    rig.model.refresh()
+    rig.run(3_600)
+    #expect(rig.sleep.requests == 0)
+    #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func aWakeDoesNotSleepTheMacAgain() {
+    // Hours since the last input, because the Mac was asleep for them.
+    let rig = FloorRig(idleFor: 9_999)
+    rig.model.systemDidWake()
+    #expect(rig.window.current == nil)
+    rig.run(299)
+    #expect(rig.sleep.requests == 0)
+    #expect(rig.window.shown.isEmpty)
+    // Still nobody after five minutes: warned, then slept.
+    rig.run(120)
+    #expect(rig.sleep.requests == 1)
+}
+
+// MARK: - The countdown
+
+@MainActor
+@Test func aChargerDuringTheCountdownStopsIt() {
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.run(30)
+    rig.reader.set(source: .ac, percent: 10)
+    rig.run(1)
+    #expect(rig.window.current == nil, "the window outlived the reason for it")
+    rig.run(600)
+    #expect(rig.sleep.requests == 0)
+}
+
+@MainActor
+@Test func postponingClosesTheWindowAndTakesNoHold() {
+    let rig = FloorRig()
+    rig.model.intent = .serve
+    rig.model.refresh()
+    rig.run(10)
+    rig.window.clickPostpone()
+    #expect(rig.window.current == nil)
+    // The button's own click is input too. Measured without it, so that the
+    // postponement alone has to hold.
+    rig.run(880)
+    #expect(rig.sleep.requests == 0)
+    #expect(!rig.holder.isHeld, "the button bought awake time below the floor")
+    #expect(!rig.model.isServing)
+    rig.run(120)
+    #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func offIsTreatedLikeEveryOtherPosition() {
+    let rig = FloorRig()
+    rig.model.intent = .stop
+    rig.run(61)
+    #expect(rig.window.shown.first?.secondsRemaining == 60)
+    #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func theWarningSaysTheChargeAndTheSeconds() {
+    #expect(FloorSleepWarning(percent: 18, secondsRemaining: 60).text
+            == "Battery 18%. Sleeping in 60 s")
+}
+
+// MARK: - macOS and the helper say no
+
+@MainActor
+@Test func aRefusedSleepRequestIsReportedAndWarnsAgain() {
+    let rig = FloorRig()
+    rig.sleep.fails = true
+    rig.model.refresh()
+    rig.run(60)
+    #expect(rig.sleep.requests == 1)
+    #expect(rig.model.sleepRequestError != nil)
+    rig.sleep.fails = false
+    rig.run(59)
+    #expect(rig.sleep.requests == 1, "the retry was not announced for a whole minute")
+    rig.run(31)
+    #expect(rig.sleep.requests == 2)
+    #expect(rig.model.sleepRequestError == nil)
+}
+
+@MainActor
+@Test func anAcceptedRequestIsNotRepeatedForFiveMinutes() {
+    // macOS said yes and the Mac is still running. Named bug this catches: the
+    // window comes back every minute for ever.
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.run(60)
+    #expect(rig.sleep.requests == 1)
+    rig.run(299)
+    #expect(rig.sleep.requests == 1)
+    #expect(rig.window.current == nil)
+    rig.run(121)
+    #expect(rig.sleep.requests == 2)
+}
+
+@MainActor
+@Test func anUnavailableHelperIsReportedAndSleepStillHappens() {
+    let rig = FloorRig(helper: .unavailable)
+    rig.model.refresh()
+    #expect(rig.model.sleepRequestError == "Could not check or release the lid hold.")
+    rig.run(60)
+    #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func aHungHelperDoesNotBlockSleep() async {
+    let rig = FloorRig(helper: .active, safetyTimeout: 0.01)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.sleepRequestError != nil })
+    #expect(rig.model.sleepRequestError == "The lid hold did not respond.")
+    rig.run(61)
+    #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func hungHelpersStayBounded() async throws {
+    // Each retry leaves a task waiting on a helper that never answers.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(idleFor: 0, helper: .active, removal: removal, safetyTimeout: 0.01)
+    var completions = 0
+    rig.model.onSafetyCompletion = { completions += 1 }
+    for round in 1...4 {
+        rig.input.touch()
+        rig.clock.advance(61)
+        rig.model.refresh()
+        #expect(await waitFor { completions >= round })
+    }
+    #expect(await removal.calls == 2, "a helper that never answers was asked without limit")
+    #expect(rig.sleep.requests == 0)
+}
+
+// MARK: - The power reading changes under a revert
+
+@MainActor
+@Test func recoveryDuringRevertPreventsSleep() async throws {
+    let removal = SuspendedRevert()
+    let timeout = TimeoutGate()
+    defer { Task { await timeout.open() } }
+    let rig = FloorRig(helper: .active, removal: removal)
+    rig.model.safetyTimeoutWait = { await timeout.wait() }
+    var completions = 0
+    rig.model.onSafetyCompletion = { completions += 1 }
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    #expect(rig.window.current == nil, "the countdown began before the lid hold was released")
+    rig.reader.set(source: .ac, percent: 80)
+    rig.model.refresh()
+    await removal.completeFirst()
+    #expect(await waitFor { completions == 1 })
+    rig.run(600)
+    #expect(rig.sleep.requests == 0)
+    #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func aFinishedRevertStartsTheCountdownWithoutWaitingForTheNextRefresh() async throws {
+    let removal = SuspendedRevert()
+    let timeout = TimeoutGate()
+    defer { Task { await timeout.open() } }
+    let rig = FloorRig(helper: .active, removal: removal)
+    rig.model.safetyTimeoutWait = { await timeout.wait() }
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.completeFirst()
+    #expect(await waitFor { rig.window.current != nil })
+}
+
+@MainActor
+@Test func unknownPowerNeverSleeps() async throws {
+    let removal = SuspendedRevert()
+    let timeout = TimeoutGate()
+    defer { Task { await timeout.open() } }
+    let rig = FloorRig(source: .unknown, percent: nil, helper: .active, removal: removal)
+    rig.model.safetyTimeoutWait = { await timeout.wait() }
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.refuseFirst()
+    #expect(await waitFor { rig.model.sleepRequestError == "refused" })
+    rig.run(50)
+    #expect(rig.sleep.requests == 0)
+    #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func unknownAndFloorTransitionsStartDistinctReleases() async throws {
+    let removal = SuspendedRevert()
+    let timeout = TimeoutGate()
+    defer { Task { await timeout.open() } }
+    let rig = FloorRig(source: .unknown, percent: nil, helper: .active, removal: removal)
+    rig.model.safetyTimeoutWait = { await timeout.wait() }
+    var completions = 0
+    rig.model.onSafetyCompletion = { completions += 1 }
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    rig.reader.set(source: .battery, percent: 10)
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 2 })
+    // The answer to the FIRST question must not open the countdown.
+    await removal.completeFirst()
+    #expect(await waitFor { completions == 1 })
+    #expect(rig.window.current == nil)
+    await removal.completeFirst()
+    #expect(await waitFor { rig.window.current != nil })
+    rig.reader.set(source: .unknown, percent: nil)
+    rig.model.refresh()
+    #expect(rig.window.current == nil)
+    #expect(rig.sleep.requests == 0)
+}
+
+@MainActor
+@Test func unpluggingAgainStartsAWholeNewWarning() {
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.run(30)
+    #expect(rig.window.current?.secondsRemaining == 30)
+    rig.reader.set(source: .ac, percent: 10)
+    rig.run(3)
+    #expect(rig.window.current == nil)
+    rig.reader.set(source: .battery, percent: 10)
+    rig.model.refresh()
+    #expect(rig.window.current?.secondsRemaining == 60)
+}
+
+@MainActor
+@Test func aChargerConnectedWhileTheHelperAnswersShowsNoWindow() async {
+    // The answer arrives between two refreshes, so the reading the model holds
+    // is the old one. Named bug this catches: a countdown on a Mac on power.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(helper: .active, removal: removal)
+    rig.model.refresh()
+    #expect(await waitFor { await removal.calls == 1 })
+    rig.reader.set(source: .ac, percent: 10)
+    var completed = false
+    rig.model.onSafetyCompletion = { completed = true }
+    await removal.completeFirst()
+    #expect(await waitFor { completed })
+    // One more turn of the main actor, so whatever follows the answer has run.
+    try? await Task.sleep(for: .milliseconds(20))
+    #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func theCountdownRunsByItself() async {
+    // Every other test here drives the ticks by hand. This one proves that the
+    // model does so in the app.
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.clock.advance(5)
+    #expect(await waitFor { rig.window.current?.secondsRemaining == 55 })
+    rig.model.postponeFloorSleep()
+}
+
+// MARK: - The window
+
+/// A real window nobody sees. Without this, running the tests would show the
+/// person at this Mac a countdown to a sleep that is not coming.
+@MainActor
+private func invisiblePanel(announce: @escaping (String) -> Void = { _ in }) -> FloorWarningPanel {
+    _ = NSApplication.shared
+    let panel = FloorWarningPanel(announce: announce)
+    panel.window.alphaValue = 0
+    return panel
+}
+
+@Test @MainActor func theWarningWindowDoesNotTakeTheKeyboard() {
+    // The window appears while somebody may be typing on another Mac's keyboard,
+    // or an agent may be driving this one. It must not take what they type.
+    let window = invisiblePanel().window
+    #expect(window.styleMask.contains(.nonactivatingPanel))
+    #expect(!window.canBecomeKey)
+    #expect(!window.canBecomeMain)
+    #expect(window.level == .floating)
+    // A person in a full-screen editor or on another Space has to see it.
+    #expect(window.collectionBehavior.contains(.canJoinAllSpaces))
+    #expect(window.collectionBehavior.contains(.fullScreenAuxiliary))
+    // A menu-bar application is almost never the active one.
+    #expect(!window.hidesOnDeactivate)
+    // Never key, so its first click has to reach the button.
+    #expect(window.contentView?.acceptsFirstMouse(for: nil) == true)
+}
+
+@Test @MainActor func showingTwiceReusesOneWindowAndHideClosesIt() {
+    let panel = invisiblePanel()
+    let window = panel.window
+    panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 60)) {}
+    #expect(window.isVisible)
+    panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 59)) {}
+    #expect(panel.window === window)
+    #expect(window.isVisible)
+    panel.hide()
+    #expect(!window.isVisible)
+}
+
+@Test @MainActor func voiceOverHearsTheWarningOncePerCountdown() {
+    // One announcement a second would talk over everything else for a minute.
+    var heard: [String] = []
+    let panel = invisiblePanel { heard.append($0) }
+    for second in stride(from: 60, to: 55, by: -1) {
+        panel.show(FloorSleepWarning(percent: 14, secondsRemaining: second)) {}
+    }
+    #expect(heard == ["Battery 14%. Sleeping in 60 s"])
+    panel.hide()
+    panel.show(FloorSleepWarning(percent: 12, secondsRemaining: 60)) {}
+    #expect(heard == ["Battery 14%. Sleeping in 60 s", "Battery 12%. Sleeping in 60 s"])
+    panel.hide()
+}
+
+@Test @MainActor func theWarningWindowSitsInsideTheScreenItIsShownOn() throws {
+    let screen = NSRect(x: -1200, y: 300, width: 1200, height: 900)
+    let frame = FloorWarningPanel.frame(for: NSSize(width: 300, height: 80), in: screen)
+    #expect(screen.contains(frame))
+    // Top right, where macOS puts what it wants you to notice.
+    #expect(screen.maxX - frame.maxX < 40)
+    #expect(screen.maxY - frame.maxY < 40)
+}
