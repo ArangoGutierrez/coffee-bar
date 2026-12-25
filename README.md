@@ -43,13 +43,14 @@ local activity bridge. A timed manual hold is available for other apps.
 - **Holds no display assertion by default.** Your screen sleeps normally while
   the work continues. A Display control in the Preferences window opts in when
   you do want the screen kept on.
-- Under `Auto`, releases as soon as every agent waits for your next message. A
-  permission prompt holds for 15 minutes, in case you are close.
+- Under `Auto`, releases as soon as every agent waits for your next message and
+  none has [asked for more](docs/QUICKSTART.md#let-an-agent-ask). A permission prompt
+  holds for 15 minutes, in case you are close.
 - Shows how many sessions are working, which ones are waiting on you, and which
   ones have been silent for a while and still hold.
-- Under `Auto`, every hold has
-  [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), so an agent that
-  crashed cannot pin the machine awake forever.
+- Under `Auto`, every hold has an end: a session
+  [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), and a request the
+  time it asked for. An agent that crashed cannot pin the machine awake forever.
 - A Serving switch with Off, Auto and On. Off prevents a wake hold. Off and Auto
   survive a restart.
 - A 30-minute manual hold for apps without task hooks.
@@ -80,7 +81,8 @@ local activity bridge. A timed manual hold is available for other apps.
 - Tells an agent what it needs to know before heavy work: how much battery is
   left, whether the Mac is already busy, hot or short of memory, and whether
   closing the lid stops the work. The answer carries no session identity, no
-  working directory and no message text.
+  working directory and no message text. It does carry the reasons that agents
+  gave for their requests, as they wrote them.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: a quick start at the first launch, and

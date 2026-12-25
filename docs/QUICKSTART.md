@@ -226,8 +226,9 @@ last event is `Stop`, which leaves the session waiting on you, and a waiting
 session takes `blockedTimeout` (14400 seconds), not the 900-second working
 timeout. It holds nothing while it waits, so the cost is a stale row. The
 exception is a last turn that left a command or a subagent running. That work
-ends with Claude Code, and nothing says so, so the Mac stays awake until
-[the limit for such work](#what-auto-holds-for).
+ends with Claude Code, and the `curl` line does not say so, so the Mac stays awake
+until [the limit for such work](#what-auto-holds-for). With `coffeebar hook`,
+below, that hold ends with Claude Code.
 
 ### Alternative: wire it with `coffeebar hook`
 
@@ -266,8 +267,9 @@ the payload goes to. A payload cannot say which agent produced it, so the sender
 declares it by choosing the endpoint. An unrecognised name posts nothing rather
 than guessing.
 
-The command exits 0 whatever happens, and writes nothing to standard output: an
-agent reads a hook's standard output as a decision. When coffee-bar is not
+Under an agent the command exits 0 whatever happens, and writes nothing to
+standard output: an agent reads a hook's standard output as a decision. Typed in
+a terminal with a name it does not know, it explains itself and exits 64. When coffee-bar is not
 running it drops the payload in silence, because that is the normal state and a
 complaint on every tool call would be worse than useless. A refusal is reported
 on standard error by its status code and never by its content. Run
@@ -314,8 +316,13 @@ line appears while an agent works:
 
 ## What Auto holds for
 
-An agent that crashes sends nothing, so under Auto it is silence that ends a
-hold. How much silence is allowed depends on the last thing a session reported:
+This is about the sessions of your agents. What an agent
+[asks for](#let-an-agent-ask) has an end of its own, whatever its session does.
+
+An agent that crashes sends nothing, so under Auto silence ends a hold. With
+`coffeebar hook` in the hooks, the end of the agent's process ends it too, within
+half a minute. How much silence is allowed depends on the last thing a session
+reported:
 
 | The last thing a session reported | On power | On battery |
 |---|---|---|
@@ -373,8 +380,12 @@ Codex takes a table in `~/.codex/config.toml`, and Cursor an entry in
 | `power_status` | Says what holds the Mac and why, how much battery is left, what the lid does, and whether there is room for heavy work or the Mac is already busy, hot or short of memory |
 
 A request ends by itself after its time. If it names a process, it also ends
-within half a minute after that process does. If it names none, the same happens
-when the session of the agent ends.
+within half a minute after that process does. If it names none, it ends with the
+program the agent runs in: with Claude Code or Codex when you quit them, and with
+Cursor when you quit Cursor, not when you close a chat.
+
+What `power_status` says about the requests of others is in quotes, because it is
+text that other programs wrote.
 
 ### From a script
 
@@ -385,9 +396,13 @@ The same three things work from a shell:
 ```
 
 `coffeebar release ID` ends it, and `coffeebar status` prints the state; with
-`--json` it prints what the app sent. The command exits 0 when it is done, 3 when
-coffee-bar refuses, 4 when there is no coffee-bar to ask, and 64 for a mistake in
-the command.
+`--json` it prints what the app sent. Without `--pid` only the time or a release
+ends such a request, not the end of the script or of the agent that ran it.
+
+The command exits 0 when it is done, 3 when coffee-bar refuses, 4 when no answer
+came that can be used, and 64 for a mistake in the command. A 4 mostly means that
+coffee-bar does not run. If it only answered too late, the request may be in force
+all the same: the message says so, and `coffeebar status` shows it.
 
 An agent that runs its commands in a sandbox cannot use the command, because the
 sandbox keeps it from the socket. It exits 4 and says so. The tools are the way
@@ -396,10 +411,12 @@ from there: agents start their MCP servers outside of that sandbox.
 ### What you decide
 
 - **Off** refuses every request, and so does the battery floor. Both end the ones
-  there are.
+  there are. Off also counts while you have switched to On for a while.
 - **Revoke** in the panel ends one request and refuses new ones for an hour.
   **Allow** ends that early.
-- A request never changes the lid, the floor or the position of the control.
+- A request never changes the lid, the floor or the position of the control. It
+  does count as an agent at work, so with **Quiet everything else** on, the apps
+  you named are slowed down while it lasts and the Mac is on battery.
 
 ## Optional: lid-closed mode
 
@@ -626,7 +643,7 @@ frontmost.
 | Serving | The panel | Whether to hold at all. Off is an absolute veto. |
 | Display | Preferences | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Preferences | How much battery a hold may spend. |
-| Quiet everything else | Preferences | Whether processes you have named are demoted while an agent works. |
+| Quiet everything else | Preferences | Whether processes you have named are demoted while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
 The Battery floor control ships at 15%.

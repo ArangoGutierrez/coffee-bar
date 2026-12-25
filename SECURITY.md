@@ -299,8 +299,8 @@ stop signal to an agent tool, and it never answers a prompt for you. A power
 utility that can block your tool calls is a supply-chain risk, so it does not
 have that power.
 
-**Two channels cross the ingest socket, and the difference between them is who
-asked.** Until v0.3 there was one, and the promise above held by construction:
+**Three channels cross the ingest socket: one for hooks, one to read and one to
+ask.** Until v0.3 there was only the first, and the promise above held by construction:
 the listener had a single response builder, it hard-coded a zero-length body,
 and coffee-bar had no way to say anything to anyone. A read route replaces that
 construction with a rule, so the rule is written down here.
@@ -326,8 +326,9 @@ working, how many are waiting on you, the power source, the charge and the
 battery floor, how short macOS says memory is, how busy the processors are and how
 hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
 awake with the time each has left, one word for the hook health of each tool, and whether
-this process is answering on the socket. An agent can poll it to find out what
-coffee-bar is doing. Nothing reaches an agent that did not go and read it.
+this process is answering on the socket, and whether a new request would be
+refused. An agent can poll it to find out what coffee-bar is doing. Nothing on the
+socket reaches an agent that did not go and read it.
 
 The command is
 
@@ -357,19 +358,36 @@ bounds it now:
   to one printable line of 64 and 140 characters. They are kept in memory, shown
   in the panel and in `/status`, and written to no file and no log. An agent can
   put anything there, so read a reason as a claim and not as a fact.
-- A request can name a process, and then it ends when that process does.
-  coffee-bar looks up when the process started and does nothing else with it.
+- **One effect beside sleep.** A request counts as an agent at work. If you turned
+  **Quiet everything else** on, the apps you named are slowed down on battery while
+  the request lasts, as they are while an agent works. No request can add an app.
+- A request can name a process, and then it ends when that process does. The one
+  that asks is known too when it is an MCP server, and ends a request that names no
+  other. coffee-bar looks up when a process started and does nothing else with it.
 
-Four commitments bound both channels, and each one is a property of the code
-rather than of how it is currently called:
+**The MCP server puts text in front of a model, once you add it.** `coffeebar mcp`
+runs only when an agent tool starts it, and it does so because you put its line into
+that tool's settings. It offers three tools over the two channels above. With them it
+hands the tool a paragraph that says what coffee-bar is for, when to call each tool,
+and that a refusal is to be accepted. Your agent tool may show that paragraph to the
+model in every session. It is `MCPTool.instructions` in
+`Sources/CoffeeBarClient/MCPTools.swift`, the same for everybody, and it carries
+nothing about you or this Mac. What other programs wrote about their requests is
+quoted and named as theirs in the answer of `power_status`. That makes it harder and
+not impossible for one agent to mislead another through a reason.
+
+Four commitments bound the channels to read and to ask, and each one is a property of
+the code rather than of how it is currently called:
 
 - **The read route changes nothing.** Every verb but `GET` draws a refusal there,
   and the refusal happens before the state is read. The two control routes take
   `POST` and nothing else.
-- **The status publishes counts, never sessions.** The payload type has nowhere to
-  put a session identity, a working directory, a transcript path or any message
-  text, and hook health crosses it as a single word per tool rather than as the
-  list of events you have left unwired.
+- **The status publishes counts, never sessions.** The payload type has no field for
+  a session identity, a working directory, a transcript path or any message text,
+  and hook health crosses it as a single word per tool rather than as the list of
+  events you have left unwired. The one free text in it is the id, the holder and
+  the reason of each request: whoever reads the status sees what the program that
+  asked chose to write there.
   `theReadPayloadCarriesASchemaVersionAndNothingUnlisted` pins the whole key set,
   so a field added later has to be read against the transcript commitment above
   before it can ship.

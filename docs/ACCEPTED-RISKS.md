@@ -30,7 +30,8 @@ production caller. `ServingModel.refresh()` reconciles on every 30-second tick, 
 
 **Nothing is demotable until the user names something.** coffee-bar demotes a process only
 while ALL FOUR of these hold: the machine is on battery, at least one agent session is
-working, the demotable set is non-empty, and the "Quiet everything else" switch is on. The
+working or a request is in force, the demotable set is non-empty, and the "Quiet everything
+else" switch is on. The
 set defaults to empty and the switch defaults to off, so a user who has changed neither
 carries none of the exposure below.
 
@@ -116,14 +117,20 @@ time is over. The name and the reason in the panel are what that program wrote.
 **Why accepted.** Such a program needs no coffee-bar for this: `caffeinate` comes
 with macOS and asks nobody. Through coffee-bar the request has a name and an end,
 Off and the battery floor win over it, and **Revoke** ends it and refuses every
-new one for an hour. A request reaches nothing else: not the lid, not the floor
-and not the position of the control.
+new one for an hour. A request does not reach the lid, the floor or the position
+of the control.
+
+It reaches one thing beside sleep. It counts as an agent at work, so on battery
+the apps that the user named under **Quiet everything else** are slowed down for
+as long as it lasts. The user chose the apps and the switch, no request can add
+one, and they are put back when the request ends.
 
 **Guard.** `Tests/CoffeeBarCoreTests/LeaseBook_test.swift` holds the limits, and
 `offEndsEveryRequestAndRefusesTheNext`, `theFloorEndsEveryRequestForGood` and
 `revokeEndsOneAndSaysHowLongItRefuses` hold that the user wins.
+`anAgentThatAskedForTheMacQuietsTheOthersToo` pins the effect on the named apps.
 
-**Reopen when.** Requests can do more than keep the Mac awake.
+**Reopen when.** Requests can do more than these two things.
 
 ## Somebody else can take the Codex port (v0.4.0)
 
