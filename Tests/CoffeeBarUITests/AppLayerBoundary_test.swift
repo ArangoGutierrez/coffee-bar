@@ -169,7 +169,6 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
-    "Sources/CoffeeBarUI/AppVersion.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
     "Sources/CoffeeBarUI/FloorSleep.swift",

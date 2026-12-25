@@ -14,7 +14,7 @@ func aTimeIsReadAsItIsWritten(_ text: String, _ seconds: Int) throws {
     #expect(try HoldTime.seconds(text) == seconds)
 }
 
-@Test(arguments: ["2", "", "5h", "-1h", "59s", "4h1s", "m", "30m1h", "1h 30m", "1.5h", "2H", "2h30", "999999h", "٢h"])
+@Test(arguments: ["2", "", "5h", "-1h", "59s", "4h1s", "m", "30m1h", "1h 30m", "1.5h", "2H", "2h30", "999999999999999999h", "٢h"])
 func aTimeThatIsNoneSaysWhatIsAllowed(_ text: String) {
     #expect(throws: UsageProblem(words: "\"\(text)\" is no time to hold for. Write 90m, 2h or 1h30m, from 1m to 4h.")) {
         try HoldTime.seconds(text)
@@ -48,6 +48,7 @@ private func parsed(_ line: String...) throws -> Command {
     #expect(try parsed("release", "b1") == .release(id: "b1"))
     #expect(try parsed("status") == .status(json: false))
     #expect(try parsed("status", "--json") == .status(json: true))
+    #expect(try parsed("mcp") == .mcp)
     for help in [["help"], ["--help"], ["-h"], ["hold", "--help"], ["release", "-h"]] {
         #expect(try Command.parse(help).0 == .help)
     }

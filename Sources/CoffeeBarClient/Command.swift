@@ -15,6 +15,7 @@ public enum Command: Equatable {
     case hold(LeaseRequest)
     case release(id: String)
     case status(json: Bool)
+    case mcp
     case help
 
     /// What a script can tell apart.
@@ -27,6 +28,7 @@ public enum Command: Equatable {
         usage: coffeebar hold --for TIME --reason TEXT [--id ID] [--pid PID] [--as NAME]
                coffeebar release ID
                coffeebar status [--json]
+               coffeebar mcp
                coffeebar hook --tool NAME
 
         Asks a running coffee-bar to keep this Mac awake.
@@ -37,6 +39,8 @@ public enum Command: Equatable {
           release    ends a request.
           status     says what is held and why, how much charge is left, and
                      whether there is room for heavy work.
+          mcp        offers these three to an agent as tools, over its standard
+                     input and output.
           hook       passes on an event of an agent, from its standard input.
 
         --socket PATH, with any of them, talks to a coffee-bar that listens there.
@@ -65,6 +69,7 @@ public enum Command: Equatable {
             exit(EXIT_SUCCESS)
         case .hold(let request): finish(control.send(.hold(request)))
         case .release(let id): finish(control.send(.release(id: id)))
+        case .mcp: MCPServer.run(with: control)
         case .status(let json):
             switch control.status() {
             case .nothing(let silence): fail(silence)
@@ -79,14 +84,15 @@ public enum Command: Equatable {
         switch outcome {
         case .nothing(let silence): fail(silence)
         case .answered(let answer):
-            let done = answer.result == .granted || answer.result == .released
-            say(Words.of(answer, at: Date()) + "\n", to: done ? .standardOutput : .standardError)
-            exit(done ? EXIT_SUCCESS : Exit.refused)
+            say(Words.of(answer, at: Date()) + "\n", to: answer.isYes ? .standardOutput : .standardError)
+            exit(answer.isYes ? EXIT_SUCCESS : Exit.refused)
         }
     }
 
     private static func fail(_ silence: Silence) -> Never {
-        say(Words.of(silence) + "\n", to: .standardError)
+        // Agents run commands in a sandbox, and their MCP servers outside of it.
+        let hint = silence == .blocked ? " The keep_awake tool of the coffee-bar MCP server works from there." : ""
+        say(Words.of(silence) + hint + "\n", to: .standardError)
         exit(Exit.unreachable)
     }
 
@@ -96,13 +102,14 @@ public enum Command: Equatable {
 
     /// The command, and the socket when one was named.
     static func parse(_ arguments: [String],
-                      newID: () -> String = { String(UUID().uuidString.prefix(8)).lowercased() })
+                      newID: () -> String = { LeaseRequest.newID() })
         throws(UsageProblem) -> (Command, socket: String?) {
         guard let name = arguments.first else { throw UsageProblem(words: "say what to do.") }
         var typed = Typed()
         switch name {
         case "hold": try typed.read(arguments.dropFirst(), options: ["for", "reason", "id", "pid", "as", "socket"])
         case "release": try typed.read(arguments.dropFirst(), options: ["socket"], words: 1)
+        case "mcp": try typed.read(arguments.dropFirst(), options: ["socket"])
         case "status": try typed.read(arguments.dropFirst(), options: ["socket"], flags: ["json"])
         case "help", "--help", "-h": return (.help, nil)
         default: throw UsageProblem(words: "there is no command \"\(name)\".")
@@ -113,6 +120,7 @@ public enum Command: Equatable {
         case "release":
             guard let id = typed.words.first else { throw UsageProblem(words: "release needs the id of a request.") }
             return (.release(id: id), typed.options["socket"])
+        case "mcp": return (.mcp, typed.options["socket"])
         default: return (.status(json: typed.flags.contains("json")), typed.options["socket"])
         }
     }

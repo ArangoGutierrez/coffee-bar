@@ -11,8 +11,8 @@ enum HoldTime {
         let problem = UsageProblem(words: "\"\(text)\" is no time to hold for. Write 90m, 2h or 1h30m, from 1m to 4h.")
         var rest = Substring(text), total = 0
         for (unit, length) in [("h", 3_600), ("m", 60), ("s", 1)] as [(Character, Int)] {
-            let digits = rest.prefix { $0.isASCII && $0.isNumber }
-            // Five digits are more than four hours in any unit.
+            let digits = rest.prefix { $0.isNumber }
+            // Five digits are more than four hours in any unit, and more could overflow.
             guard !digits.isEmpty, digits.count <= 5, rest.dropFirst(digits.count).first == unit,
                   let number = Int(digits) else { continue }
             total += number * length

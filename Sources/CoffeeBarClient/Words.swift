@@ -4,6 +4,16 @@
 import Foundation
 import CoffeeBarCore
 
+extension LeaseRequest {
+    /// For a caller that names none. Short, because a person may have to type it.
+    static func newID() -> String { String(UUID().uuidString.prefix(8)).lowercased() }
+}
+
+extension ControlAnswer {
+    /// What was asked is done.
+    var isYes: Bool { result == .granted || result == .released }
+}
+
 /// What the command prints and the MCP tool says.
 ///
 /// An agent acts on these, so each says what is true now and what the reader can
@@ -14,10 +24,9 @@ enum Words {
         case .notRunning:
             return "coffee-bar is not running, so it holds nothing. The user can open it from Applications."
         case .blocked:
-            return "A sandbox keeps this command from coffee-bar, so nothing was asked. "
-                + "The keep_awake tool of the coffee-bar MCP server works from there."
+            return "A sandbox keeps this program from coffee-bar, so nothing was asked."
         case .otherVersion:
-            return "The coffee-bar that is running is another version than this command. "
+            return "The coffee-bar that is running is another version than this program. "
                 + "The user has to quit it and open it again."
         case .noAnswer:
             return "coffee-bar did not answer in time. Read the status before you ask again: "

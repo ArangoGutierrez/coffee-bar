@@ -16,13 +16,14 @@ private struct Ran: Equatable {
 }
 
 /// Runs the command and ends it after ten seconds: it must answer by itself.
-private func coffeebar(_ arguments: [String], socket: String? = nil, underProfile profile: String? = nil) throws -> Ran {
+private func coffeebar(_ arguments: [String], socket: String? = nil, underProfile profile: String? = nil,
+                       input: FileHandle = .nullDevice) throws -> Ran {
     let process = Process(), output = Pipe(), error = Pipe()
     let command = [try builtProduct("coffeebar")] + arguments + (socket.map { ["--socket", $0] } ?? [])
     let line = profile.map { ["/usr/bin/sandbox-exec", "-p", $0] + command } ?? command
     process.executableURL = URL(fileURLWithPath: line[0])
     process.arguments = Array(line.dropFirst())
-    process.standardInput = FileHandle.nullDevice
+    process.standardInput = input
     process.standardOutput = output
     process.standardError = error
     defer { for pipe in [output, error] { try? pipe.fileHandleForReading.close() } }
@@ -135,7 +136,8 @@ private let state = IngestStatus(
         let closed = "(version 1)(allow default)(deny network*)"
         let ran = try coffeebar(["release", "b1"], socket: path, underProfile: closed)
         #expect(ran.status == 4 && ran.output == "", "\(ran)")
-        #expect(ran.error.hasPrefix("A sandbox keeps this command from coffee-bar, so nothing was asked. "), "\(ran)")
+        #expect(ran.error == "A sandbox keeps this program from coffee-bar, so nothing was asked. "
+                + "The keep_awake tool of the coffee-bar MCP server works from there.\n")
         #expect(asked.requests.isEmpty)
         // The same line works where the profile lets it through.
         let open = try coffeebar(["release", "b1"], socket: path, underProfile: "(version 1)(allow default)")
@@ -214,7 +216,7 @@ private final class ScriptedApp: @unchecked Sendable {
     defer { app.stop() }
     for line in [["hold", "--for=1h", "--reason=x"], ["release", "b1"], ["status"], ["status", "--json"]] {
         try expect(line, socket: sandbox.path, 4,
-                   error: "The coffee-bar that is running is another version than this command. "
+                   error: "The coffee-bar that is running is another version than this program. "
                        + "The user has to quit it and open it again.\n")
     }
 }
@@ -229,4 +231,28 @@ func anAppThatDoesNotAnswerIsNotTakenForAYes(_ reply: String) throws {
     let ran = try coffeebar(["hold", "--for=1h", "--reason=x"], socket: sandbox.path)
     #expect(ran.status == 4 && ran.output == "", "\(ran)")
     #expect(ran.error.hasPrefix("coffee-bar did not answer in time. Read the status before you ask again"), "\(ran)")
+}
+
+// MARK: - The tools
+
+@Test func theServerAnswersOverItsInputUntilThatEnds() throws {
+    // What Claude Code sent, then a line no client should send, then one more.
+    let recorded = try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Fixtures/mcp/claude-2026.jsonl"))
+    let last = #"{"jsonrpc":"2.0","id":"last","method":"nothing"}"#
+    let input = recorded + Data(repeating: UInt8(ascii: "x"), count: 1_048_577) + Data("\n\(last)\n".utf8)
+    let file = FileManager.default.temporaryDirectory.appending(path: "cb-mcp-\(UUID().uuidString)")
+    try input.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    try serving(.released, status: state) { path, _ in
+        let ran = try coffeebar(["mcp"], socket: path, input: try FileHandle(forReadingFrom: file))
+        #expect(ran.status == 0 && ran.error == "", "\(ran)")
+        let answers = try ran.output.split(separator: "\n").map {
+            try JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] ?? [:]
+        }
+        #expect(answers.map { "\($0["id"] ?? "")" } == ["server-discover-probe-1", "0", "1", "<null>", "last"])
+        #expect(answers.map { ($0["error"] as? [String: Any])?["code"] as? Int } == [nil, nil, nil, -32_600, -32_602])
+        #expect(ran.output.contains("The Mac is held awake: "), "\(ran)")
+    }
 }

@@ -535,9 +535,10 @@ private func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent(_ spe
     defer { listener.stop() }
 
     let payload = try fixture("stop.json")
-    for name in ["claude-code", "codex"] {
-        let run = try runShim(["--tool=\(name)", "--socket=\(sandbox.path)"], stdin: payload,
-                              totalTimeout: nil)
+    // Both ways to write an option.
+    for options in [["--tool=claude-code", "--socket=\(sandbox.path)"],
+                    ["--tool", "codex", "--socket", sandbox.path]] {
+        let run = try runShim(options, stdin: payload, totalTimeout: nil)
         expectHookModeContract(run)
     }
 
