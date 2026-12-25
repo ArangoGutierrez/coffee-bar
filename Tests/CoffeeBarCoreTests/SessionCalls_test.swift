@@ -119,7 +119,50 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
         #expect(out.state == .awaitingInput, "\(name)")
         #expect(out.openCalls.isEmpty, "\(name)")
         #expect(out.backgroundTasks == 2, "\(name) says nothing about background tasks")
+        #expect(out.backgroundIsGuess, "\(name) left a count that nothing confirms")
     }
+}
+
+@Test func theCountIsAGuessOnlyAfterATurnThatDidNotReportIt() throws {
+    // The turn before said that two tasks run. A turn that ends without a list
+    // leaves that number, and the tasks may have ended in between.
+    let guessed = try apply(recorded("interrupt.json"), to: midTurn())
+    #expect(guessed.backgroundIsGuess)
+    // It stays one through the next turn and until a turn reports its own list.
+    let next = try apply(recorded("user-prompt-submit.json"), to: guessed)
+    #expect(next.backgroundIsGuess)
+    #expect(!(try apply(recorded("stop-background-task.json"), to: next).backgroundIsGuess))
+
+    // An idle prompt a minute after a turn that DID report is no such turn.
+    let reported = try apply(recorded("stop-background-task.json"), to: midTurn())
+    #expect(!(try apply(recorded("notification-idle-prompt.json"), to: reported).backgroundIsGuess))
+    // Nothing counted, nothing guessed.
+    #expect(!(try apply(recorded("interrupt.json"), to: midTurn(backgroundTasks: 0)).backgroundIsGuess))
+}
+
+@Test func aQuestionFromAnMCPServerWaitsOnThePersonUntilItIsAnswered() throws {
+    // Named bug this catches: a form nobody fills in read as a tool call that
+    // runs, and held the Mac for four hours.
+    for name in ["notification-elicitation-dialog.json", "notification-elicitation-url-dialog.json"] {
+        let asked = try apply(recorded(name), to: midTurn(), awake: 640)
+        #expect(asked.state == .awaitingPermission, "\(name)")
+        #expect(asked.openCalls == ["other"], "\(name)")
+        #expect(asked.promptedAwake == 640, "\(name)")
+
+        let answered = try apply(recorded("notification-elicitation-response.json"), to: asked)
+        #expect(answered.state == .working, "\(name)")
+        #expect(answered.openCalls == ["other"], "\(name)")
+        #expect(answered.promptedAwake == nil, "\(name)")
+    }
+}
+
+@Test func anAnswerThatArrivesLateStartsNothing() throws {
+    // Each hook is its own process. Captured from Claude Code 2.1.358: the
+    // answer and the end of its call left within the same millisecond.
+    let over = try midTurn(.awaitingInput)
+    let out = try apply(recorded("notification-elicitation-response.json"), to: over)
+    #expect(out.state == .awaitingInput)
+    #expect(out.stateEnteredAt == over.stateEnteredAt)
 }
 
 @Test func aPermissionPromptWaitsOnThePersonAndKeepsItsCall() throws {
@@ -185,6 +228,89 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
     #expect(out.promptedAwake == nil)
 }
 
+// MARK: - One process, two sessions
+
+/// The payload with another session id, because every fixture carries the same.
+private func recorded(_ name: String, session id: String) throws -> HookEvent {
+    let url = fixtures.appending(path: name)
+    var fields = try #require(
+        try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    fields["session_id"] = id
+    return try JSONDecoder().decode(HookEvent.self,
+                                    from: JSONSerialization.data(withJSONObject: fields))
+}
+
+/// Ends session `old` with one payload and opens `new` with another.
+private func change(_ end: String, _ start: String, from sessions: [AgentSession],
+                    secondsBetween gap: TimeInterval = 1) throws -> [AgentSession] {
+    let old = try #require(sessions.last).sessionID
+    let ended = SessionHub.apply(from: .claudeCode, try recorded(end, session: old), to: sessions,
+                                 at: Moment(date: t0.addingTimeInterval(100), awake: 600))
+    return SessionHub.apply(from: .claudeCode, try recorded(start, session: "new"), to: ended,
+                            at: Moment(date: t0.addingTimeInterval(100 + gap), awake: 600 + gap))
+}
+
+@Test func theSessionThatFollowsInTheSameProcessTakesTheBackgroundWork() throws {
+    // Measured with Claude Code 2.1.358: a shell left in the background is still
+    // running after /clear and after /resume, and the next turn of the new
+    // session lists it. Named bug this catches: the Mac going to sleep on a
+    // build because somebody typed /clear and left.
+    for word in ["clear", "resume"] {
+        var before = try midTurn(.awaitingInput)
+        before.backgroundIsGuess = true
+        let out = try switchSession(word, from: [before])
+        #expect(out.map(\.state) == [.done, .starting], "\(word)")
+        #expect(out.map(\.backgroundTasks) == [0, 2], "\(word)")
+        #expect(out.map(\.backgroundIsGuess) == [false, true], "\(word)")
+        #expect(out.map(\.openCalls) == [[], []], "\(word)")
+    }
+}
+
+private func switchSession(_ word: String, from sessions: [AgentSession],
+                     secondsBetween gap: TimeInterval = 1) throws -> [AgentSession] {
+    try change("session-end-\(word).json", "session-start-\(word).json", from: sessions,
+               secondsBetween: gap)
+}
+
+@Test func resumingTheSameSessionKeepsItsOwnBackgroundWork() throws {
+    let id = try recorded("stop.json").sessionID
+    var sessions = try [midTurn(.awaitingInput)]
+    for name in ["session-end-resume.json", "session-start-resume.json"] {
+        sessions = SessionHub.apply(from: .claudeCode, try recorded(name), to: sessions,
+                                    at: Moment(date: t0, awake: 600))
+    }
+    #expect(sessions.map(\.sessionID) == [id])
+    #expect(sessions.map(\.state) == [.starting])
+    #expect(sessions.map(\.backgroundTasks) == [2])
+}
+
+@Test func aProcessThatEndedLeavesNothingToTake() throws {
+    // `claude --resume` in a new process opens with the same word, and what the
+    // old process had running is gone with it.
+    let out = try change("session-end.json", "session-start-resume.json",
+                         from: [midTurn(.awaitingInput)])
+    #expect(out.map(\.backgroundTasks) == [0, 0])
+}
+
+@Test func aSessionThatOpensMuchLaterTakesNothing() throws {
+    // The start that belonged to this end never arrived.
+    let near = try switchSession("clear", from: [midTurn(.awaitingInput)], secondsBetween: 29)
+    #expect(near.map(\.backgroundTasks) == [0, 2])
+    let far = try switchSession("clear", from: [midTurn(.awaitingInput)], secondsBetween: 31)
+    #expect(far.last?.backgroundTasks == 0)
+}
+
+@Test func anotherToolsSessionIsNotTheOneThatFollows() throws {
+    let old = AgentSession(tool: .codex, sessionID: "codex", cwd: nil, repoName: nil, pid: nil,
+                           state: .awaitingInput, stateEnteredAt: t0, lastEventAt: t0,
+                           lastEventAwake: 500, backgroundTasks: 1, attentionSince: nil, turnCount: 0)
+    let ended = SessionHub.apply(from: .codex, try recorded("session-end-clear.json", session: "codex"),
+                                 to: [old], at: Moment(date: t0, awake: 600))
+    let out = SessionHub.apply(from: .claudeCode, try recorded("session-start-clear.json", session: "new"),
+                               to: ended, at: Moment(date: t0, awake: 601))
+    #expect(out.last?.backgroundTasks == 0)
+}
+
 @Test func anEndedSessionCarriesNothing() throws {
     let out = try apply(recorded("session-end.json"), to: midTurn(promptedAwake: 550))
     #expect(out.state == .done)
@@ -227,6 +353,17 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
     let ended = SessionHub.apply(from: .claudeCode, try recorded("stop-background-task.json"), to: [],
                                  at: Moment(date: t0, awake: 77))
     #expect(ended.first?.backgroundTasks == 1)
+}
+
+@Test func theRecordOfOpenCallsHasALimit() throws {
+    // Any program of this user can post to the socket, and an id is a string of
+    // its choosing.
+    var one = try midTurn(openCalls: [])
+    for number in 0 ..< 300 { one = try apply(call("PreToolUse", "call-\(number)"), to: one) }
+    #expect(one.openCalls.count == 256)
+    #expect(one.openCalls.contains("call-0"))
+    // The calls it does know still close.
+    #expect(try apply(call("PostToolUse", "call-0"), to: one).openCalls.count == 255)
 }
 
 // MARK: - How long a prompt is remembered

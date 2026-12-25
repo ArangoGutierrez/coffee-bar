@@ -160,8 +160,11 @@ public enum SessionLabel {
     /// carries `cwd`, but the decoder allows it to be absent and a path may
     /// name nothing, and a row with no name at all is a row the user cannot act
     /// on.
+    ///
+    /// Both come from outside, so both are cut to what a row can show.
     public static func rowName(for session: AgentSession) -> String {
-        let subject = session.cwd.flatMap(repositoryLabel(for:)) ?? session.sessionID
+        let subject = session.cwd.flatMap(repositoryLabel(for:)).flatMap(PrintableName.cut)
+            ?? PrintableName.cut(session.sessionID) ?? "unnamed"
         return session.tool.displayName + separator + subject
     }
 

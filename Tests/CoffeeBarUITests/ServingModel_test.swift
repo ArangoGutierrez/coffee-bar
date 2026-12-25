@@ -1382,7 +1382,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     }
     /// What a second, independent read would say. `hookHealth` must NOT be this.
     func status() -> HookHealthStatus { .missing(["Stop"]) }
-    func reportsInterrupts() -> Bool { false }
+    func reportsInterrupts() -> Bool? { false }
 }
 
 @MainActor
@@ -3401,7 +3401,7 @@ private final class CountingHealth: HookHealthProviding, @unchecked Sendable {
     }
     private var interruptCount = 0
     var interruptReads: Int { lock.lock(); defer { lock.unlock() }; return interruptCount }
-    func reportsInterrupts() -> Bool {
+    func reportsInterrupts() -> Bool? {
         lock.lock(); defer { lock.unlock() }
         interruptCount += 1
         return true
@@ -3533,7 +3533,8 @@ private final class SafetyClock: @unchecked Sendable {
         The Claude Code snippet includes Interrupt, which needs Claude Code 2.1.335 or later. \
         On an older version, leave that entry out. With it, a tool call that stays silent \
         holds this Mac for up to 4 hours. Without it, 1 hour, because coffee-bar cannot \
-        see that you stopped the call.
+        see that you stopped the call. If the entry is in a project's own settings file, \
+        coffee-bar does not see it there, and 1 hour applies.
         """)
 
     model.setAdvises(false, for: .claudeCode)

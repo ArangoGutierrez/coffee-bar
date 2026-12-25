@@ -755,7 +755,7 @@ private struct FixedPower: PowerReadingProviding {
 /// checks have no business opening.
 private struct WiredHooks: HookHealthProviding {
     func status() -> HookHealthStatus { .wired }
-    func reportsInterrupts() -> Bool { false }
+    func reportsInterrupts() -> Bool? { false }
     /// The selection is IGNORED here, and visibly so: nothing in this file turns
     /// on which tools the user runs, and a double that answered differently per
     /// selection would be inventing a behaviour no check in this file reads.

@@ -140,6 +140,12 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// state follows the newest one.
     public internal(set) var backgroundTasks: Int
 
+    /// Whether `backgroundTasks` is older than the turn that ended last.
+    ///
+    /// A turn that ends in an error or with Esc lists no tasks, so the number
+    /// left from the turn before may count work that is over.
+    public internal(set) var backgroundIsGuess: Bool
+
     /// When a permission prompt appeared, while a call it may belong to is still
     /// open. Same clock as `lastEventAwake`.
     ///
@@ -157,7 +163,7 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
                 pid: pid_t?, state: SessionState, stateEnteredAt: Date,
                 lastEventAt: Date, lastEventAwake: TimeInterval,
                 openCalls: Set<String> = [], backgroundTasks: Int = 0,
-                promptedAwake: TimeInterval? = nil, attentionSince: Date?,
+                backgroundIsGuess: Bool = false, promptedAwake: TimeInterval? = nil, attentionSince: Date?,
                 turnCount: Int) {
         self.tool = tool
         self.sessionID = sessionID
@@ -170,6 +176,7 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
         self.lastEventAwake = lastEventAwake
         self.openCalls = openCalls
         self.backgroundTasks = backgroundTasks
+        self.backgroundIsGuess = backgroundIsGuess
         self.promptedAwake = promptedAwake
         self.attentionSince = attentionSince
         self.turnCount = turnCount

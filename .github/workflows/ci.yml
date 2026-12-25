@@ -237,6 +237,11 @@ jobs:
       - name: Bench module tests
         run: node --test site/assets/bench.test.js
 
+      # The script that takes real content out of captured payloads. It leaked
+      # once, for want of one key, and nothing ran its tests.
+      - name: Fixture redaction tests
+        run: python3 scripts/redact-hook-fixtures_test.py
+
       # Pillow comes from apt, not from pip. Two reasons, in this order:
       #   1. `pip install` into the runner's system Python is refused on
       #      ubuntu-24.04 — PEP 668 marks it externally-managed.

@@ -28,6 +28,14 @@ public enum SessionHub {
 
     static let terminalHistoryLimit = 256
 
+    /// The most open calls kept for one session. The ids come from outside, and
+    /// an agent runs a few dozen calls at once at most.
+    static let openCallLimit = 256
+
+    /// How long after one session ends the next one of the same process may open
+    /// and still take over its background work. One hook follows the other.
+    static let switchWindow: TimeInterval = 30
+
     /// Applies one event from `tool` and returns the new session list.
     ///
     /// Unknown events return the input unchanged, so an agent release that adds
@@ -52,14 +60,40 @@ public enum SessionHub {
         // the same session id and must not merge. Codex and Claude Code both use
         // plain UUIDs, so this is not hypothetical.
         var updated = sessions
-        if let index = sessions.firstIndex(where: {
+        let left = transition.takesBackground ? takeBackground(of: tool, from: &updated, at: moment) : nil
+        let index = updated.firstIndex {
             $0.tool == tool && $0.sessionID == event.sessionID
-        }) {
-            updated[index] = advance(sessions[index], with: event, by: transition, at: moment)
+        } ?? updated.endIndex
+        if index < updated.endIndex {
+            updated[index] = advance(updated[index], with: event, by: transition, at: moment)
         } else {
             updated.append(make(event, from: tool, by: transition, at: moment))
         }
+        if let left {
+            updated[index].backgroundTasks = left.tasks
+            updated[index].backgroundIsGuess = left.isGuess
+        }
         return compacted(updated)
+    }
+
+    /// Takes the background work off the session of `tool` that gave way last.
+    ///
+    /// Only a change of session leaves a count on a session that is over, so the
+    /// count itself is the mark.
+    private static func takeBackground(of tool: AgentTool, from sessions: inout [AgentSession],
+                                       at moment: Moment) -> (tasks: Int, isGuess: Bool)? {
+        let gaveWay = sessions.indices.filter {
+            sessions[$0].tool == tool && sessions[$0].state == .done
+                && sessions[$0].backgroundTasks > 0
+                && moment.awake - sessions[$0].lastEventAwake <= switchWindow
+        }
+        guard let last = gaveWay.max(by: {
+            sessions[$0].lastEventAwake < sessions[$1].lastEventAwake
+        }) else { return nil }
+        let left = (sessions[last].backgroundTasks, sessions[last].backgroundIsGuess)
+        sessions[last].backgroundTasks = 0
+        sessions[last].backgroundIsGuess = false
+        return left
     }
 
     static func compacted(_ sessions: [AgentSession]) -> [AgentSession] {
@@ -85,15 +119,18 @@ public enum SessionHub {
     /// What one event does to a session.
     private struct Transition {
         enum Calls { case unchanged, opens, closes, clears }
+        enum Prompt { case unchanged, appears, answered }
 
         let state: SessionState
-        /// `state` is only for a session that is new or over. One that is under
-        /// way stays as it is.
-        var onlyFromRest = false
+        /// The states that `state` does not replace. One that is over, or new,
+        /// always gives way.
+        var spares: Set<SessionState> = []
         var calls: Calls = .unchanged
         /// `nil` when the event says nothing about background tasks.
         var backgroundTasks: Int?
-        var prompts = false
+        /// The new half of a change of session.
+        var takesBackground = false
+        var prompt: Prompt = .unchanged
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -120,16 +157,18 @@ public enum SessionHub {
     /// housekeeping, and it deliberately does not even refresh `lastEventAt`.
     ///
     /// `stopFailure` and `interrupt` leave the background count alone, because
-    /// neither payload lists the tasks.
+    /// neither payload lists the tasks. `advance` marks the count as a guess.
     private static func transition(for kind: HookEventKind, of event: HookEvent) -> Transition? {
         switch kind {
         case .sessionStart:
             // A compaction sends one too, in the middle of a turn or at an idle
-            // prompt, and changes nothing. Every other start is a new process
-            // that waits for its first prompt.
+            // prompt, and changes nothing. Every other start waits for its first
+            // prompt. After `/clear` and `/resume` that is the process that was
+            // there before, with its background work still running.
             return event.source == "compact"
-                ? Transition(state: .working, onlyFromRest: true)
-                : Transition(state: .starting, calls: .clears, backgroundTasks: 0)
+                ? Transition(state: .working, spares: SessionState.underWay)
+                : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
+                             takesBackground: event.sessionSwitch != nil)
         case .userPromptSubmit:
             return Transition(state: .working, calls: .clears)
         case .preToolUse:
@@ -143,15 +182,23 @@ public enum SessionHub {
             return Transition(state: .awaitingInput, calls: .clears)
         case .notification:
             switch event.notification {
-            case .permissionPrompt:
-                return Transition(state: .awaitingPermission, prompts: true)
+            case .permissionPrompt, .elicitationDialog, .elicitationURLDialog:
+                return Transition(state: .awaitingPermission, prompt: .appears)
+            case .elicitationResponse:
+                // It can arrive after the turn has ended: each hook is its own
+                // process.
+                return Transition(state: .working,
+                                  spares: SessionState.underWay.subtracting([.awaitingPermission]),
+                                  prompt: .answered)
             case .idlePrompt:
                 return Transition(state: .awaitingInput, calls: .clears)
             case nil:
                 return nil
             }
         case .sessionEnd:
-            return Transition(state: .done, calls: .clears, backgroundTasks: 0)
+            // `nil` leaves the count for the session that follows.
+            return Transition(state: .done, calls: .clears,
+                              backgroundTasks: event.sessionSwitch == nil ? 0 : nil)
         case .preCompact:
             return nil
         }
@@ -165,7 +212,7 @@ public enum SessionHub {
     private static func transition(for kind: CursorEventKind) -> Transition {
         switch kind {
         // Each hook is its own process, so a start may arrive after the prompt.
-        case .sessionStart: return Transition(state: .starting, onlyFromRest: true)
+        case .sessionStart: return Transition(state: .starting, spares: SessionState.underWay)
         case .beforeSubmitPrompt, .beforeShellExecution, .afterShellExecution,
              .beforeReadFile, .afterFileEdit: return Transition(state: .working)
         case .stop: return Transition(state: .awaitingInput)
@@ -187,8 +234,7 @@ public enum SessionHub {
 
     private static func advance(_ before: AgentSession, with event: HookEvent,
                                 by transition: Transition, at moment: Moment) -> AgentSession {
-        let state = transition.onlyFromRest && !before.state.isOver
-            ? before.state : transition.state
+        let state = transition.spares.contains(before.state) ? before.state : transition.state
         let changed = before.state != state
         var session = before
         session.state = state
@@ -215,14 +261,26 @@ public enum SessionHub {
 
         switch transition.calls {
         case .unchanged: break
-        case .opens: if let id = event.toolUseID { session.openCalls.insert(id) }
+        case .opens:
+            if let id = event.toolUseID, session.openCalls.count < openCallLimit {
+                session.openCalls.insert(id)
+            }
         case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
         case .clears: session.openCalls = []
         }
-        if let running = transition.backgroundTasks { session.backgroundTasks = running }
-        if transition.prompts { session.promptedAwake = moment.awake }
+        if let running = transition.backgroundTasks {
+            session.backgroundTasks = running
+            session.backgroundIsGuess = false
+        } else if changed, state == .awaitingInput, session.backgroundTasks > 0 {
+            // A turn ended and did not say what it left running.
+            session.backgroundIsGuess = true
+        }
+        switch transition.prompt {
+        case .appears: session.promptedAwake = moment.awake
+        case .answered: session.promptedAwake = nil
         // With no call open there is nothing left for the prompt to be about.
-        if !transition.prompts, session.openCalls.isEmpty { session.promptedAwake = nil }
+        case .unchanged: if session.openCalls.isEmpty { session.promptedAwake = nil }
+        }
         return session
     }
 }
@@ -231,6 +289,9 @@ extension SessionState {
     /// The two states where the agent is blocked on the human.
     public static let attentionStates: Set<SessionState> = [.awaitingPermission,
                                                             .awaitingInput]
+
+    /// Every state that is not over.
+    static let underWay = Set(allCases.filter { !$0.isOver })
 
     /// Whether only a new event can bring the session back.
     var isOver: Bool {

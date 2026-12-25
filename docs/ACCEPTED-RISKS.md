@@ -87,10 +87,21 @@ reports a process that stayed slow after a crash, or enumeration widens past
 **Why accepted.** Each one needs a fact that no hook sends. The other direction is
 worse: to hold on a guess keeps a closed laptop awake in a bag for hours.
 
+**What it holds for although it may be over.** The same missing facts cost time in
+the other direction, and there a limit on silence is what ends it:
+
+- Work that an earlier turn left running, once a later turn ended in an error or
+  with Esc. It may be over, so it holds for 1 hour and not for 4.
+- A tool call that another hook or a deny rule refused, and one whose result was
+  larger than the 1 MiB that coffee-bar reads. Neither reports an end here, so
+  the call counts as running until the turn ends. If the agent dies in that turn,
+  the limit for a silent call applies: 4 hours, or 1 hour without `Interrupt`.
+
 **Guard.** `Tests/CoffeeBarCoreTests/SessionCalls_test.swift`,
 `anInterruptAndAnAPIErrorEndTheTurn`, and
 `Tests/CoffeeBarCoreTests/SessionHold_test.swift`,
-`aCallBesideAnUnansweredPromptDoesNotHoldForHours`, pin today's behaviour.
+`aCallBesideAnUnansweredPromptDoesNotHoldForHours` and
+`aCountThatNothingConfirmsHoldsForOneHour`, pin today's behaviour.
 
 **Reopen when.** An agent can ask for a hold itself, or a hook reports an approval
 or the tasks an interrupted turn leaves behind.

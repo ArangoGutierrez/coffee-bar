@@ -217,15 +217,17 @@ lacks. Copy the snippet again and add the missing entries:
 | `UserPromptSubmit` | The Mac stays awake from your prompt on, and not only from the first tool call |
 | `PostToolUseFailure` | A command that fails sends this and no `PostToolUse` |
 | `Notification` | The panel shows a permission prompt as soon as it opens |
-| `StopFailure` | An API error ends the hold at once |
+| `StopFailure` | An API error ends the hold on the turn at once |
 | `Interrupt` | So does stopping the agent yourself |
 | `SessionEnd` | A finished session leaves the list at once |
 
 Without `SessionEnd`, a finished session stays in the list for **4 hours**. Its
 last event is `Stop`, which leaves the session waiting on you, and a waiting
 session takes `blockedTimeout` (14400 seconds), not the 900-second working
-timeout. It holds nothing while it waits, so the cost is a stale row and not a
-Mac that will not sleep.
+timeout. It holds nothing while it waits, so the cost is a stale row. The
+exception is a last turn that left a command or a subagent running. That work
+ends with Claude Code, and nothing says so, so the Mac stays awake until
+[the limit for such work](#what-auto-holds-for).
 
 ### Alternative: wire it with `coffeebar-hook`
 
@@ -325,6 +327,7 @@ hold. How much silence is allowed depends on the last thing a session reported:
 | A tool call started, and `Interrupt` is wired | 4 hours | 4 hours |
 | A tool call started, and `Interrupt` is not wired | 1 hour | 1 hour |
 | The turn ended and left work running | 4 hours | 1 hour |
+| An error or Esc ended the turn, and the one before it left work running | 1 hour | 1 hour |
 | A permission prompt opened | 15 minutes | 15 minutes |
 | Anything else while the agent works | 15 minutes | 15 minutes |
 | The turn ended and nothing is running | No hold | No hold |
@@ -333,15 +336,21 @@ hold. How much silence is allowed depends on the last thing a session reported:
 - Every event starts the time again, and time the Mac spends asleep does not
   count. When two rows apply, the longer time does.
 - Work left running means a command or a subagent on this Mac. A cloud session
-  and a monitor do not count.
+  and a monitor do not count. `/clear` and `/resume` leave such work running, so
+  the hold goes on with it.
+- A turn that ends in an error or with Esc does not say what still runs. Work
+  that the turn before it left may be over, so it holds for 1 hour and not for 4.
 - When a session has been silent for more than 15 minutes, the panel says why it
   still holds and until when.
 - A permission prompt is under **Waiting on you** at once. Nothing reports that
   you approved it. If somebody used the keyboard or the pointer of this Mac after
   the prompt, coffee-bar takes the call as running. An approval from your phone
-  leaves no such trace, so that call holds for 15 minutes only.
+  leaves no such trace, so that call holds for 15 minutes only. A question from
+  an MCP server is treated in the same way until you answer it.
 - Codex reports no interrupts, so its tool calls have the 1-hour limit. For
   Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
+  The [activity bridge](#generic-activity-bridge) has the 1-hour limit when each
+  call carries a `tool_use_id`, and 15 minutes when it does not.
 
 ## Optional: lid-closed mode
 
@@ -417,7 +426,7 @@ curl --silent --show-error --unix-socket "$SOCKET" -X POST \
 
 curl --silent --show-error --unix-socket "$SOCKET" -X POST \
   -H 'Content-Type: application/json' \
-  --data '{"hook_event_name":"PreToolUse","session_id":"'"$SID"'"}' \
+  --data '{"hook_event_name":"PreToolUse","session_id":"'"$SID"'","tool_use_id":"build-1"}' \
   http://localhost/event/activity
 
 curl --silent --show-error --unix-socket "$SOCKET" -X POST \
@@ -433,6 +442,9 @@ curl --silent --show-error --unix-socket "$SOCKET" -X POST \
 
 The event names mean session starting, active work, waiting for input, and done.
 A start alone does not keep the Mac awake, so report work when it begins.
+With a `tool_use_id`, the work holds the Mac for up to 1 hour without another
+event. Without one, for 15 minutes. For longer work, send `PreToolUse` again
+with the same id before that time is over. `Stop` ends every call at once.
 The bridge stores the session ID and optional working directory. Do not send
 prompt text, replies, file contents, commands, or other private content.
 

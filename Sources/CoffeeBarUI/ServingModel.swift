@@ -166,14 +166,22 @@ public final class ServingModel {
     /// disagree with the decision (design §14).
     private(set) var holds: [SessionHold] = []
 
-    /// The sessions in `holds`. `workingSummary` below is what the panel renders.
-    var working: [AgentSession] { holds.map(\.session) }
+    /// The sessions in `holds` that are at work. One at a permission prompt holds
+    /// too, and the panel lists it under what waits on the user.
+    ///
+    /// `workingSummary` below is what the panel renders.
+    var working: [AgentSession] {
+        holds.filter { $0.reason != .permissionPrompt }.map(\.session)
+    }
 
     /// One line for each session that has held the Mac awake through more than
     /// fifteen minutes of silence: why, and until when.
     ///
     /// The count above cannot tell a build from an agent that died, and a hold
     /// can now last for hours without news. A person who sees the line can.
+    ///
+    /// Empty unless Auto holds the Mac for them: Off and the battery floor hold
+    /// nothing, and On does not end when a session does.
     private(set) var longHolds: [String] = []
 
     /// The repeating refresh installed by `startMonitoring`.
@@ -486,7 +494,8 @@ public final class ServingModel {
             \(HookHealth.interruptNeedsVersion) or later. On an older version, leave that \
             entry out. With it, a tool call that stays silent holds this Mac for up to \
             \(withIt) hours. Without it, \(without) hour, because coffee-bar cannot see that \
-            you stopped the call.
+            you stopped the call. If the entry is in a project's own settings file, \
+            coffee-bar does not see it there, and \(without) hour applies.
             """
     }
 
@@ -2505,7 +2514,6 @@ public final class ServingModel {
             interruptsReported: interruptsReported, limits: policy)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)
-        longHolds = Self.lines(for: holds, at: moment.date, quietAfter: policy.workingTimeout)
 
         // Timer ticks and user actions refresh these advisories. The user’s recovery path is
         // to paste the snippet back, and this app runs for days. It re-reads
@@ -2520,7 +2528,11 @@ public final class ServingModel {
         if forceAdvisory || !hasAdvisorySnapshot {
             hookHealths = health.statuses(
                 advising: selectedAgentTools ?? Self.assumedAgentTools)
-            interruptsReported = health.reportsInterrupts() ? [.claudeCode] : []
+            // A file that cannot be read keeps the last answer. Another program
+            // may be half way through writing it.
+            if let reported = health.reportsInterrupts() {
+                interruptsReported = reported ? [.claudeCode] : []
+            }
         // Re-read with the health snapshot, for the reason above and one
         // of its own: the user's recovery path here is to paste the install
         // command the advisory carries, and a state frozen at launch would keep
@@ -2600,6 +2612,9 @@ public final class ServingModel {
             holder.release()
             isServing = false
         }
+        // Only under Auto does the hold end when these say it does.
+        longHolds = isServing && controller.intent == .auto
+            ? Self.lines(for: holds, at: moment.date, quietAfter: policy.workingTimeout) : []
 
         // Process demotion, AFTER the assertion is reconciled. The two are
         // independent — the trigger below weighs neither `intent` nor the

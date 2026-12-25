@@ -47,8 +47,9 @@ local activity bridge. A timed manual hold is available for other apps.
   permission prompt holds for 15 minutes, in case you are close.
 - Shows how many sessions are working, which ones are waiting on you, and which
   ones have been silent for a while and still hold.
-- Every hold has [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), so
-  an agent that crashed cannot pin the machine awake forever.
+- Under `Auto`, every hold has
+  [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), so an agent that
+  crashed cannot pin the machine awake forever.
 - A Serving switch with Off, Auto and On. Off prevents a wake hold. Off and Auto
   survive a restart.
 - A 30-minute manual hold for apps without task hooks.

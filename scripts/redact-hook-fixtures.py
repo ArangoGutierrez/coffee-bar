@@ -26,8 +26,8 @@ DST = pathlib.Path(sys.argv[2])
 # `reason` carries free prose on BOTH PermissionDenied and SessionEnd, and they
 # mean unrelated things: 599 characters of panel text on one, the code `other`
 # on the other. It is the field that leaked. `last_assistant_message` is already
-# here; this closes the sibling that was missed. A key-based scrubber cannot
-# tell the two meanings apart, and losing the short code is the cheaper error.
+# here; this closes the sibling that was missed. Of the short codes only the two
+# in SESSION_SWITCHES pass, as whole words and on SessionEnd alone.
 #
 # The second block is Cursor's. Cursor does not nest command content under a
 # `tool_input` object the way Claude Code and Codex do; it puts each piece at
@@ -44,12 +44,14 @@ DST = pathlib.Path(sys.argv[2])
 # `command` lives INSIDE `tool_input`, and scrub() blanks a CONTENT_KEYS dict
 # wholesale before it ever recurses into the keys below it.
 CONTENT_KEYS = {"last_assistant_message", "tool_input", "tool_response",
-                "prompt", "message", "reason", "error",
+                "prompt", "message", "title", "reason", "error", "error_details",
                 "command", "output", "content", "edits", "attachments"}
 # Lists whose elements the decoder reads. The named keys pass through and every
 # other value is blanked, whatever it is called: a background task also carries
 # its command line and a description of it.
 KEPT_IN_LIST = {"background_tasks": {"type", "status"}}
+# One process going from one session to another. The decoder reads both words.
+SESSION_SWITCHES = {"clear", "resume"}
 # Identifiers replaced with stable fakes so tests can assert on them.
 #
 # `turn_id` is Codex's per-turn identifier and the analogue of Claude Code's
@@ -120,7 +122,9 @@ def scrub_path(s: str) -> str:
 def scrub(key, value):
     if key in ID_MAP:
         return ID_MAP[key]
-    if key in KEPT_IN_LIST and isinstance(value, list):
+    if key in KEPT_IN_LIST:
+        if not isinstance(value, list):
+            return "REDACTED"
         kept = KEPT_IN_LIST[key]
         return [{k: v if k in kept else "REDACTED" for k, v in task.items()}
                 for task in value if isinstance(task, dict)]
@@ -154,6 +158,12 @@ def scrub(key, value):
         return [scrub(key, v) for v in value]
     return value
 
+def scrub_document(doc) -> dict:
+    clean = {k: scrub(k, v) for k, v in doc.items()}
+    if doc["hook_event_name"] == "SessionEnd" and doc.get("reason") in SESSION_SWITCHES:
+        clean["reason"] = doc["reason"]
+    return clean
+
 def fixture_name(doc) -> str:
     """One file per meaning, which is not always one per event name."""
     name = re.sub(r"(?<!^)(?=[A-Z])", "-", doc["hook_event_name"]).lower()
@@ -161,6 +171,10 @@ def fixture_name(doc) -> str:
         name += "-" + doc["notification_type"].replace("_", "-")
     if name == "stop" and doc.get("background_tasks"):
         name += "-background-task"
+    if name == "session-end" and doc.get("reason") in SESSION_SWITCHES:
+        name += "-" + doc["reason"]
+    if name == "session-start" and doc.get("source") in SESSION_SWITCHES | {"compact"}:
+        name += "-" + doc["source"]
     return name + ".json"
 
 seen = {}
@@ -172,7 +186,7 @@ for line in SRC.read_text().splitlines():
     kind = d.get("hook_event_name")
     if not kind or fixture_name(d) in seen:
         continue                      # one canonical fixture per meaning
-    seen[fixture_name(d)] = {k: scrub(k, v) for k, v in d.items()}
+    seen[fixture_name(d)] = scrub_document(d)
 
 DST.mkdir(parents=True, exist_ok=True)
 written = []

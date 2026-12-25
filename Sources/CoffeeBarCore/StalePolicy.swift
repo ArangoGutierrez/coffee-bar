@@ -33,7 +33,8 @@ public struct StalePolicy: Equatable, Sendable {
     /// Background work, on mains power. Nothing arrives until it ends.
     public let backgroundTimeout: TimeInterval
 
-    /// Background work, on battery or on a source nobody could read.
+    /// Background work, on battery, on a source nobody could read, or counted by
+    /// an earlier turn than the last one.
     public let backgroundTimeoutOnBattery: TimeInterval
 
     public static let standard = StalePolicy(workingTimeout: 900,

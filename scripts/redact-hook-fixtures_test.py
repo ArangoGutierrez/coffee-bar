@@ -75,6 +75,27 @@ def test_reason_is_scrubbed_on_session_end_too() -> None:
     assert out["session-end.json"]["reason"] == "REDACTED"
 
 
+def test_the_two_codes_for_a_change_of_session_survive() -> None:
+    """The decoder reads them, so a fixture without them proves nothing.
+
+    Only the exact words pass, and only on SessionEnd. The same key holds prose
+    on PermissionDenied, and prose that starts with one of the words is prose.
+    """
+    out = run_scrubber([
+        {"hook_event_name": "SessionEnd", "reason": "clear"},
+        {"hook_event_name": "SessionEnd", "reason": "resume"},
+        {"hook_event_name": "SessionEnd", "reason": "clear " + PROSE},
+        {"hook_event_name": "SessionStart", "source": "clear"},
+        {"hook_event_name": "SessionStart", "source": "compact"},
+        {"hook_event_name": "SessionStart", "source": "startup"},
+        {"hook_event_name": "PermissionDenied", "reason": "clear"}])
+    assert {name: doc.get("reason") for name, doc in out.items()} == {
+        "session-end-clear.json": "clear", "session-end-resume.json": "resume",
+        "session-end.json": "REDACTED", "permission-denied.json": "REDACTED",
+        "session-start-clear.json": None, "session-start-compact.json": None,
+        "session-start.json": None}, out
+
+
 def test_shape_survives_the_scrub() -> None:
     """Scrub VALUES, keep SHAPE — the decode boundary is tested against shape.
 
@@ -132,10 +153,29 @@ def test_a_background_task_keeps_only_its_type_and_status() -> None:
         {"id": "REDACTED", "type": "subagent", "status": "completed"}], tasks
 
 
+def test_a_background_task_list_of_another_shape_is_blanked() -> None:
+    """Whatever an agent puts there next, its text does not pass through."""
+    for value in ({"command": PROSE}, PROSE, [PROSE]):
+        out = run_scrubber([{"hook_event_name": "Stop", "background_tasks": value}])
+        assert PROSE not in json.dumps(out), value
+
+
 def test_the_error_text_of_a_failed_call_is_scrubbed() -> None:
-    """`error` holds what the command printed, on PostToolUseFailure."""
-    out = run_scrubber([{"hook_event_name": "PostToolUseFailure", "error": PROSE}])
+    """`error` holds what the command printed, on PostToolUseFailure.
+
+    `error_details` is its sibling on StopFailure.
+    """
+    out = run_scrubber([{"hook_event_name": "PostToolUseFailure", "error": PROSE},
+                        {"hook_event_name": "StopFailure", "error_details": PROSE}])
     assert out["post-tool-use-failure.json"]["error"] == "REDACTED"
+    assert out["stop-failure.json"]["error_details"] == "REDACTED"
+
+
+def test_the_title_of_a_notification_is_scrubbed() -> None:
+    """It is written by the agent, as `message` beside it is."""
+    out = run_scrubber([{"hook_event_name": "Notification", "title": PROSE,
+                         "notification_type": "idle_prompt"}])
+    assert out["notification-idle-prompt.json"]["title"] == "REDACTED"
 
 
 def test_one_event_name_with_two_meanings_gives_two_fixtures() -> None:

@@ -298,6 +298,7 @@ public struct PanelView: View {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

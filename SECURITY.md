@@ -65,7 +65,8 @@ proprietary source code and secrets, and coffee-bar stays out of them.
 
 From each hook payload it decodes the name of the event (`hook_event_name`), which
 session it is (`session_id`, `conversation_id`), where it runs (`cwd`,
-`workspace_roots`), how it started (`source`), which tool call it is about
+`workspace_roots`), how it started (`source`), whether it gave way to another
+session in the same process (`reason`, when it ends), which tool call it is about
 (`tool_name`, `tool_use_id`), the kind of a notification (`notification_type`),
 and the `type` and `status` of each entry in `background_tasks`.
 
@@ -75,10 +76,12 @@ background task. Tests hold that against recorded payloads which carry all of
 them.
 
 It reads one thing about you rather than about an agent: how many seconds ago the
-last key press or pointer move was. At the battery floor that number decides
-whether somebody is at the Mac. It does not say which key or where, coffee-bar
-stores and sends none of it, and macOS asks for no permission because there is
-nothing in it to protect.
+last key press or pointer move was. It asks for as long as it runs, on mains and
+on battery, each time it looks at the sessions. The number has two uses.
+At the battery floor it decides whether somebody is at the Mac. After a
+permission prompt it decides whether somebody can have answered it. It does not
+say which key or where, coffee-bar stores and sends none of it, and macOS asks
+for no permission because there is nothing in it to protect.
 
 This is a privacy commitment and it binds future work. Token accounting (M7)
 does not relax it: that design uses the OTLP metrics stream, which carries

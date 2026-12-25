@@ -777,6 +777,11 @@ private let rootPromisePattern = "\\b(?:no|without)\\s+root\\b|\\bprivileged hel
 private let policyDurationConstants: [String: Int] = [
     "StalePolicy.standard.workingTimeout": Int(StalePolicy.standard.workingTimeout),
     "StalePolicy.standard.blockedTimeout": Int(StalePolicy.standard.blockedTimeout),
+    "StalePolicy.standard.callTimeout": Int(StalePolicy.standard.callTimeout),
+    "StalePolicy.standard.unwatchedCallTimeout": Int(StalePolicy.standard.unwatchedCallTimeout),
+    "StalePolicy.standard.backgroundTimeout": Int(StalePolicy.standard.backgroundTimeout),
+    "StalePolicy.standard.backgroundTimeoutOnBattery":
+        Int(StalePolicy.standard.backgroundTimeoutOnBattery),
     "ProbeVerb.defaultTTLSeconds": ProbeVerb.defaultTTLSeconds,
     "JournalRecord.maxTTLSeconds": JournalRecord.maxTTLSeconds,
     "FloorSleepGate.requiredIdle": Int(FloorSleepGate.requiredIdle),

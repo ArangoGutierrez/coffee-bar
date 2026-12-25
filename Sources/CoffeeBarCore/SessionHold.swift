@@ -65,23 +65,30 @@ extension SessionHub {
     ///
     /// Retiring is final until the next event, so it asks a wider question than
     /// `holds` does. A job that lost its hold on battery is judged as if the
-    /// charger were there, because it may be back in a minute. A session that
-    /// waits on a person keeps its place in the list for `blockedTimeout`.
+    /// charger were there, because it may be back in a minute, and a silent call
+    /// as if an interrupt would be reported, because the settings file may be
+    /// readable again on the next tick. A session that waits on a person keeps
+    /// its place in the list for `blockedTimeout`.
+    ///
+    /// It also notes that a prompt was answered, because the only evidence for
+    /// that is how long ago the last input was, and it does not last.
     public static func expiring(_ sessions: [AgentSession], at moment: Moment,
                                 under conditions: HoldConditions) -> [AgentSession] {
-        let onMains = HoldConditions(
+        let atBest = HoldConditions(
             awake: moment.awake, powerSource: .ac,
             secondsSinceInput: conditions.secondsSinceInput,
-            interruptsReported: conditions.interruptsReported, limits: conditions.limits)
+            interruptsReported: Set(AgentTool.allCases), limits: conditions.limits)
         let updated = sessions.map { session in
             // Holds nothing already. Rewriting it would move `stateEnteredAt` on
             // every tick.
             if session.state.isOver { return session }
+            var session = session
+            if callsAreRunning(in: session, under: conditions) { session.promptedAwake = nil }
             let waits = session.state == .starting
                 || SessionState.attentionStates.contains(session.state)
                 || session.promptedAwake != nil
             let silentFor = moment.awake - session.lastEventAwake
-            guard hold(of: session, under: onMains) == nil,
+            guard hold(of: session, under: atBest) == nil,
                   !waits || silentFor >= conditions.limits.blockedTimeout
             else { return session }
 
@@ -91,6 +98,7 @@ extension SessionHub {
             retired.attentionSince = nil
             retired.openCalls = []
             retired.backgroundTasks = 0
+            retired.backgroundIsGuess = false
             retired.promptedAwake = nil
             return retired
         }
@@ -113,8 +121,10 @@ extension SessionHub {
         }
         if session.backgroundTasks > 0 {
             // A server left running looks the same as a build, so a battery is
-            // not spent on the difference. An unknown source gets the same care.
-            reasons.append((.backgroundWork, conditions.powerSource == .ac
+            // not spent on the difference. An unknown source gets the same care,
+            // and so does a count that may be out of date.
+            let full = conditions.powerSource == .ac && !session.backgroundIsGuess
+            reasons.append((.backgroundWork, full
                             ? limits.backgroundTimeout : limits.backgroundTimeoutOnBattery))
         }
         if !session.openCalls.isEmpty, callsAreRunning(in: session, under: conditions) {

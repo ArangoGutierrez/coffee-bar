@@ -31,6 +31,7 @@ private let wireFixture = """
   "lastEventAwake": 5120.5,
   "openCalls": ["toolu_01"],
   "backgroundTasks": 2,
+  "backgroundIsGuess": true,
   "promptedAwake": 5100,
   "attentionSince": 800000030,
   "turnCount": 7
@@ -52,6 +53,7 @@ private func wireFixture(state: String) -> Data {
       "lastEventAwake": 5120.5,
       "openCalls": [],
       "backgroundTasks": 0,
+      "backgroundIsGuess": false,
       "attentionSince": 800000030,
       "turnCount": 7
     }
@@ -88,6 +90,7 @@ private func wireFixture(state: String) -> Data {
         lastEventAwake: 5120.5,
         openCalls: ["toolu_01"],
         backgroundTasks: 2,
+        backgroundIsGuess: true,
         promptedAwake: 5100,
         attentionSince: Date(timeIntervalSinceReferenceDate: 800_000_030),
         turnCount: 7)

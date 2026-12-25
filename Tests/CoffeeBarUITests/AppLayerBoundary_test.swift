@@ -2302,8 +2302,8 @@ private func httpsAddresses(in code: String) -> [String] {
 }
 
 @Test func thePanelReadsEverySessionValueTheModelPublishes() throws {
-    // The same tripwire as the check above, for the three values the panel
-    // gained with the attention list. Each one is computed in `refresh()`, has
+    // The same tripwire as the check above, for the four values the panel
+    // gained with the attention list and the limits on silence. Each one is computed in `refresh()`, has
     // its own checks in `ServingModelIngest_test.swift`, and reaches the user
     // through exactly one line of `PanelView`. Delete that line and every one
     // of those checks stays green while the panel goes blank.
@@ -2325,12 +2325,13 @@ private func httpsAddresses(in code: String) -> [String] {
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" },
                              "the app layer no longer compiles a PanelView.swift")
 
-    // CODE, never the raw file. Same reason as the check above: these three
+    // CODE, never the raw file. Same reason as the check above: these four
     // properties are each named in the prose around their own render, so a raw
     // read cannot tell a live render from a note about one.
     let code = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
-    for property in ["model.attention", "model.workingSummary", "model.ingestAdvisory"] {
+    for property in ["model.attention", "model.workingSummary", "model.longHolds",
+                     "model.ingestAdvisory"] {
         #expect(code.contains(property), """
             PanelView.swift never reads \(property) in code, so what the model \
             computes for it reaches the user nowhere. Render it, or delete the \

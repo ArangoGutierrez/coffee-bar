@@ -78,8 +78,8 @@ private func recordedSessionID() throws -> String {
     // empty or wrong directory returns an empty list, and every `for` loop over
     // it then passes vacuously — so the count is asserted before anything else.
     let names = try fixtureFileNames()
-    #expect(names.count >= 14,
-            "read \(names.count) fixtures at \(fixturesDir.path); the transitions rest on 14")
+    #expect(names.count >= 21,
+            "read \(names.count) fixtures at \(fixturesDir.path); the transitions rest on 21")
 
     var recordedKinds: [HookEventKind: Set<String>] = [:]
     for name in names {
@@ -90,17 +90,21 @@ private func recordedSessionID() throws -> String {
     }
 
     let driven: [HookEventKind: Set<String>] = [
-        .sessionStart: ["session-start-compact.json", "session-start.json"],
+        .sessionStart: ["session-start-clear.json", "session-start-compact.json",
+                        "session-start-resume.json", "session-start.json"],
         .userPromptSubmit: ["user-prompt-submit.json"],
         .preToolUse: ["pre-tool-use.json"],
         .postToolUse: ["post-tool-use.json"],
         .postToolUseFailure: ["post-tool-use-failure.json"],
         .permissionDenied: ["permission-denied.json"],
-        .notification: ["notification-idle-prompt.json", "notification-permission-prompt.json"],
+        .notification: ["notification-elicitation-dialog.json",
+                        "notification-elicitation-response.json",
+                        "notification-elicitation-url-dialog.json",
+                        "notification-idle-prompt.json", "notification-permission-prompt.json"],
         .stop: ["stop-background-task.json", "stop.json"],
         .stopFailure: ["stop-failure.json"],
         .interrupt: ["interrupt.json"],
-        .sessionEnd: ["session-end.json"],
+        .sessionEnd: ["session-end-clear.json", "session-end-resume.json", "session-end.json"],
     ]
     #expect(recordedKinds == driven)
     #expect(Set(HookEventKind.allCases).subtracting(driven.keys) == [.preCompact],

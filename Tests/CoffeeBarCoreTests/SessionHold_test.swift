@@ -14,12 +14,13 @@ private let hour: TimeInterval = 3_600
 
 /// A session whose last event came at 10,000 on the clock that stops in sleep.
 private func session(_ state: SessionState = .working, calls: Set<String> = [],
-                     background: Int = 0, promptedAwake: TimeInterval? = nil,
+                     background: Int = 0, isGuess: Bool = false,
+                     promptedAwake: TimeInterval? = nil,
                      tool: AgentTool = .claudeCode, id: String = "s1") -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
                  lastEventAwake: 10_000, openCalls: calls, backgroundTasks: background,
-                 promptedAwake: promptedAwake, attentionSince: nil, turnCount: 0)
+                 backgroundIsGuess: isGuess, promptedAwake: promptedAwake, attentionSince: nil, turnCount: 0)
 }
 
 private func hold(_ session: AgentSession, silentFor silence: TimeInterval,
@@ -70,6 +71,8 @@ private func expectLimit(_ limit: TimeInterval, for reason: SessionHold.Reason,
     expectLimit(hour, for: .toolCall, session(calls: ["a"]), interrupts: [])
     // Another tool's report says nothing about this one.
     expectLimit(hour, for: .toolCall, session(calls: ["a"], tool: .codex))
+    // What the quick start promises to a launcher that sends an id.
+    expectLimit(hour, for: .toolCall, session(calls: ["a"], tool: .activityBridge))
 }
 
 @Test func backgroundWorkHoldsForFourHoursOnPowerAndOneOnBattery() {
@@ -79,6 +82,19 @@ private func expectLimit(_ limit: TimeInterval, for reason: SessionHold.Reason,
         // The careful answer to a reading nobody has.
         expectLimit(hour, for: .backgroundWork, session(state, background: 1), on: .unknown)
     }
+}
+
+@Test func aCountThatNothingConfirmsHoldsForOneHour() {
+    // The turn ended in an error or with Esc, so nobody said whether the task of
+    // the turn before still runs. Named bug this catches: a build that had ended
+    // held the Mac for four hours. Letting go at once would put it to sleep on a
+    // build that had not.
+    for source in [PowerSource.ac, .battery, .unknown] {
+        expectLimit(hour, for: .backgroundWork,
+                    session(.awaitingInput, background: 1, isGuess: true), on: source)
+    }
+    #expect(stateAfter(session(.awaitingInput, background: 1, isGuess: true),
+                       silentFor: hour) == .awaitingInput, "it stays on the list of waiting sessions")
 }
 
 @Test func aPermissionPromptHoldsForFifteenMinutes() {
@@ -180,6 +196,36 @@ private func stateAfter(_ session: AgentSession, silentFor silence: TimeInterval
     #expect(stateAfter(busy, silentFor: 2 * hour, on: .battery) == .working)
 }
 
+@Test func anInterruptEntryThatComesBackBringsTheHoldBack() {
+    // Two hours into a build the settings file is unreadable for one tick, or
+    // the entry is gone and somebody pastes it again. The hold ends for that
+    // long. Retiring the session would lose the call for good.
+    let build = session(calls: ["a"])
+    #expect(hold(build, silentFor: 2 * hour, interrupts: []) == nil)
+    let awake = 10_000 + 2 * hour
+    let kept = SessionHub.expiring([build], at: Moment(date: t0, awake: awake),
+                                   under: HoldConditions(awake: awake, powerSource: .ac,
+                                                         secondsSinceInput: nil, interruptsReported: []))
+    #expect(kept == [build])
+}
+
+@Test func anAnswerIsRememberedOnceSeen() throws {
+    // Somebody approved a long build and then locked the Mac or switched user,
+    // and from then on nobody can say when the last input was. Named bug this
+    // catches: the approval forgotten, and the build cut off after 15 minutes.
+    let prompted = session(.awaitingPermission, calls: ["a"], promptedAwake: 10_000)
+    let seen = SessionHub.expiring([prompted], at: Moment(date: t0, awake: 10_060),
+                                   under: conditions(awake: 10_060, secondsSinceInput: 5))
+    let after = try #require(seen.first)
+    #expect(after.state == .awaitingPermission, "it is still the row the person may have to answer")
+    #expect(hold(after, silentFor: 2 * hour, secondsSinceInput: nil)?.reason == .toolCall)
+
+    // Input before the prompt answers nothing.
+    let unseen = SessionHub.expiring([prompted], at: Moment(date: t0, awake: 10_060),
+                                     under: conditions(awake: 10_060, secondsSinceInput: 61))
+    #expect(unseen == [prompted])
+}
+
 @Test func aNightAsleepRetiresNothing() {
     // Review Focus 2. Eight hours pass on the wall and none on the clock that
     // stops in sleep, so no time passed for the call.
@@ -277,6 +323,14 @@ private func event(_ name: String, call: String? = nil, notification: Notificati
     #expect(replay(prompt) == [true, true, true, false, false])
     // Somebody typed after the prompt, so it may be the approval of a long call.
     #expect(replay(prompt, secondsSinceInput: 1) == [true, true, true, true, true])
+}
+
+@Test func aFormNobodyFillsInLetsTheMacGo() {
+    #expect(replay([(0, event("PreToolUse", call: "a")),
+                    (6, event("Notification", notification: .elicitationDialog)),
+                    (905, nil),
+                    (906, nil)])
+            == [true, true, true, false])
 }
 
 @Test func aSenderWithoutCallIDsKeepsTheOldLimit() {

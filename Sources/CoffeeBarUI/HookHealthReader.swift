@@ -37,8 +37,9 @@ public protocol HookHealthProviding: Sendable {
     /// `ServingModel.hookAdvisory`'s job, one layer up, where the user's choice
     /// lives.
     func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus]
-    /// Whether Claude Code's file wires the event that ends an interrupted call.
-    func reportsInterrupts() -> Bool
+    /// Whether Claude Code's file wires the event that ends an interrupted call,
+    /// or `nil` when nothing could be read from the file.
+    func reportsInterrupts() -> Bool?
 }
 
 extension HookHealthProviding {
@@ -248,7 +249,7 @@ public struct HookHealthReader: HookHealthProviding {
         return HookHealth.status(of: try? Data(contentsOf: url), for: tool)
     }
 
-    public func reportsInterrupts() -> Bool {
+    public func reportsInterrupts() -> Bool? {
         guard let url = hookFiles[.claudeCode] else { return false }
         return HookHealth.reportsInterrupts(inSettings: try? Data(contentsOf: url))
     }

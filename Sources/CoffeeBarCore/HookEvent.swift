@@ -52,7 +52,7 @@ public enum HookEventKind: String, Sendable, CaseIterable {
     case sessionEnd = "SessionEnd"
 }
 
-/// The two notifications that say something about who has to act next.
+/// The notifications that say something about who has to act next.
 ///
 /// Claude Code sends others, for a finished sign-in for example. Those decode to
 /// no kind and drive nothing.
@@ -61,6 +61,19 @@ public enum NotificationKind: String, Sendable, CaseIterable {
     case permissionPrompt = "permission_prompt"
     /// The agent finished some time ago and waits for the next prompt.
     case idlePrompt = "idle_prompt"
+    /// An MCP server put a form in front of the person, in the middle of a call.
+    case elicitationDialog = "elicitation_dialog"
+    /// The same, with a page to open instead of a form.
+    case elicitationURLDialog = "elicitation_url_dialog"
+    /// The person answered one of the two, or refused to.
+    case elicitationResponse = "elicitation_response"
+}
+
+/// One process going from one session to another. What it left running in the
+/// background goes on.
+public enum SessionSwitch: String, Sendable, CaseIterable {
+    case clear
+    case resume
 }
 
 /// One Claude Code hook payload, reduced to the fields the hub acts on.
@@ -96,14 +109,21 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// `startup`, `resume`, `clear` or `compact`, on `SessionStart` only.
     ///
     /// All four were observed from Claude Code 2.1.358 on 2026-12-25. Only
-    /// `compact` can arrive in the middle of a turn, and it is the only value
-    /// `SessionHub` tells apart.
+    /// `compact` can arrive in the middle of a turn.
     public let source: String?
+
+    /// Set on both halves of a change of session: the end of the old one and the
+    /// start of the new one. A new process that resumes a session says `resume`
+    /// too, and then no end came before it.
+    public let sessionSwitch: SessionSwitch?
 
     public let toolName: String?
 
+    /// The longest `toolUseID` accepted, in bytes. Claude Code's have 30.
+    static let longestCallID = 256
+
     /// Pairs the end of a tool call with its start. `nil` for a sender that has
-    /// no such id.
+    /// no such id, and for an id over `longestCallID`.
     public let toolUseID: String?
 
     /// What a `notification` is about, or `nil` for one this version ignores.
@@ -117,6 +137,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         case sessionID = "session_id"
         case cwd
         case source
+        case reason
         case toolName = "tool_name"
         case toolUseID = "tool_use_id"
         case notificationType = "notification_type"
@@ -127,13 +148,14 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     public var kind: HookEventKind? { HookEventKind(rawValue: hookEventName) }
 
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
-                source: String? = nil, toolName: String? = nil,
+                source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
                 toolUseID: String? = nil, notification: NotificationKind? = nil,
                 runningBackgroundTasks: Int = 0) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
         self.source = source
+        self.sessionSwitch = sessionSwitch
         self.toolName = toolName
         self.toolUseID = toolUseID
         self.notification = notification
@@ -144,14 +166,22 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
-        cwd = try fields.decodeIfPresent(String.self, forKey: .cwd)
-        source = try fields.decodeIfPresent(String.self, forKey: .source)
-        toolName = try fields.decodeIfPresent(String.self, forKey: .toolName)
 
-        // `try?` on the last three. An agent release that changes one of them
-        // must cost that one fact and not the event: a `Stop` that fails to
-        // decode is a turn that never ends.
-        toolUseID = try? fields.decode(String.self, forKey: .toolUseID)
+        // `try?` on the rest. An agent release that changes one of them must cost
+        // that one fact and not the event: a `Stop` that fails to decode is a
+        // turn that never ends.
+        cwd = try? fields.decode(String.self, forKey: .cwd)
+        source = try? fields.decode(String.self, forKey: .source)
+        toolName = try? fields.decode(String.self, forKey: .toolName)
+        // `reason` is prose on other events, so only these two words leave it.
+        let word: String? = switch HookEventKind(rawValue: hookEventName) {
+        case .sessionStart: source
+        case .sessionEnd: try? fields.decode(String.self, forKey: .reason)
+        default: nil
+        }
+        sessionSwitch = word.flatMap(SessionSwitch.init(rawValue:))
+        toolUseID = (try? fields.decode(String.self, forKey: .toolUseID))
+            .flatMap { $0.utf8.count <= Self.longestCallID ? $0 : nil }
         notification = (try? fields.decode(String.self, forKey: .notificationType))
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []

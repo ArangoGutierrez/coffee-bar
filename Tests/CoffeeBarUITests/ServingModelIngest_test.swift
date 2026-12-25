@@ -143,13 +143,16 @@ private final class CountingHolder: AssertionHolding, @unchecked Sendable {
     private let lock = NSLock()
     private var acquires = 0
     private var releases = 0
+    private let refuses: Bool
+
+    init(refuses: Bool = false) { self.refuses = refuses }
 
     var acquireCount: Int { lock.lock(); defer { lock.unlock() }; return acquires }
     var releaseCount: Int { lock.lock(); defer { lock.unlock() }; return releases }
 
     @discardableResult
     func acquire(displaySleep: Bool) -> Bool {
-        lock.lock(); defer { lock.unlock() }; acquires += 1; return true
+        lock.lock(); defer { lock.unlock() }; acquires += 1; return !refuses
     }
 
     func release() {
@@ -565,11 +568,19 @@ private func makeModel(listener: any IngestListening,
 }
 
 @MainActor
-@Test func theShippedClockForSilenceStopsWhileTheMacSleeps() {
+@Test func theShippedClockForSilenceStopsWhileTheMacSleeps() throws {
     // Every other check here brings its own clock, so nothing else would see the
     // app measure silence on the one that keeps counting. On a Mac that has not
-    // slept since it started the two agree and this proves nothing.
-    //
+    // slept since it started, which is every build server, the two agree. So the
+    // source is read as well.
+    let source = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Sources/CoffeeBarUI/ServingModel.swift")
+    let defaults = try String(contentsOf: source, encoding: .utf8)
+        .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { $0.hasPrefix("awakeNow: @escaping") }
+    #expect(defaults == ["awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },"])
+
     // `floorSleep` is named so that this is the shipping initialiser and not the
     // one in the test target.
     let model = ServingModel(holder: CountingHolder(), reader: StubReader(), floorSleep: nil,
@@ -611,6 +622,69 @@ private func makeModel(listener: any IngestListening,
 }
 
 @MainActor
+@Test func thePanelPromisesNoEndToAHoldThatIsNotTheSessions() throws {
+    // Named bug this catches: "tool call, held until 18:40" on a panel that says
+    // nothing is held. A person reads that, closes the lid and loses the build.
+    let listener = StubListener()
+    let clock = TestClock()
+    let reader = StubReader()
+    let model = makeModel(listener: listener, reader: reader, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1",
+                               runningBackgroundTasks: 1))
+    clock.advance(901)
+    model.refresh()
+    #expect(model.longHolds.count == 1, "no line to take away, so nothing below is measured")
+
+    model.intent = .stop
+    #expect(!model.isServing)
+    #expect(model.longHolds.isEmpty, "Off holds nothing")
+
+    // On holds whatever the session does, and does not end when it does.
+    model.intent = .serve
+    #expect(model.isServing)
+    #expect(model.longHolds.isEmpty, "the end shown is not the end of this hold")
+
+    model.intent = .auto
+    #expect(model.longHolds.count == 1)
+    reader.set(source: .battery, percent: 5)
+    model.refresh()
+    #expect(!model.isServing)
+    #expect(model.longHolds.isEmpty, "the battery floor has released the hold")
+}
+
+@MainActor
+@Test func thePanelPromisesNothingWhenTheSystemRefusedTheHold() throws {
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, holder: CountingHolder(refuses: true), clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1", runningBackgroundTasks: 1))
+    clock.advance(901)
+    model.refresh()
+    #expect(!model.isServing)
+    #expect(model.longHolds.isEmpty)
+}
+
+@MainActor
+@Test func backgroundWorkHoldsForOneHourOnceTheMacIsOnBattery() throws {
+    // The rule is checked in the core. This is the wire: named bug this catches,
+    // the rule asked about a charger that is not there.
+    let listener = StubListener()
+    let clock = TestClock()
+    let reader = StubReader()
+    let model = makeModel(listener: listener, reader: reader, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1", runningBackgroundTasks: 1))
+    clock.advance(3600)
+    model.refresh()
+    #expect(model.isServing, "on mains it holds for four hours")
+    reader.set(source: .battery, percent: 80)
+    model.refresh()
+    #expect(!model.isServing)
+}
+
+@MainActor
 @Test func aQuietToolCallIsNamedAsOne() throws {
     let listener = StubListener()
     let clock = TestClock()
@@ -637,11 +711,14 @@ private func makeModel(listener: any IngestListening,
                                    toolName: "Bash", toolUseID: name))
         clock.advance(1)
     }
+    // The first to arrive is the last to have been heard from.
+    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "a",
+                               cwd: "/Users/example/src/a", toolName: "Bash", toolUseID: "a"))
     clock.advance(1000)
     model.refresh()
     // The longest silence first: that is the one most likely to be dead.
     #expect(model.longHolds.map { String($0.prefix(10)) }
-            == ["claude · a", "claude · b", "claude · c", "and 2 more"])
+            == ["claude · b", "claude · c", "claude · d", "and 2 more"])
 }
 
 @Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {
@@ -693,6 +770,58 @@ private func makeModel(listener: any IngestListening,
     clock.advance(1)
     model.refresh()
     #expect(!model.isServing)
+}
+
+@MainActor
+@Test func aSettingsFileThatCannotBeReadChangesNothing() throws {
+    // Two hours into a build another program rewrites the file, and one tick
+    // finds half of it. Named bug this catches: that tick read as "the entry is
+    // gone", so the Mac goes to sleep on the build.
+    let wired = try Data(contentsOf: #require(fixtureHealth().hookFiles[.claudeCode]))
+    var root = try #require(JSONSerialization.jsonObject(with: wired) as? [String: Any])
+    let without = root
+    var hooks = try #require(root["hooks"] as? [String: Any])
+    hooks["Interrupt"] = hooks["Stop"]
+    root["hooks"] = hooks
+    let whole = try JSONSerialization.data(withJSONObject: root)
+    let file = FileManager.default.temporaryDirectory
+        .appending(path: "coffee-bar-interrupt-\(UUID().uuidString).json")
+    try whole.write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    let listener = StubListener()
+    let clock = TestClock()
+    let model = makeModel(listener: listener, health: HookHealthReader(settingsURL: file), clock: clock)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1",
+                               toolName: "Bash", toolUseID: "b"))
+    clock.advance(7200)
+    model.refresh()
+    #expect(model.isServing)
+
+    try whole.prefix(whole.count / 2).write(to: file)
+    model.refresh()
+    model.refresh()
+    #expect(model.isServing, "half a file ended the hold")
+    #expect(model.interruptAdvice == nil, "half a file said that the entry is missing")
+
+    try FileManager.default.removeItem(at: file)
+    model.refresh()
+    model.refresh()
+    #expect(model.isServing, "a file being replaced ended the hold")
+
+    // A file that can be read and has no such entry is a different answer.
+    try JSONSerialization.data(withJSONObject: without).write(to: file)
+    model.refresh()
+    model.refresh()
+    #expect(!model.isServing)
+    #expect(model.interruptAdvice != nil)
+
+    // The entry comes back, and the call was never forgotten.
+    try whole.write(to: file)
+    model.refresh()
+    model.refresh()
+    #expect(model.isServing)
 }
 
 // MARK: - What the panel is told about those sessions
@@ -824,6 +953,24 @@ private func makeModel(listener: any IngestListening,
     #expect(model.attention.map(\.sessionID) == ["s1"])
     #expect(model.isServing == false)
     #expect(model.workingSummary == nil, "a session blocked on the user was counted as working")
+}
+
+@MainActor
+@Test func aSessionAtAPermissionPromptIsWaitingAndNotWorking() throws {
+    // It holds the Mac for the fifteen minutes in which somebody may answer, and
+    // the panel lists it under "Waiting on you". Named bug this catches: the same
+    // session counted under both names, on the panel and on the socket.
+    let listener = StubListener()
+    let model = makeModel(listener: listener)
+    try model.startMonitoring(interval: 3600)
+    listener.deliver(HookEvent(hookEventName: "Notification", sessionID: "s1",
+                               notification: .permissionPrompt))
+
+    #expect(model.isServing)
+    #expect(model.attention.map(\.sessionID) == ["s1"])
+    #expect(model.workingSummary == nil)
+    #expect(model.ingestStatus(version: "test").working == 0)
+    #expect(model.ingestStatus(version: "test").attention == 1)
 }
 
 @MainActor

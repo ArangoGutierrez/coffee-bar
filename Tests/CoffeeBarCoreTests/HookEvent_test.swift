@@ -160,10 +160,48 @@ private func runningTasks(_ json: String) throws -> Int {
 
     #expect(try decode("interrupt.json").source == "user")
 
-    let carriers = ["session-start.json", "session-start-compact.json", "interrupt.json"]
+    #expect(try decode("session-start-clear.json").source == "clear")
+    #expect(try decode("session-start-resume.json").source == "resume")
+
+    let carriers = ["session-start.json", "session-start-compact.json", "session-start-clear.json",
+                    "session-start-resume.json", "interrupt.json"]
     for name in try fixtureNames() where !carriers.contains(name) {
         #expect(try decode(name).source == nil, "\(name) carries `source`; only SessionStart should")
     }
+}
+
+@Test func onlyTheTwoHalvesOfAChangeOfSessionSaySo() throws {
+    let expected: [String: SessionSwitch] = [
+        "session-end-clear.json": .clear, "session-start-clear.json": .clear,
+        "session-end-resume.json": .resume, "session-start-resume.json": .resume]
+    for name in try fixtureNames() {
+        #expect(try decode(name).sessionSwitch == expected[name], "\(name)")
+    }
+    // The same key holds prose on another event, and one of the words there
+    // means nothing.
+    for (event, key) in [("PermissionDenied", "reason"), ("Interrupt", "source"),
+                         ("SessionStart", "reason"), ("SessionEnd", "source")] {
+        let raw = Data(#"{"hook_event_name":"\#(event)","session_id":"s","\#(key)":"clear"}"#.utf8)
+        #expect(try JSONDecoder().decode(HookEvent.self, from: raw).sessionSwitch == nil, "\(event)")
+    }
+}
+
+@Test func aFieldThatChangesItsTypeCostsOnlyItself() throws {
+    // Named bug this catches: `Stop` dropped because an agent release turned one
+    // string into an object, so the turn never ends.
+    let raw = Data(#"{"hook_event_name":"Stop","session_id":"s","cwd":7,"source":{"kind":"clear"},"tool_name":["Bash"],"tool_use_id":4,"notification_type":{},"reason":1}"#.utf8)
+    let event = try JSONDecoder().decode(HookEvent.self, from: raw)
+    #expect(event == HookEvent(hookEventName: "Stop", sessionID: "s"))
+}
+
+@Test func aCallIDOfAnyLengthIsNotKept() throws {
+    // The body of one event may be a mebibyte, and an open call is remembered.
+    func id(_ length: Int) throws -> String? {
+        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"\#(String(repeating: "a", count: length))"}"#.utf8)
+        return try JSONDecoder().decode(HookEvent.self, from: raw).toolUseID
+    }
+    #expect(try id(256)?.count == 256)
+    #expect(try id(257) == nil)
 }
 
 @Test func sessionStartCarriesASmallerFieldSetThanAToolEvent() throws {

@@ -473,13 +473,46 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
     let ours = #"{"type": "command", "command": "coffeebar-hook"}"#
     func file(_ entry: String) -> Data { Data(#"{"hooks": {"Interrupt": \#(entry)}}"#.utf8) }
 
-    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"hooks\": [\(ours)]}]")))
+    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"hooks\": [\(ours)]}]")) == true)
     // Somebody else's command, and ours behind a matcher the event never has.
-    #expect(!HookHealth.reportsInterrupts(inSettings: file(
-        #"[{"hooks": [{"type": "command", "command": "/opt/other.sh"}]}]"#)))
-    #expect(!HookHealth.reportsInterrupts(inSettings: file("[{\"matcher\": \"*\", \"hooks\": [\(ours)]}]")))
-    // Every other entry wired, a file that is not JSON, and no file.
-    #expect(!HookHealth.reportsInterrupts(inSettings: try settings("missing-stop.json")))
-    #expect(!HookHealth.reportsInterrupts(inSettings: try settings("malformed.json")))
-    #expect(!HookHealth.reportsInterrupts(inSettings: nil))
+    #expect(HookHealth.reportsInterrupts(inSettings: file(
+        #"[{"hooks": [{"type": "command", "command": "/opt/other.sh"}]}]"#)) == false)
+    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"matcher\": \"*\", \"hooks\": [\(ours)]}]")) == false)
+    // Every other entry wired, and a file with no hooks at all.
+    #expect(HookHealth.reportsInterrupts(inSettings: try settings("missing-stop.json")) == false)
+    #expect(HookHealth.reportsInterrupts(inSettings: Data("{}".utf8)) == false)
+    // A file that is not JSON, and no file, say nothing about the entry.
+    #expect(HookHealth.reportsInterrupts(inSettings: try settings("malformed.json")) == nil)
+    #expect(HookHealth.reportsInterrupts(inSettings: nil) == nil)
+}
+
+// MARK: - The one lifecycle event that takes a matcher
+
+@Test func aNotificationEntryIsWiredWhenItsMatcherLetsEveryKindThrough() throws {
+    let ours = #"{"type": "command", "command": "coffeebar-hook"}"#
+    /// Whether the check reports `Notification` as missing, for groups with
+    /// these matchers. `nil` writes no such key.
+    func isMissing(_ matchers: [String?]) throws -> Bool {
+        let groups = matchers.map { matcher in
+            matcher.map { "{\"matcher\": \($0), \"hooks\": [\(ours)]}" } ?? "{\"hooks\": [\(ours)]}"
+        }
+        let json = "{\"hooks\": {\"Notification\": [\(groups.joined(separator: ","))]}}"
+        guard case .missing(let events) = HookHealth.status(ofSettings: Data(json.utf8)) else {
+            Issue.record("the file is not one with entries missing"); return true
+        }
+        return events.contains("Notification")
+    }
+    let every = NotificationKind.allCases.map(\.rawValue)
+    for passes in [nil, "null", #""""#, #""*""#, #"".*""#, "\"\(every.joined(separator: "|"))\"",
+                   #""prompt|elicitation_.*""#] as [String?] {
+        #expect(try !isMissing([passes]), "\(passes ?? "no matcher")")
+    }
+    // One group for each kind is as good as one for all.
+    #expect(try !isMissing(every.map { "\"\($0)\"" }))
+
+    // A form that nobody answers would hold the Mac for four hours.
+    #expect(try isMissing([#""permission_prompt|idle_prompt""#]))
+    for stops in [#""permission_prompt""#, #""Bash""#, #""prompt""#, #""(""#, "42"] {
+        #expect(try isMissing([stops]), "\(stops)")
+    }
 }

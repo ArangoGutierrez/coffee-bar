@@ -77,6 +77,22 @@ public enum HookHealth {
     /// level, so no Cursor event ever reaches this set.
     static let matcherEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
 
+    /// Whether a `Notification` group with this `matcher` runs for `kind`.
+    ///
+    /// The one lifecycle event whose matcher selects something this app needs, so
+    /// a group with one is judged by what it lets through. The snippet writes
+    /// none. As in Claude Code, a plain word list is compared whole and anything
+    /// else is a regular expression.
+    private static func passes(_ matcher: Any?, _ kind: NotificationKind) -> Bool {
+        guard let matcher, !(matcher is NSNull) else { return true }
+        guard let pattern = matcher as? String else { return false }
+        if pattern.isEmpty || pattern == "*" { return true }
+        if pattern.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "|") }) {
+            return pattern.split(separator: "|").contains { $0 == kind.rawValue }
+        }
+        return kind.rawValue.range(of: pattern, options: .regularExpression) != nil
+    }
+
     /// The hook entries `tool` needs wired, or `nil` when there is no advisory.
     ///
     /// **Each list holds only events with a recorded payload for that tool.**
@@ -223,9 +239,12 @@ public enum HookHealth {
     ///
     /// Without that entry a call ended with Esc looks the same as a long build,
     /// so `SessionHub` trusts an open call for less time.
-    public static func reportsInterrupts(inSettings data: Data?) -> Bool {
-        guard let data, let hooks = decodeObject(data)?["hooks"] as? [String: Any]
-        else { return false }
+    ///
+    /// `nil` when the file is absent or not JSON. That says nothing about the
+    /// entry: a file is both for a moment while another program rewrites it.
+    public static func reportsInterrupts(inSettings data: Data?) -> Bool? {
+        guard let data, let root = decodeObject(data) else { return nil }
+        guard let hooks = root["hooks"] as? [String: Any] else { return false }
         let event = HookEventKind.interrupt.rawValue
         return isWired(hooks[event], event: event, nesting: nesting(of: .claudeCode))
     }
@@ -290,10 +309,15 @@ public enum HookHealth {
 
         switch nesting {
         case .nested:
-            for group in entries {
-                guard let commands = group["hooks"] as? [[String: Any]] else { continue }
-                guard commands.contains(where: { isOurCommand($0["command"]) }) else { continue }
-
+            let ours = entries.filter { group in
+                (group["hooks"] as? [[String: Any]])?.contains { isOurCommand($0["command"]) } == true
+            }
+            if event == HookEventKind.notification.rawValue {
+                return NotificationKind.allCases.allSatisfy { kind in
+                    ours.contains { passes($0["matcher"], kind) }
+                }
+            }
+            for group in ours {
                 // The key this function ignored until #55. The old loop bound
                 // its variable to the name `matcher` and never read the key of
                 // that name, so a tool-event group with none passed exactly as
