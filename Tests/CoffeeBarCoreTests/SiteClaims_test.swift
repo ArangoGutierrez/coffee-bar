@@ -485,9 +485,9 @@ private func newestReleaseTag() throws -> String {
     }
 
     let documented = Set(hooks.keys)
-    let required = Set(HookHealth.requiredEvents)
-    #expect(documented == required,
-            "site/install.html wires \(documented.sorted()); HookHealth.requiredEvents is \(required.sorted())")
+    let asked = Set(HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode))
+    #expect(documented == asked,
+            "site/install.html wires \(documented.sorted()); the app asks for \(asked.sorted())")
 }
 
 /// The site block is a copy of the quick start's block, down to the command.

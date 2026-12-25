@@ -563,6 +563,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // `CoffeeBarCore` and cannot be reached from here at all; `defaultURL(for:)`
     // is the one place in the package that resolves a home directory.
     for seam in ["AgentTool.hookTools",
+                 "model.interruptAdvice",
                  "HookSnippet.json(for:",
                  "HookHealthReader.defaultURL(for:"] {
         #expect(body.block.contains(seam), """

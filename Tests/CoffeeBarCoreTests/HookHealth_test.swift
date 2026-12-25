@@ -43,7 +43,7 @@ private func settings(_ name: String) throws -> Data {
 
 @Test func aMissingEventIsNamed() throws {
     // The user has to know WHICH entry to paste back. "Ingest is broken" sends
-    // them to re-paste all five and risk clobbering the other four.
+    // them to re-paste all of them and risk clobbering the ones that work.
     #expect(try HookHealth.status(ofSettings: settings("missing-stop.json"))
             == .missing(["Stop"]))
 }
@@ -58,8 +58,9 @@ private func settings(_ name: String) throws -> Data {
 
 @Test func aSettingsFileWithNoHooksNamesEveryRequiredEvent() throws {
     #expect(try HookHealth.status(ofSettings: settings("no-hooks.json"))
-            == .missing(["PermissionDenied", "PostToolUse", "PreToolUse",
-                         "SessionStart", "Stop"]))
+            == .missing(["Notification", "PermissionDenied", "PostToolUse",
+                         "PostToolUseFailure", "PreToolUse", "SessionEnd",
+                         "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]))
 }
 
 @Test func aMalformedSettingsFileIsReportedNotCrashed() throws {
@@ -144,13 +145,9 @@ private func settings(_ name: String) throws -> Data {
 /// It now runs once per tool that has an advisory, because the two tools sharing
 /// this vocabulary do NOT need the same entries wired.
 private let toolExclusions: [AgentTool: Set<String>] = [
-    // PreCompact — `SessionHub` maps it to no transition. It drives nothing.
-    // SessionEnd — optional. It retires a session as soon as it ends; the
-    //              staleness timeout is the fallback when it is absent.
-    //              Design §10.4.
-    // The rest — the hub acts on them and the snippet does not ask for them yet.
-    .claudeCode: ["PreCompact", "SessionEnd", "UserPromptSubmit", "Notification",
-                  "PostToolUseFailure", "StopFailure", "Interrupt"],
+    // PreCompact: `SessionHub` maps it to no transition. It drives nothing.
+    // Interrupt: advised and not required. An older Claude Code does not know it.
+    .claudeCode: ["PreCompact", "Interrupt"],
 
     // PermissionDenied — no Codex payload carries one, and
     //              `noCodexPayloadCarriesAPermissionDenial` re-checks that every
@@ -250,7 +247,7 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
 
     let required = try #require(HookHealth.requiredEvents(for: tool))
     let documentedCursorSignals: Set<String> = ["beforeSubmitPrompt", "stop"]
-    for event in required {
+    for event in required + HookHealth.advisedEvents(for: tool) {
         #expect(recorded.contains(event)
                 || (tool == .cursor && documentedCursorSignals.contains(event)),
                 "\(tool.rawValue) requires \(event), but no payload for it exists in \(directory.lastPathComponent). Recorded: \(recorded.sorted())")
@@ -282,14 +279,26 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
 }
 
 @Test func theRequiredEventsAreTheOnesTheHubActsOn() {
-    // The deliberate five, pinned as a literal so a change here is a decision
-    // rather than a drift. The guard against an UNCLASSIFIED event lives in
+    // Pinned as a literal so a change here is a decision rather than a drift. The
+    // guard against an UNCLASSIFIED event lives in
     // `everyHookEventIsEitherRequiredOrDeliberatelyExcluded`; this one only
     // records what was chosen.
+    //
+    // Named bug this catches: audit A2. `UserPromptSubmit` was not asked for, so
+    // nothing held the Mac from the prompt to the first tool call.
     #expect(HookHealth.requiredEvents ==
-            ["PermissionDenied", "PostToolUse", "PreToolUse", "SessionStart", "Stop"])
+            ["Notification", "PermissionDenied", "PostToolUse", "PostToolUseFailure",
+             "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure",
+             "UserPromptSubmit"])
+    #expect(HookHealth.advisedEvents(for: .claudeCode) == ["Interrupt"])
 
-    for event in HookHealth.requiredEvents {
+    // The other two tools have no such event, and no capture of the new ones.
+    #expect(HookHealth.requiredEvents(for: .codex) ==
+            ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"])
+    #expect(HookHealth.advisedEvents(for: .codex).isEmpty)
+    #expect(HookHealth.advisedEvents(for: .cursor).isEmpty)
+
+    for event in HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode) {
         #expect(HookEventKind(rawValue: event) != nil,
                 "\(event) is required but SessionHub does not know it")
     }

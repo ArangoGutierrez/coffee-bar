@@ -14,7 +14,7 @@ import CoffeeBarTestSupport
 /// nothing — and three false claims reached commits through a fully green suite:
 ///
 /// 1. "Until these six hooks exist … no session event ever reaches it."
-///    `HookHealth.requiredEvents` lists FIVE.
+///    `HookHealth.requiredEvents` listed FIVE.
 /// 2. "the staleness timeout … takes 15 minutes or more." A finished session
 ///    takes `blockedTimeout`, 14400 s, not the 900 s `workingTimeout`.
 /// 3. "unless you turn on \"stay awake while blocked\"." No such control exists;
@@ -325,8 +325,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
 @Test func theHookBlockIsExactlyTheRequiredEvents() throws {
     let text = try surfaceText(hookBlockSurface)
 
-    // The FIRST fenced json block is the required-hook block. The optional
-    // SessionEnd snippet is a separate, later block on purpose.
+    // The FIRST fenced json block is the hook block.
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     #expect(!blocks.isEmpty, "no json block in \(hookBlockSurface); the guard cannot run")
     guard let first = blocks.first else { return }
@@ -337,9 +336,9 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     guard let hooks else { return }
 
     let documented = Set(hooks.keys)
-    let required = Set(HookHealth.requiredEvents)
-    #expect(documented == required,
-            "\(hookBlockSurface) documents \(documented.sorted()); HookHealth.requiredEvents is \(required.sorted())")
+    let asked = Set(HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode))
+    #expect(documented == asked,
+            "\(hookBlockSurface) documents \(documented.sorted()); the app asks for \(asked.sorted())")
 }
 
 /// The block the page tells a user to paste is the block the app emits.
@@ -367,8 +366,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     let text = try surfaceText(hookBlockSurface)
 
     // The FIRST fenced json block, the same one the guard above reads. The
-    // optional SessionEnd snippet and the coffeebar-hook fragment are later
-    // blocks and neither is what the button emits.
+    // coffeebar-hook fragment is a later block and is not what the button emits.
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     #expect(!blocks.isEmpty, "no json block in \(hookBlockSurface); the guard cannot run")
     guard let documented = blocks.first else { return }
@@ -422,7 +420,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
         """)
 }
 
-/// "The two tool events take `"matcher": "*"`; the other three take no matcher."
+/// "Three events take `"matcher": "*"`; the other eight take no matcher."
 ///
 /// Both halves are claims about the block printed directly above them, and a
 /// mutation check found neither was guarded: the hook-count pattern needs the
@@ -431,8 +429,6 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
 /// away from what the page tells a user to paste.
 @Test func theMatcherSplitTheProseStatesMatchesTheBlock() throws {
     let text = try surfaceText(hookBlockSurface)
-    let words = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5]
-
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     guard let first = blocks.first,
           let parsed = try? JSONSerialization.jsonObject(with: Data(first.utf8)),
@@ -456,11 +452,11 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     // check compared "three" against the with-matcher count and failed
     // misleadingly rather than not at all.
     let found = try matches(
-        "\\b(one|two|three|four|five)\\b[^.\\n]{0,40}?matcher", in: text)
+        "\\b(\(numberWords.keys.joined(separator: "|")))\\b[^.\\n]{0,40}?matcher", in: text.lowercased())
     #expect(found.count >= 2,
             "expected both halves of the matcher sentence in \(hookBlockSurface), found \(found.count)")
 
-    let stated = found.compactMap { words[$0[1].lowercased()] }
+    let stated = found.compactMap { numberWords[$0[1]] }
     #expect(stated.first == withMatcher,
             "\(hookBlockSurface) says \(found.first?[1] ?? "?") events take a matcher; the block has \(withMatcher)")
     #expect(stated.last == without,
@@ -558,7 +554,8 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     }
 }
 
-private let hookCountPattern = "\\b(three|four|five|six|seven)\\b[\\s\\S]{0,25}?hooks?"
+private let hookCountPattern =
+    "\\b(\(numberWords.keys.joined(separator: "|")))\\b[\\s\\S]{0,25}?hooks?"
 /// A whole number, decimal point included — never a fragment of one.
 ///
 /// `(?<![\d.])` is the half that refuses. Without it the engine simply starts
@@ -590,17 +587,19 @@ private let percentageCarryingSurfaces: Set<String> = [
     "site/docs.html",
     "site/index.html",
 ]
-private let numberWords = ["three": 3, "four": 4, "five": 5, "six": 6, "seven": 7]
+private let numberWords = ["three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                           "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12]
 
 @Test(arguments: documentedSurfaces)
-func theProseHookCountMatchesTheRequiredEventCount(_ name: String) throws {
-    let prose = try surfaceProse(name)
-    let real = HookHealth.requiredEvents.count
+func theProseHookCountMatchesTheBlockTheAppEmits(_ name: String) throws {
+    // What a released section says about its own hook set stays true for ever.
+    let prose = try currentClaimProse(name)
+    let real = HookHealth.requiredEvents.count + HookHealth.advisedEvents(for: .claudeCode).count
 
     for m in try matches(hookCountPattern, in: prose) {
         let stated = numberWords[m[1].lowercased()] ?? -1
         #expect(stated == real,
-                "\(name) says \"\(m[1]) hooks\" but HookHealth.requiredEvents has \(real)")
+                "\(name) says \"\(m[1]) hooks\" but the app asks for \(real)")
     }
 }
 
@@ -621,6 +620,10 @@ func theProseHookCountMatchesTheRequiredEventCount(_ name: String) throws {
 private let productConstants: [String: Double] = [
     "workingTimeout": StalePolicy.standard.workingTimeout,
     "blockedTimeout": StalePolicy.standard.blockedTimeout,
+    "callTimeout": StalePolicy.standard.callTimeout,
+    "unwatchedCallTimeout": StalePolicy.standard.unwatchedCallTimeout,
+    "backgroundTimeout": StalePolicy.standard.backgroundTimeout,
+    "backgroundTimeoutOnBattery": StalePolicy.standard.backgroundTimeoutOnBattery,
     "HoldController.defaultManualHoldDuration": HoldController.defaultManualHoldDuration,
     "HoldController.maximumManualHoldDuration": HoldController.maximumManualHoldDuration,
     "JournalRecord.maxTTLSeconds": Double(JournalRecord.maxTTLSeconds),
@@ -1964,4 +1967,22 @@ private func egressClaimContext(_ phrase: String, in prose: String) -> String {
                 """)
         }
     }
+}
+
+// MARK: - The one entry an older Claude Code does not know
+
+/// Every place that tells a user to add `Interrupt` says which version has it.
+///
+/// The published reference shows an older Claude Code opening with a warning for
+/// an event it does not know. A reader who pastes the whole block there needs to
+/// know which entry to take out.
+@Test(arguments: ["docs/QUICKSTART.md", "site/install.html"])
+func theInterruptEntryIsPublishedWithTheVersionItNeeds(_ name: String) throws {
+    let text = try surfaceText(name)
+    let blockEnd = try #require(text.range(of: name.hasSuffix(".html") ? "</pre>" : "\n```\n",
+                                           range: (text.range(of: "\"Interrupt\"")?.upperBound
+                                                   ?? text.startIndex)..<text.endIndex))
+    let after = String(text[blockEnd.upperBound...].prefix(1500))
+    #expect(after.contains(HookHealth.interruptNeedsVersion),
+            "\(name) prints the Interrupt entry and never names \(HookHealth.interruptNeedsVersion) after it")
 }

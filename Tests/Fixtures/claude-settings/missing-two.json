@@ -4,6 +4,11 @@
     "Stop": [{"hooks": [{"type": "command", "command": "/opt/other/thing.sh"}]}],
     "SessionStart": [{"hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
     "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
-    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}]
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
+    "PostToolUseFailure": [{"matcher": "*", "hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
+    "Notification": [{"hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
+    "StopFailure": [{"hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "curl -sS --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/ingest"}]}]
   }
 }

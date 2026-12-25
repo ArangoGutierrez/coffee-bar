@@ -139,7 +139,7 @@ because <code>brew tap user/repo</code> resolves to
 <code>/Applications</code>, so the app lands in the Homebrew prefix and the
 install prints the one command that links it there.</p>
 
-<h2 class="eyebrow">Wire the five hooks</h2>
+<h2 class="eyebrow">Wire the eleven hooks</h2>
 
 <p>Both routes need this step. coffee-bar learns what your agent sessions are
 doing from Claude Code hooks and from nothing else, so until these entries
@@ -185,6 +185,16 @@ coffee-bar is not running yet.</p>
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "*",
@@ -207,8 +217,9 @@ coffee-bar is not running yet.</p>
         ]
       }
     ],
-    "Stop": [
+    "PostToolUseFailure": [
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
@@ -226,11 +237,66 @@ coffee-bar is not running yet.</p>
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
     ]
   }
 }</pre>
 
-<p>The two tool events take a matcher; the other three take none.</p>
+<p>Three events take a matcher; the other eight take no matcher.</p>
+
+<p><strong>Leave <code>Interrupt</code> out on Claude Code older than
+2.1.335.</strong> An older version warns about an event it does not know.
+Everything else works without the entry. It tells coffee-bar that you stopped a
+tool call, so that a call you stopped is not mistaken for a long build.</p>
 
 <p><strong>Keep <code>-o /dev/null</code>.</strong> It pairs with
 <code>--fail-with-body</code>, which exists to print the server's error body
@@ -270,7 +336,7 @@ window — what coffee-bar asks macOS for, and when it refuses to hold.</p>
 <ul class="does">
 <li>macOS 14 or later.</li>
 <li>A Mac with Apple silicon. The binary is <code>arm64</code>.</li>
-<li>Claude Code, with the five hooks above.</li>
+<li>Claude Code, with the hooks above.</li>
 </ul>
 
 <footer>

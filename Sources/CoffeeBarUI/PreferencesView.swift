@@ -568,6 +568,13 @@ public struct PreferencesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if let advice = model.interruptAdvice {
+                    Text(advice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 // Built over `AgentTool.allCases`, never over a list of tools
                 // named here. `hookAdvisory` above iterates the same cases, so
                 // a section naming two would advise a user about a third file

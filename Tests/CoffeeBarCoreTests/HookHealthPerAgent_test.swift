@@ -531,7 +531,7 @@ func theClaudeCodeVerdictIsTheSameThroughBothEntryPoints(_ name: String) throws 
 /// Cursor is excluded because its shape is `.flat` and has no matcher level.
 @Test(arguments: ["claude-settings", "codex-settings"])
 func everyNestedFixtureObeysTheMatcherRule(_ directory: String) throws {
-    let toolEvents: Set<String> = ["PreToolUse", "PostToolUse"]
+    let toolEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -565,8 +565,8 @@ func everyNestedFixtureObeysTheMatcherRule(_ directory: String) throws {
                         """
                         \(directory)/\(name): "\(event)" \
                         \(hasMatcher ? "carries" : "is missing") a matcher. \
-                        QUICKSTART.md — the two tool events take a matcher, \
-                        the other three take none.
+                        QUICKSTART.md: three events take a matcher, the \
+                        others take none.
                         """)
             }
         }

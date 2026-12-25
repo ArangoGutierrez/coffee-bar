@@ -472,6 +472,24 @@ public final class ServingModel {
         return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
     }
 
+    /// What the window says beside the snippet about the one entry that is not
+    /// for every Claude Code, or `nil` once the entry is there.
+    ///
+    /// Advice and never a fault: see `HookHealth.advisedEvents(for:)`.
+    var interruptAdvice: String? {
+        guard hasAdvisorySnapshot, advises(.claudeCode), !interruptsReported.contains(.claudeCode)
+        else { return nil }
+        let withIt = Int(policy.callTimeout / 3600)
+        let without = Int(policy.unwatchedCallTimeout / 3600)
+        return """
+            The Claude Code snippet includes Interrupt, which needs Claude Code \
+            \(HookHealth.interruptNeedsVersion) or later. On an older version, leave that \
+            entry out. With it, a tool call that stays silent holds this Mac for up to \
+            \(withIt) hours. Without it, \(without) hour, because coffee-bar cannot see that \
+            you stopped the call.
+            """
+    }
+
     /// The line for ONE tool, or `nil` when that tool has nothing to report.
     ///
     /// It names the file it read, and it names that tool's OWN file: a Cursor

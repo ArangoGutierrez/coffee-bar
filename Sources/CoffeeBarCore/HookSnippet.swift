@@ -6,7 +6,7 @@ import Foundation
 /// The hook entry a user pastes into their agent tool's settings file.
 ///
 /// **Derived, never a literal.** Every event comes from
-/// `HookHealth.requiredEvents(for:)`, the same source the health check reads, so
+/// `HookHealth`, the same source the health check reads, so
 /// a snippet cannot tell the user to wire a set the checker does not look for.
 /// The endpoint comes from `AgentTool.ingestEndpoint`, the same source the
 /// listener attributes an arriving payload by.
@@ -76,25 +76,11 @@ public enum HookSnippet {
         """
     }
 
-    /// The events Claude Code and Codex run only when the entry carries a
-    /// `matcher`. Everything else takes NO `matcher` key.
+    /// The `matcher` value `HookHealth.matcherEvents` take: every call, unfiltered.
     ///
-    /// Measured 2026-08-06 from a working `~/.claude/settings.json`, and stated
-    /// on the page the user follows: "The two tool events take `"matcher": "*"`;
-    /// the other three take no matcher."
-    ///
-    /// **Omitting it is not harmless, and no health check will catch it.** A
-    /// Codex config merged without it was measured dead for a full day while the
-    /// panel reported the install wired — issue #55. `HookHealth` reads the
-    /// command and ignores the matcher, so the writing side is the only place
-    /// this can be enforced, and
-    /// `theTwoToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey` enforces it.
-    ///
-    /// The key is ABSENT on the other events rather than empty: `""` is a
-    /// pattern, and it is the pattern that matches nothing.
-    static let matchedEvents: Set<String> = ["PostToolUse", "PreToolUse"]
-
-    /// The `matcher` value the two tool events take: every tool call, unfiltered.
+    /// Measured 2026-08-06 from a working `~/.claude/settings.json`. Every other
+    /// event takes NO `matcher` key. The key is ABSENT there rather
+    /// than empty: `""` is a pattern, and it is the pattern that matches nothing.
     static let toolEventMatcher = "*"
 
     /// The pasteable fragment for `tool`, or `nil` when there is no advice to
@@ -108,7 +94,8 @@ public enum HookSnippet {
     /// what they pasted last time against what the button gives them now sees a
     /// difference only when there is one.
     public static func json(for tool: AgentTool) -> String? {
-        guard let events = HookHealth.requiredEvents(for: tool) else { return nil }
+        guard let required = HookHealth.requiredEvents(for: tool) else { return nil }
+        let events = required + HookHealth.advisedEvents(for: tool)
 
         let command = command(for: tool)
         let entries = isFlat(tool)
@@ -138,7 +125,7 @@ public enum HookSnippet {
     }
 
     /// Claude Code and Codex: `hooks.<Event>[].hooks[].command`, with `matcher`
-    /// on the two tool events and on nothing else.
+    /// on the tool events and on nothing else.
     ///
     /// Codex shares this shape exactly, `matcher` key and all — the capture from
     /// codex-cli 0.146.0 is recorded on `HookHealth`'s nested case.
@@ -148,7 +135,7 @@ public enum HookSnippet {
             var group: [String: Any] = [
                 "hooks": [["type": "command", "command": command]]
             ]
-            if matchedEvents.contains(event) { group["matcher"] = toolEventMatcher }
+            if HookHealth.matcherEvents.contains(event) { group["matcher"] = toolEventMatcher }
             hooks[event] = [group]
         }
         return hooks

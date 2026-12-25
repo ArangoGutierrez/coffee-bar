@@ -33,9 +33,8 @@ public enum HookHealth {
 
     /// The events `SessionHub` acts on, for **Claude Code**.
     ///
-    /// `PreCompact` is excluded because the hub maps it to nothing. `SessionEnd`
-    /// is excluded because design §10.4 leaves it open. `UserPromptSubmit` is
-    /// excluded because no Claude Code payload for it was ever captured.
+    /// `PreCompact` is excluded because the hub maps it to nothing, and
+    /// `Interrupt` is in `advisedEvents(for:)`.
     ///
     /// Already sorted, and `Tests/CoffeeBarCoreTests/HookHealth_test.swift`
     /// pins that. `status(ofSettings:)` filters this array and a filter
@@ -45,20 +44,38 @@ public enum HookHealth {
     /// and `SiteClaims_test` check the documented hook block against it. The
     /// documented block IS the Claude Code one. `requiredEvents(for:)` is the
     /// general form, and a test pins the two together.
-    public static let requiredEvents = ["PermissionDenied", "PostToolUse",
-                                        "PreToolUse", "SessionStart", "Stop"]
+    public static let requiredEvents = [
+        "Notification", "PermissionDenied", "PostToolUse", "PostToolUseFailure",
+        "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure",
+        "UserPromptSubmit",
+    ]
 
-    /// The events that take `"matcher": "*"`, and the only ones that may.
+    /// The events the snippet wires and the check never demands.
     ///
-    /// `docs/QUICKSTART.md` "the other three take no matcher" is the contract:
-    /// the two tool events carry one and the other three carry none. Both
-    /// directions are enforced, because accepting a matcher on a lifecycle event
-    /// reports a file healthy that the tool runs nothing from — the same failure
-    /// as #55 pointing the other way.
+    /// Claude Code knows `Interrupt` from `interruptNeedsVersion` on, and an older
+    /// one opens with a warning about an event it does not know. A fault on the
+    /// panel would then have no way to clear, so its absence costs the user a
+    /// shorter limit on a silent call and nothing else.
+    public static func advisedEvents(for tool: AgentTool) -> [String] {
+        switch tool {
+        case .claudeCode: return ["Interrupt"]
+        case .codex, .cursor, .activityBridge: return []
+        }
+    }
+
+    /// The first Claude Code that sends `Interrupt`.
+    public static let interruptNeedsVersion = "2.1.335"
+
+    /// The events that take a `matcher`, and the only ones that may.
+    ///
+    /// `docs/QUICKSTART.md` states the same split. Both directions are enforced,
+    /// because accepting a matcher on a lifecycle event reports a file healthy
+    /// that the tool runs nothing from: the same failure as #55 pointing the
+    /// other way. `HookSnippet` writes from this set and this type reads by it.
     ///
     /// Cursor is absent deliberately. Its shape is `.flat` and has no matcher
     /// level, so no Cursor event ever reaches this set.
-    private static let matcherEvents: Set<String> = ["PreToolUse", "PostToolUse"]
+    static let matcherEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
 
     /// The hook entries `tool` needs wired, or `nil` when there is no advisory.
     ///
@@ -70,9 +87,8 @@ public enum HookHealth {
     /// The two lists differ even though Claude Code and Codex share one event
     /// vocabulary, and the differences are the measurement, not a preference:
     ///
-    /// - `PermissionDenied` is Claude Code only. No Codex capture recorded one.
-    /// - `UserPromptSubmit` is Codex only. Claude Code sends it, but no Claude
-    ///   Code payload for it was ever captured.
+    /// - `PermissionDenied`, `Notification`, `PostToolUseFailure`, `SessionEnd` and
+    ///   `StopFailure` are Claude Code only. No Codex capture recorded one.
     ///
     /// **`nil` is not `[]`.** Every tool has an advisory today, but the return
     /// stays optional because those are different claims: an empty list would
@@ -218,7 +234,7 @@ public enum HookHealth {
     ///
     /// A top-level array or string parses as JSON and is still not a settings
     /// file, so it reports unreadable rather than sending the user to paste
-    /// five hooks into a file that is not theirs to fix.
+    /// hooks into a file that is not theirs to fix.
     private static func decodeObject(_ data: Data) -> [String: Any]? {
         guard let parsed = try? JSONSerialization.jsonObject(with: data) else { return nil }
         return parsed as? [String: Any]

@@ -819,8 +819,8 @@ private func fixtureHealth(_ name: String = "wired.json") -> HookHealthReader {
 
 @MainActor
 @Test func theAdvisoryNamesEveryMissingEventAndTheFileThatFixesIt() {
-    // `missing-two.json` wires SessionStart, PreToolUse and PostToolUse, gives
-    // Stop somebody else's command, and omits PermissionDenied entirely.
+    // `missing-two.json` gives Stop somebody else's command, omits
+    // PermissionDenied entirely, and wires every other event.
     //
     // TWO missing events, deliberately: one would leave the separator between
     // them unasserted, and the panel line is the only place that list is ever
@@ -3513,4 +3513,39 @@ private final class SafetyClock: @unchecked Sendable {
     private var value: TimeInterval = 0
     func read() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
     func advance(_ seconds: TimeInterval) { lock.lock(); value += seconds; lock.unlock() }
+}
+
+// MARK: - The entry that is advice and not a fault
+
+@MainActor
+@Test func aFileWithoutInterruptIsHealthyAndTheWindowSaysWhatTheEntryNeeds() throws {
+    // `wired.json` has every required entry and not this one. Named bug this
+    // catches: `Interrupt` asked for like the rest, so a user on an older Claude
+    // Code has a fault on the panel that they cannot clear.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth("wired.json"), settings: FakeSettings())
+    #expect(model.interruptAdvice == nil, "it spoke before it had read anything")
+
+    model.refresh()
+    #expect(model.hookHealth == .wired)
+    #expect(model.hookAdvisory == nil)
+    #expect(model.interruptAdvice == """
+        The Claude Code snippet includes Interrupt, which needs Claude Code 2.1.335 or later. \
+        On an older version, leave that entry out. With it, a tool call that stays silent \
+        holds this Mac for up to 4 hours. Without it, 1 hour, because coffee-bar cannot \
+        see that you stopped the call.
+        """)
+
+    model.setAdvises(false, for: .claudeCode)
+    #expect(model.interruptAdvice == nil, "advice about a tool the user does not run")
+}
+
+@MainActor
+@Test func theInterruptAdviceGoesWhenTheEntryIsThere() {
+    // `CountingHealth` answers that interrupts are reported.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: CountingHealth(), settings: FakeSettings())
+    model.setAdvises(true, for: .claudeCode)
+    model.refresh()
+    #expect(model.interruptAdvice == nil)
 }

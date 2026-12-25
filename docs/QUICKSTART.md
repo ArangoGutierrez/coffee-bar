@@ -80,6 +80,16 @@ Add these to `~/.claude/settings.json`:
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "*",
@@ -102,8 +112,9 @@ Add these to `~/.claude/settings.json`:
         ]
       }
     ],
-    "Stop": [
+    "PostToolUseFailure": [
       {
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
@@ -121,31 +132,47 @@ Add these to `~/.claude/settings.json`:
           }
         ]
       }
-    ]
-  }
-}
-```
-
-The two tool events take `"matcher": "*"`; the other three take no matcher.
-
-**Keep `-o /dev/null`.** It pairs with `--fail-with-body`, which exists to print
-the server's error body rather than swallow it — and `curl` prints a body to
-standard output, which is where Claude Code looks for a hook's decision. Without
-the redirect, an ingest error reaches your agent as something to act on. The
-exit status, which is the part `--fail-with-body` is wanted for, is unaffected.
-
-**If your settings file already has a `hooks` key, merge these entries into it.**
-Pasting the block whole replaces whatever hooks you already run.
-
-Each hook you add starts delivering its own events. The health check asks for
-all five hooks before it reports the install as complete.
-
-### Optional: retire a session as soon as it ends
-
-The five hooks above are what the app checks for. `SessionEnd` is optional and
-it removes a delay. Add this entry beside them:
-
-```json
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sS -o /dev/null --fail-with-body --max-time 5 --unix-socket \"$HOME/Library/Application Support/coffee-bar/ingest.sock\" -X POST --data-binary @- http://localhost/event"
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
@@ -156,15 +183,49 @@ it removes a delay. Add this entry beside them:
         ]
       }
     ]
+  }
+}
 ```
 
-Without it, a finished session stays in the list for **4 hours**. Its last event
-is `Stop`, which leaves the session waiting on you, and a waiting session takes
-`blockedTimeout` — 14400 seconds — not the 900-second working timeout.
+That is eleven hooks. Three take `"matcher": "*"`; the other eight take no matcher.
 
-That session does not hold the assertion while it waits. A session that waits on
-you holds nothing. So the cost is a stale row in the list, not a Mac that will
-not sleep.
+**Leave `Interrupt` out on Claude Code older than 2.1.335.** An older version
+warns about an event it does not know. Everything else works without the entry,
+and the health check does not ask for it. It tells coffee-bar that you stopped a
+tool call. Without it, a call you stopped looks the same as a long build, so a
+silent call holds your Mac for 1 hour at most instead of 4.
+
+**Keep `-o /dev/null`.** It pairs with `--fail-with-body`, which exists to print
+the server's error body rather than swallow it — and `curl` prints a body to
+standard output, which is where Claude Code looks for a hook's decision. Without
+the redirect, an ingest error reaches your agent as something to act on. The
+exit status, which is the part `--fail-with-body` is wanted for, is unaffected.
+
+**If your settings file already has a `hooks` key, merge these entries into it.**
+Pasting the block whole replaces whatever hooks you already run.
+
+Each entry you add starts delivering its own events. The health check asks for
+all of them except `Interrupt` before it reports the install as complete.
+
+### If you wired an earlier version
+
+Versions before 0.4.0 asked for five of these. The panel names what your file
+lacks. Copy the snippet again and add the missing entries:
+
+| Entry | What it adds |
+|---|---|
+| `UserPromptSubmit` | The Mac stays awake from your prompt on, and not only from the first tool call |
+| `PostToolUseFailure` | A command that fails sends this and no `PostToolUse` |
+| `Notification` | The panel shows a permission prompt as soon as it opens |
+| `StopFailure` | An API error ends the hold at once |
+| `Interrupt` | So does stopping the agent yourself |
+| `SessionEnd` | A finished session leaves the list at once |
+
+Without `SessionEnd`, a finished session stays in the list for **4 hours**. Its
+last event is `Stop`, which leaves the session waiting on you, and a waiting
+session takes `blockedTimeout` (14400 seconds), not the 900-second working
+timeout. It holds nothing while it waits, so the cost is a stale row and not a
+Mac that will not sleep.
 
 ### Alternative: wire it with `coffeebar-hook`
 
