@@ -468,11 +468,13 @@ from there: agents start their MCP servers outside of that sandbox.
 
 A build on a Mac that is short of memory is slow for everybody. Under **Focus** in
 Preferences, list the apps that you can do without while an agent works. Open the
-app, then pick it from **Add an app**. The list is empty until you do, and no agent
-can read or change it.
+app, then pick it from **Add an app**. The list is empty until you do, and no request
+to coffee-bar can read or change it. It is an ordinary preference of the app, so a
+program that runs as you can, as with every app.
 
-Finder and other parts of macOS, terminals, editors, the apps of the agents and
-container apps cannot be listed. Agents work in those.
+Finder and other parts of macOS cannot be listed, and neither can the terminals,
+editors, agent apps and container apps that coffee-bar knows. Agents work in those.
+Do not list one that it does not know.
 
 ### When memory runs low
 
@@ -488,9 +490,12 @@ the cup gets a dot.
   again, behind your other windows. **Leave closed** forgets them. The offer
   survives a restart of coffee-bar.
 
-These are never offered: the app in front, an app that keeps the Mac or its screen
+These are not offered: the app in front, an app that keeps the Mac or its screen
 awake, as a call, a film or music does, and an app that runs an agent, that an agent
-started, or that a request names.
+started, or that a request names. coffee-bar knows Claude Code, Codex and the Cursor
+agent by their programs, and others when they use `coffeebar hook` or make a request.
+[What it does not see](ACCEPTED-RISKS.md#making-room-does-not-see-everything-an-app-does-v040)
+has the rest.
 
 ### On battery
 

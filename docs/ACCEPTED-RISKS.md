@@ -36,13 +36,26 @@ has changed neither carries none of the exposure below.
 
 **Listed apps and what they started.** A listed app is slowed down with every process below
 it, because the helpers of a browser do its work. A compiler, a test runner or a container
-daemon that no listed app started is not touched. Terminals, editors, the apps of the agents
-and container apps cannot be listed at all, since that is where such work starts.
+daemon that no listed app started is not touched. Such work starts in terminals, editors,
+agent apps and container apps, so those that coffee-bar knows cannot be listed at all. They
+are a fixed list, `ListedApps.protected`. An editor that is not on it can be listed, and then
+the compiler that it starts is slowed down with it.
 
 **An agent is known by its program or by its hook.** The process a hook or a request names,
-every program with `claude`, `codex` or `cursor-agent` in its path, whatever those started
-and whatever started them are left alone, also inside a listed app. An agent that is neither
-is not known, and would be slowed down with a listed app that runs it.
+the programs below, whatever those started and whatever started them are left alone, also
+inside a listed app. The programs are files with the exact name `claude`, `codex`,
+`codex-cli` or `cursor-agent`, and files in the folders that their installers use:
+`claude/versions`, `cursor-agent/versions`, `codex-cli/bin` and `Caskroom/codex`. An agent
+that is neither is not known, and would be slowed down with a listed app that runs it.
+
+**A process that is started slow.** macOS gives the slow state to every process that a slowed
+one starts, and such a process is in no journal. When the work ends, coffee-bar gives the
+speed back to those too. It finds them by the process that started them, and by the
+*coalition*, the number that macOS gives to all that one app started. That number comes from
+a call that Apple does not document (`PROC_PIDCOALITIONINFO`). If it stops answering, a slow
+process whose parent has ended stays slow until it ends. An app that was started from a
+terminal shares the number of the terminal, so a process that another tool slowed there
+while the work ran gets its speed back as well.
 
 **Behaviour.** `ProcGovernor` demotes processes coffee-bar does not own. A
 demotion applied to a foreign process is state on THAT process, so it outlives whatever

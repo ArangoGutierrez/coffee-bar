@@ -519,20 +519,20 @@ set opt-in; the switch was added so a user who has named a process can stop the 
 without emptying their list. The switch IS the profile — there is no `Aggressive` tier in
 this package and none is planned, per §2.2.
 
-**Enumeration is `NSWorkspace`, deliberately, and NOT `proc_listpids`.** The capability
-table in this document records that `proc_listpids` blocks sandboxing, which is a permanent
-constraint on the whole app bought for a feature that is off by default. It is not a
-capability question — `DemotionPolicy_test.swift` enumerates with `proc_listallpids` and it
-works unprivileged — it is a question of scope. The cost is stated plainly: **a headless
-process cannot be demoted by this build.** A compiler, a test runner or a container daemon
-appears in no `NSWorkspace` list. §2.3 warns that an app which silently demotes a compile
-job "will be uninstalled the same day", so that bound is a feature.
+**`NSWorkspace` says which apps run, and `proc_listallpids` what they started.** Until
+v0.4.0 only the first was used, and a listed browser kept its speed because its helpers do
+the work. `SystemProcessInspector.processTable()` reads the whole table when there is a
+listed app to slow down, to restore or to offer. The capability table in this document
+records that this blocks sandboxing, a constraint the app has for other reasons too. What
+is slowed down is a listed app and what is below it. **A headless process that no listed app
+started is not demoted.** §2.3 warns that an app which silently demotes a compile job "will
+be uninstalled the same day", so that bound is a feature.
 
-**Matching is against the name the KERNEL reports** — `ProcSnapshot.name`, read through
-`proc_pidinfo` — and never a display name. `NSWorkspace` supplies pids only. The two
-differ: a user who writes "Visual Studio Code" is naming what `localizedName` answers,
-while the kernel calls that process "Code". The match is exact, so a display-name match
-would demote nothing and report nothing.
+**A listed app is matched by its bundle identifier, and a name in
+`demotableProcessNames` against the name the KERNEL reports**: `ProcSnapshot.name`, read
+through `proc_pidinfo`, and never a display name. The two differ: a user who writes "Visual
+Studio Code" is naming what `localizedName` answers, while the kernel calls that process
+"Code". The match is exact, so a display-name match would demote nothing and report nothing.
 
 **The tracked-agent deny rule is wired and carries no data yet.** `DemotionPolicy` is given
 `agentPIDs` at the composition root, and that set is empty in every shipped build:
@@ -596,14 +596,15 @@ Remove the setting with
 as writing an empty array to the app, but it is the same to the demotable set: both read as
 empty.
 
-**This command fills the set the running app reads. Run it — nothing else fills that set.**
+**This command fills the set of names that the running app reads, and nothing else fills
+that one.** The list in Preferences is the other way in, and it needs no command.
 `Sources/CoffeeBarApp/main.swift` builds a `ProcessGovernance` and hands it to the model,
 and `ServingModel.refresh()` reads `SettingsKey.demotableProcessNames` out of the store on
 every reconcile rather than caching it at launch. Restart coffee-bar after writing the key
 if you want to be certain the running process has picked the new value up.
 
-The set is EMPTY by default, and an empty set is condition 3 of the four. So **a build
-nobody has configured demotes nothing**, and this command is the whole opt-in.
+The set is EMPTY by default and so is the list in Preferences. When both are, condition 3 of
+the four does not hold. So **a build nobody has configured demotes nothing**.
 `theDocumentedDefaultsCommandNamesTheRealDomainAndTheRealKey` reads the domain back out of
 `scripts/build-app.sh` and the key out of `SettingsKey`, so neither half of the command can
 drift from the code.
@@ -675,7 +676,9 @@ follows (§8.2(1)).
 `recover()` restores an entry only when **all four** of these hold. Each is a separate way
 of promoting a process nobody asked to promote:
 
-1. The journal names it. Nothing else is touched.
+1. The journal names it, or it was started slow by a process that the journal names: it is
+   below that process or in its coalition, it started after the demotion, and it carries the
+   bit. `ProcGovernor.bornSlow` has the rule, and `ACCEPTED-RISKS.md` what it can miss.
 2. It is still alive.
 3. It is still the SAME process. A pid is not an identity, because macOS reuses pids, so
    the journal carries the process start time as well.

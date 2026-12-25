@@ -362,10 +362,12 @@ bounds it now:
 - **One effect beside sleep.** A request counts as an agent at work. If you turned
   **Quiet everything else** on, the apps you listed are slowed down on battery while
   the request lasts, as they are while an agent works. When memory is low, the panel
-  offers you to quit them. No request can add an app, see the list or click.
+  offers you to quit them. No request can add an app, see the list or click. The app
+  that a request names, what it started and what started it are left out of both.
 - A request can name a process, and then it ends when that process does. The one
   that asks is known too when it is an MCP server, and ends a request that names no
-  other. coffee-bar looks up when a process started and does nothing else with it.
+  other. coffee-bar looks up when that process started, and what belongs to it, for the
+  exception above. It does nothing else with it.
 
 **The MCP server puts text in front of a model, once you add it.** `coffeebar mcp`
 runs only when an agent tool starts it, and it does so because you put its line into
@@ -426,26 +428,31 @@ is a new commitment and it is written here first.
 
 Under **Focus** in Preferences you can list apps that may make room for an agent. The
 list is empty until you add one, and nothing that comes through a socket can read or
-change it. This is what coffee-bar does with it, and its limits:
+change it. It is a preference of the app, so any program that runs as you can. This is what coffee-bar does with it, and its limits:
 
 - **It asks an app to quit when you click a line that names it**, the way the app's own
-  Quit command does. The app can refuse. There is no force: the code has no call for it,
-  and a test holds that.
+  Quit command does. The app can refuse. There is no force: the code has no call for it
+  and sends no signal, and a test holds that.
 - **With Quiet everything else on, it slows listed apps down on battery** while an agent
   works. That is a priority that macOS lets every program set on processes of the same
   user. It ends with the work, and a list on the disk undoes it after a crash.
 - **To do this it reads what runs.** Of each app: its identifier, its name, its process
-  number, whether it is in the Dock and which one is in front. Of each process: its
-  number, the process that started it and the path of its program, to find what belongs
-  to an app and what is an agent. And which processes keep the Mac or the screen awake.
+  number, where it is, whether it is in the Dock and which one is in front. Of each
+  process: its number, the process that started it and the path of its program, to find
+  what belongs to an app and what is an agent. Of the processes that it slows down, or
+  that a listed app started meanwhile: the name, the owner, the group, when it started,
+  whether it is slow already, and the number that macOS gives to everything one app
+  started. And which processes keep the Mac or the screen awake.
   It never reads the arguments of a process, its windows or its memory. macOS asks you
   for no permission, because each of these is open to every program that runs as you.
 - **What it writes is short.** The identifiers on your list, in the preferences of the
-  app. The identifier, the name and the time of each app that it quit for you, in
+  app. Of each app that it asked to quit for you: the identifier, the name, the time,
+  where the app is and its process numbers, in
   `~/Library/Application Support/coffee-bar/state/quit-apps.json`, mode `0600`, until the
-  app runs again or you choose **Leave closed**. The number and the name of each process
-  that it slowed down, in `demotion-journal.json` beside it, until that is undone. None
-  of it leaves the Mac.
+  app runs again, you keep it open or you choose **Leave closed**. Of each process that
+  it slowed down: the number, the name, when it started, when it was slowed down, how it
+  was before and the number of what its app started, in `demotion-journal.json` beside
+  it, until that is undone. None of it leaves the Mac.
 
 ### It never elevates its own privilege
 

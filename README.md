@@ -88,7 +88,7 @@ local activity bridge. A timed manual hold is available for other apps.
   runs low while an agent works: it offers to quit apps that you listed and are not
   using, and to open them again afterwards. Nothing quits without your click, and
   nothing is forced. On battery it can slow the same apps down instead. The list is
-  empty until you fill it, and no agent can read it.
+  empty until you fill it, and no request to coffee-bar can read it.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: a quick start at the first launch, and
