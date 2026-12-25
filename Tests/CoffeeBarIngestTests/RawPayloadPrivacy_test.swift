@@ -125,6 +125,7 @@ private var packageRoot: URL {
 private let ingestPathEntries = [
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/SocketHolders.swift",
 ]
 
 /// Where a value could leave this process as text.

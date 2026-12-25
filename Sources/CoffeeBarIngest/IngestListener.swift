@@ -429,8 +429,9 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
             throw IngestError.directoryUnwritable(directory)
         }
 
-        // Older versions do not take this lock. Reclaim only a socket whose
-        // generation was recorded by a listener that did take it.
+        // Held from here on, so no other listener of this version can bind the
+        // path. Versions up to 0.3.1 do not take this lock, so a node it does
+        // not name is checked for a living holder below before it is removed.
         let lease = try SocketLease(path: path)
 
         // Never take a path something else is answering on. Measured: a second
@@ -444,7 +445,12 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
         case .blocked:
             throw IngestError.socketPathBlocked(path)
         case .stale:
-            if Self.nodeType(atPath: path) == mode_t(S_IFSOCK), !lease.ownsNode(at: path) {
+            // The lock file does not name this socket: 0.3.1 left it, or 0.3.1
+            // ran after this version did. Refusing it outright kept ingest dead
+            // on every launch after an upgrade. The refused connection is not
+            // proof that it is dead, so the kernel is asked who holds it.
+            if Self.nodeType(atPath: path) == mode_t(S_IFSOCK), !lease.ownsNode(at: path),
+               SocketHolders.anyProcessHolds(path) {
                 throw IngestError.alreadyServing(path)
             }
             // A force-quit leaves the node behind and the next bind would fail

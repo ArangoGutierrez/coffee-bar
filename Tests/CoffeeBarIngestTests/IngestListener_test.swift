@@ -737,6 +737,56 @@ private func waitUntilNothingAnswers(at path: String) {
     #expect(collected.all.map(\.sessionID) == ["second"])
 }
 
+/// Leaves a socket node at `path` that refuses connections and that no lock
+/// file names, which is what v0.3.1 leaves behind on every quit.
+private func leaveAnOlderVersionsSocket(at path: String) throws {
+    let older = try #require(ForeignListener(takingOver: path), "could not bind the older socket")
+    older.close()
+    #expect(FileManager.default.fileExists(atPath: path),
+            "no node was left behind, so there is nothing to take over")
+    #expect(RawClient(path: path) == nil, "the node still answers, so it is not stale")
+}
+
+/// Starts a listener on `path` and proves it with one delivered event.
+private func expectIngestWorks(at path: String) throws {
+    let collected = Collected()
+    let listener = UnixSocketIngestListener(socketPath: path)
+    defer { listener.stop() }
+    try listener.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+    try requireReady(listener)
+    #expect(try post(#"{"hook_event_name":"Stop","session_id":"upgraded"}"#, to: path) == 0)
+    pump(until: { !collected.all.isEmpty })
+    #expect(collected.all.map(\.sessionID) == ["upgraded"])
+}
+
+@Test func aSocketLeftByAnOlderVersionIsTakenOver() throws {
+    // v0.3.1 writes no lock file, so nothing names its node. Named bug this
+    // catches: reading "not recorded" as "somebody else is serving", which
+    // left ingest dead on every launch after an upgrade while the panel told
+    // the user to quit a second copy that did not exist (audit R1).
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    try sandbox.makeDirectory()
+    try leaveAnOlderVersionsSocket(at: sandbox.path)
+
+    try expectIngestWorks(at: sandbox.path)
+}
+
+@Test func aSocketLeftAfterADowngradeIsTakenOver() throws {
+    // This version runs, then v0.3.1, then this version again. The lock file
+    // exists and names the FIRST node, so a rule that takes over only when no
+    // owner was recorded still locks this user out.
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    try expectIngestWorks(at: sandbox.path)
+    waitUntilNothingAnswers(at: sandbox.path)
+    #expect(FileManager.default.fileExists(atPath: sandbox.path + ".lock"),
+            "no lock file, so this repeats the test above")
+    try leaveAnOlderVersionsSocket(at: sandbox.path)
+
+    try expectIngestWorks(at: sandbox.path)
+}
+
 @Test func aStaleSocketFileDoesNotStopTheNextStart() throws {
     // The app is force-quit and something is left at the path. Named bug this
     // catches: a bind that fails on the leftover file, so ingest never comes
