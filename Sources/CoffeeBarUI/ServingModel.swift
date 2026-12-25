@@ -1487,6 +1487,7 @@ public final class ServingModel {
             },
             requestsPausedFor: requests.pausedUntil.map(secondsLeft(until:)),
             refuses: requests.refusal(under: leaseConditions, at: monotonicNow()),
+            appsToQuit: room?.appsToQuit,
             hookHealth: hookHealth, hooks: hookHealths,
             // Asked and not remembered: `ingestListening` is as old as the last tick.
             listening: listener.isReady)
@@ -2084,6 +2085,9 @@ public final class ServingModel {
     /// label nothing draws.
     static let quietOthersLabel = "Quiet everything else"
 
+    static let quietOthersCaption = "On battery, slows these apps down while an agent works or has asked for the Mac. "
+        + "The app in front keeps its speed."
+
     // MARK: - Coming back after a reboot (issue #48)
 
     /// Whether coffee-bar opens at login.
@@ -2606,6 +2610,9 @@ public final class ServingModel {
     public func restoreDemotedProcesses() {
         governance?.restoreEverythingDemoted()
     }
+
+    /// Whether the panel offers to quit apps. The icon shows it.
+    public var offersToQuit: Bool { room?.appsToQuit != nil }
 
     /// The user went to another app.
     public func applicationCameToFront(_ pid: pid_t) {

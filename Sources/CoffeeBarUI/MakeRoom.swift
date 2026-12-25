@@ -85,10 +85,10 @@ public final class MakeRoom {
         publish()
     }
 
-    /// How many apps the user is offered to quit now.
-    var appsToQuit: Int {
+    /// How many apps the user is offered to quit now. `nil` without an offer.
+    var appsToQuit: Int? {
         if case .quit(let apps) = offer { return apps.count }
-        return 0
+        return nil
     }
 
     // MARK: - What the user clicks
@@ -167,7 +167,7 @@ public final class MakeRoom {
     private func readList() {
         let ids = settings.listedApplications()
         guard ids != listed.map(\.id) else { return }
-        listed = ids.map { ListedApp(id: $0, name: control.name(of: $0) ?? $0) }
+        listed = ids.map { ListedApp(id: $0, name: ListedApps.shownName(control.name(of: $0), of: $0)) }
     }
 
     private func look() {

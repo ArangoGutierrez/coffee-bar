@@ -178,6 +178,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
     "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/ListedAppsView.swift",
     "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
@@ -186,6 +187,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/PrivilegedHelperReader.swift",
     "Sources/CoffeeBarUI/ProcessGovernance.swift",
     "Sources/CoffeeBarUI/QuickStartView.swift",
+    "Sources/CoffeeBarUI/RoomOfferView.swift",
     "Sources/CoffeeBarUI/ServingModel.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
@@ -2978,6 +2980,13 @@ private func httpsAddresses(in code: String) -> [String] {
     let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     #expect(code.contains("room: MakeRoom()"))
+    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.offersToQuit)"))
+    for (file, line) in [("PanelView.swift", "RoomOfferView(room: room)"),
+                         ("PreferencesView.swift", "ListedAppsView(room: room)")] {
+        let source = try #require(try appLayerSources().first { $0.lastPathComponent == file })
+        #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
+                "\(file) does not show it")
+    }
 }
 
 @Test func nothingInTheAppForcesAnotherAppToQuit() throws {

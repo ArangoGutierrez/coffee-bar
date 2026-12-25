@@ -25,9 +25,12 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
     var log: [String] = []
     var file: [QuitApp] = []
     var refusesToSave = false
-    private(set) var tables = 0
+    private(set) var tables = 0, readings = 0
 
-    func runningApplications() -> [RunningApp] { apps }
+    func runningApplications() -> [RunningApp] {
+        readings += 1
+        return apps
+    }
     func frontmostApplicationPID() -> pid_t? { front }
     func quit(_ app: RunningApp) {
         log.append("quit \(app.name)")
@@ -82,8 +85,8 @@ private final class Bench {
 
 @MainActor @Suite struct MakeRoomTests {
 
-    @Test(arguments: [(MemoryPressure.normal, 0), (.unknown, 0), (.warning, 2), (.critical, 2)])
-    func anOfferComesWithTheWarningOfMacOS(pressure: MemoryPressure, count: Int) {
+    @Test(arguments: [(MemoryPressure.normal, nil), (.unknown, nil), (.warning, 2), (.critical, 2)])
+    func anOfferComesWithTheWarningOfMacOS(pressure: MemoryPressure, count: Int?) {
         let bench = Bench()
         bench.tick()
         bench.tick(after: 600, pressure: pressure)
@@ -153,7 +156,7 @@ private final class Bench {
     @Test func notNowIsSilentForAnHour() {
         let bench = Bench.offering()
         bench.room.notNow()
-        #expect(bench.room.offer == nil && bench.room.appsToQuit == 0)
+        #expect(bench.room.offer == nil && bench.room.appsToQuit == nil)
         bench.tick(after: 3_599)
         #expect(bench.room.offer == nil)
         bench.tick(after: 1)
@@ -167,7 +170,7 @@ private final class Bench {
         #expect(bench.room.offer == nil && bench.desk.log.isEmpty, "a start opens nothing")
         bench.tick(after: 300, isNeeded: false)
         #expect(bench.room.offer == .reopen([closed]))
-        #expect(bench.room.appsToQuit == 0)
+        #expect(bench.room.appsToQuit == nil)
         bench.room.reopen()
         #expect(bench.desk.log == ["open com.example.game"])
         bench.desk.apps.append(RunningApp(id: closed.id, name: "Game", pid: 9))
@@ -189,7 +192,7 @@ private final class Bench {
         let bench = Bench(listed: [])
         bench.tick()
         bench.tick(after: 600)
-        #expect(bench.desk.tables == 0)
+        #expect(bench.desk.readings == 0 && bench.desk.tables == 0)
         let offering = Bench(listed: [mail.id])
         offering.tick()
         offering.tick(after: 600)
@@ -209,6 +212,11 @@ private final class Bench {
         bench.room.remove(music.id)
         #expect(bench.settings.listedApplications() == [browser.id])
         #expect(bench.room.listed == [ListedApp(id: browser.id, name: "Browser")])
+    }
+
+    @Test func aNameFromOutsideIsCutInTheList() {
+        let bench = Bench(listed: ["com.example.gone\n\u{202E}x"])
+        #expect(bench.room.listed.map(\.name) == ["com.example.gone x"])
     }
 
     @Test func anAppThatWasDeletedKeepsItsIdentifierInTheList() {

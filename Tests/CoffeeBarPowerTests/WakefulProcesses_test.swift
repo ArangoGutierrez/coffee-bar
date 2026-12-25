@@ -7,27 +7,19 @@ import IOKit.pwr_mgt
 import Testing
 import CoffeeBarPower
 
-private func hold(_ properties: [String: Any]) throws -> IOPMAssertionID {
+@Test func whoKeepsTheMacAwakeIsSeenUntilItLetsGo() throws {
+    // Sound works like this: the audio service holds the Mac for the player. The
+    // process that is named here is launchd, which nobody holds anything for, so
+    // the other tests of this process do not matter.
+    let properties: [String: Any] = [
+        kIOPMAssertionTypeKey: kIOPMAssertPreventUserIdleSystemSleep, kIOPMAssertionNameKey: "coffee-bar test",
+        "AssertionOnBehalfOfPID": 1,
+    ]
     var id = IOPMAssertionID(0)
-    var all: [String: Any] = [kIOPMAssertionTypeKey: kIOPMAssertPreventUserIdleSystemSleep,
-                              kIOPMAssertionNameKey: "coffee-bar test"]
-    all.merge(properties) { $1 }
-    try #require(IOPMAssertionCreateWithProperties(all as CFDictionary, &id) == kIOReturnSuccess)
-    return id
-}
-
-@Suite(.serialized) struct WakefulProcessesTests {
-    @Test func aProcessThatKeepsTheMacAwakeIsSeenUntilItLetsGo() throws {
-        let id = try hold([:])
-        #expect(WakefulProcesses.now().contains(getpid()))
-        IOPMAssertionRelease(id)
-        #expect(!WakefulProcesses.now().contains(getpid()))
-    }
-
-    @Test func oneThatAServiceKeepsAwakeForAnAppIsSeenAsTheApp() throws {
-        // Sound works like that: the audio service holds the Mac for the player.
-        let id = try hold(["AssertionOnBehalfOfPID": 1])
-        defer { IOPMAssertionRelease(id) }
-        #expect(WakefulProcesses.now().isSuperset(of: [getpid(), 1]))
-    }
+    #expect(!WakefulProcesses.now().contains(1))
+    try #require(IOPMAssertionCreateWithProperties(properties as CFDictionary, &id) == kIOReturnSuccess)
+    let held = WakefulProcesses.now()
+    IOPMAssertionRelease(id)
+    #expect(held.isSuperset(of: [getpid(), 1]))
+    #expect(!WakefulProcesses.now().contains(1))
 }

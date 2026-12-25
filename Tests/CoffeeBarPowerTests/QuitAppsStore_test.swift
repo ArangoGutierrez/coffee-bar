@@ -29,10 +29,13 @@ private let apps = [QuitApp(id: "com.example.music", name: "Music", quitAt: Date
     defer { try? FileManager.default.removeItem(at: folder.appending(path: "b")) }
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data("not json".utf8).write(to: url)
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
     let store = QuitAppsStore(url: url)
     #expect(store.load() == [])
     try store.save(apps)
     #expect(store.load() == apps)
+    let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+    #expect(mode == 0o600, "others could read the file that was there before")
 }
 
 @Test func theStoreIsBesideTheOtherStateOfTheApp() {

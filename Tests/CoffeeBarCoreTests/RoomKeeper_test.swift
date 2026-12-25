@@ -97,6 +97,7 @@ private struct Desk {
     desk.apps = [browser, mail]
     #expect(desk.pass(29) == .waiting([browser]))
     #expect(desk.keeper.stillOpen == [])
+    #expect(desk.keeper.quitApps.map(\.id) == [music.id, browser.id], "Browser can go at any moment now")
     // It asks the user whether to save.
     #expect(desk.pass(1) == nil, "and it is not asked again at once")
     #expect(desk.keeper.stillOpen == [browser])

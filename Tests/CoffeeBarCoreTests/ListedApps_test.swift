@@ -34,3 +34,11 @@ func anOrdinaryAppCanBeListed(id: String) {
     #expect(!covers("com.apple.finder", ["com.apple.finder"]))
     #expect(!covers("", [""]), "a program without an identifier")
 }
+
+@Test func theNameOfAnAppIsOneShortLine() {
+    // Any program can call itself what it likes, and the panel shows it.
+    #expect(RunningApp(id: "a", name: "Mu\u{202E}sic\n and\tmore", pid: 1).name == "Music and more")
+    #expect(RunningApp(id: "a", name: String(repeating: "x", count: 500), pid: 1).name.count == 64)
+    #expect(RunningApp(id: "com.example.a", name: " \n", pid: 1).name == "com.example.a")
+    #expect(RunningApp(id: "", name: "", pid: 1).name == "An app without a name")
+}

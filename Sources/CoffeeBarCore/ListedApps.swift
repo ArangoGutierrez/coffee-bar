@@ -13,7 +13,7 @@ public struct RunningApp: Hashable, Sendable {
 
     public init(id: String, name: String, pid: Int32, isInDock: Bool = true) {
         self.id = id
-        self.name = name
+        self.name = ListedApps.shownName(name, of: id)
         self.pid = pid
         self.isInDock = isInDock
     }
@@ -21,6 +21,12 @@ public struct RunningApp: Hashable, Sendable {
 
 /// The apps that the user lists as not needed while an agent works.
 public enum ListedApps {
+
+    /// One short line. A program can call itself anything, and the panel shows it.
+    public static func shownName(_ name: String?, of id: String) -> String {
+        [name, id].lazy.compactMap { $0.flatMap { PrintableName.line($0, longest: PrintableName.longest) } }.first
+            ?? "An app without a name"
+    }
 
     /// Apps that coffee-bar never slows down and never quits, also when they are
     /// on the list. Each entry covers the identifiers below it as well:

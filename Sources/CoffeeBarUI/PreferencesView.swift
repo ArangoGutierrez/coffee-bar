@@ -459,16 +459,22 @@ public struct PreferencesView: View {
                 // machine, but what it does to everything that is not the
                 // agent.
                 //
-                // The SECOND of two opt-ins, and it does nothing on its own —
-                // the demotable set is empty by default, so a user who has
-                // named nothing sees this switch change nothing whatever. The
+                // The list first, because the switch does nothing without it:
+                // it is empty until the user adds an app, and then coffee-bar
+                // offers to quit those apps, and the switch slows them down. The
                 // label comes from the model for the reason the picker's do,
                 // and its wording is constrained besides: macOS cannot promote
                 // a process, so any label implying a speed-up is a false claim
                 // (handoff §2.2).
                 Text("Focus").font(.headline)
 
+                if let room = model.room { ListedAppsView(room: room) }
+
                 Toggle(ServingModel.quietOthersLabel, isOn: $model.quietEverythingElse)
+                Text(ServingModel.quietOthersCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Issue #48, and its own section because it is a different
                 // question again: not what coffee-bar does while it runs, but

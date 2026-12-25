@@ -460,8 +460,10 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.clock.now += 600
     bench.model.refresh()
     #expect(bench.room.offer == nil, "nobody needs the memory")
+    #expect(bench.status.appsToQuit == nil && !bench.model.offersToQuit)
     bench.work()
     #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+    #expect(bench.status.appsToQuit == 2 && bench.model.offersToQuit)
     bench.model.ingest(from: .claudeCode, hook("Stop"))
     #expect(bench.room.offer == nil)
     _ = bench.model.answer(try ask())

@@ -12,14 +12,17 @@ import CoffeeBarCore
 
 public struct MenuBarLabel: View {
     let isServing: Bool
+    /// Whether the panel offers something that waits for a click.
+    let hasOffer: Bool
 
-    public init(isServing: Bool) {
+    public init(isServing: Bool, hasOffer: Bool) {
         self.isServing = isServing
+        self.hasOffer = hasOffer
     }
 
     public var body: some View {
         if let glyph = MenuBarGlyphs.image(
-            named: isServing ? "coffee-bar-servingTemplate" : "coffee-bar-idleTemplate") {
+            named: isServing ? "coffee-bar-servingTemplate" : "coffee-bar-idleTemplate", hasDot: hasOffer) {
             Image(nsImage: glyph)
         } else {
             Image(systemName: isServing ? "cup.and.saucer.fill" : "cup.and.saucer")
@@ -307,6 +310,8 @@ public struct PanelView: View {
                 LeaseRowsView(rows: requests, paused: model.requestsPaused,
                               revoke: { model.revokeLease($0) }, allow: { model.allowRequests() })
             }
+
+            if let room = model.room { RoomOfferView(room: room) }
 
             Divider()
 
