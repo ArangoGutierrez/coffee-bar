@@ -42,7 +42,15 @@ public enum SettingsKey {
     /// A name is matched EXACTLY against the name the kernel reports, never as a
     /// prefix or a substring. This list decides what MAY be demoted, so a loose
     /// match widens the blast radius rather than narrowing it.
+    ///
+    /// Since v0.4.0 the user lists apps in Preferences, under
+    /// `listedApplications`. These names still count.
     public static let demotableProcessNames = "demotableProcessNames"
+
+    /// The bundle identifiers of the apps that the user does not need while an
+    /// agent works. coffee-bar may offer to quit them when memory is low, and
+    /// slows them down on battery. Empty until the user adds one.
+    public static let listedApplications = "listedApplications"
 
     /// Whether the user asked coffee-bar to put the demotable set into darwin
     /// background state while an agent works (issue #14).
@@ -305,6 +313,11 @@ extension SettingsStoring {
     /// `DemotionPolicy` needs and a user's list may repeat an entry.
     public func demotableProcessNames() -> Set<String> {
         Set(stringArray(forKey: SettingsKey.demotableProcessNames) ?? [])
+    }
+
+    /// The identifiers of the apps that the user listed, in their order.
+    public func listedApplications() -> [String] {
+        stringArray(forKey: SettingsKey.listedApplications) ?? []
     }
 
     /// The agent tools the user chose, or `nil` when they have never chosen

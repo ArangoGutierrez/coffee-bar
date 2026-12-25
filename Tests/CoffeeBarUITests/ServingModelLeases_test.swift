@@ -52,6 +52,7 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
     /// Processes that run as somebody else. The kernel says that they are there
     /// and not when they started.
     var foreign: Set<pid_t> = []
+    func processTable() -> ProcessTable { ProcessTable([]) }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard foreign.contains(pid) || running[pid] != nil else { return nil }
         return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)

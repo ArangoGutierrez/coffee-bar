@@ -13,7 +13,7 @@ import CoffeeBarCore
     "com.apple.iphonesimulator", "dev.zed.Zed", "com.jetbrains.goland", "com.exafunction.windsurf",
     "com.anthropic.claudefordesktop", "com.openai.codex", "com.openai.chat",
     "com.electron.dockerdesktop", "com.docker.docker", "dev.kdrag0n.MacVirt",
-    "com.arangogutierrez.coffee-bar", "COM.APPLE.FINDER", "",
+    "com.coffeebar.app", "COM.APPLE.FINDER",
 ])
 func anAppThatAgentsOrTheMacNeedCannotBeListed(id: String) {
     #expect(ListedApps.isProtected(id))
@@ -23,4 +23,14 @@ func anAppThatAgentsOrTheMacNeedCannotBeListed(id: String) {
                   "com.apple.finders", "com.tinyspeck.slackmacgap", "org.alacrittyx"])
 func anOrdinaryAppCanBeListed(id: String) {
     #expect(!ListedApps.isProtected(id))
+}
+
+@Test func theListReachesAnAppByItsIdentifierAndNothingElse() {
+    func covers(_ id: String, _ listed: Set<String>) -> Bool {
+        ListedApps.covers(RunningApp(id: id, name: "Music", pid: 1), listed: listed)
+    }
+    #expect(covers("com.example.music", ["com.example.music"]))
+    #expect(!covers("com.example.music", ["Music", "com.example"]))
+    #expect(!covers("com.apple.finder", ["com.apple.finder"]))
+    #expect(!covers("", [""]), "a program without an identifier")
 }

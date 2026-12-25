@@ -2601,6 +2601,11 @@ public final class ServingModel {
         governance?.restoreEverythingDemoted()
     }
 
+    /// The user went to another app.
+    public func applicationCameToFront(_ pid: pid_t) {
+        governance?.applicationCameToFront(pid)
+    }
+
     /// Re-samples power, retires silent sessions, and reconciles the assertion.
     /// Safe to call on a timer.
     ///
@@ -2767,6 +2772,7 @@ public final class ServingModel {
             // Somebody who asks works, also where no hook reports it.
             workingAgentCount: working.count + requests.leases.count,
             protectedAgentPIDs: Set(sessions.compactMap(\.process?.pid)),
+            listed: Set(settings.listedApplications()),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
 

@@ -95,10 +95,11 @@ public struct RecoveryReport: Equatable, Sendable {
 /// construction, because darwin background state is a process attribute and so
 /// dies with the process and never survives a reboot. "Bounded" can still mean
 /// days. This is not solved; it is accepted, and `docs/ACCEPTED-RISKS.md` says
-/// so. Nothing calls this type yet, so nothing carries that exposure today.
+/// so.
 ///
-/// **One door.** `demote(_:)` is the only method that puts a foreign process
-/// into background state, and it is the only caller of `DemotionPolicy`.
+/// **One door.** `slowDown(_:)` is the only method that puts a foreign process
+/// into background state, and `entry(for:)`, which must come first, is the only
+/// caller of `DemotionPolicy`.
 /// `nothingOutsideTheGovernorPutsAForeignProcessIntoBackground` scans `Sources`
 /// for a second call site. Issue #11 shipped the opposite shape — a value
 /// bounded on the decision path and not on the display path — and traded one
@@ -143,6 +144,51 @@ public struct ProcGovernor: Sendable {
     /// the filesystem at the moment the call is made, so agreeing that both
     /// happened is not enough to pass.
     public func demote(_ pid: pid_t) throws {
+        try journal.append(entry(for: pid))
+        try slowDown(pid)
+    }
+
+    /// Slows down whole apps: every process in `pids` that the policy allows.
+    ///
+    /// The journal comes first here too, and all entries go into one write. Each
+    /// write waits for the disk, and a browser has dozens of processes.
+    ///
+    /// A process that is slow already is left as it is. When it was born slow,
+    /// as the child of one that this app slowed down, it gets an entry: it may
+    /// outlive its parent, and then nothing else leads to it.
+    ///
+    /// - Returns: the processes that macOS did not slow down, with the reason.
+    @discardableResult
+    public func demote(all pids: Set<pid_t>) throws -> [pid_t: Int32] {
+        let record = try journal.load()?.entries ?? []
+        let table = inspector.processTable()
+        var slow: [DemotionEntry] = [], born: [DemotionEntry] = []
+        for pid in pids.sorted() {
+            guard let snapshot = inspector.snapshot(of: pid) else { continue }
+            if !snapshot.isExternallyBackgrounded {
+                if let entry = try? entry(for: pid) { slow.append(entry) }
+            } else if let identity = inspector.identity(of: pid), !record.contains(where: { $0.identity == identity }) {
+                let above = table.ancestors(of: pid)
+                born += (record + born).filter { above.contains($0.identity.pid) }.lazy
+                    .compactMap { inherited(by: pid, from: $0) }.prefix(1)
+            }
+        }
+        guard !slow.isEmpty || !born.isEmpty else { return [:] }
+        let again = Set(slow.map(\.identity))
+        try journal.replace(with: record.filter { !again.contains($0.identity) } + slow + born)
+
+        var refused: [pid_t: Int32] = [:]
+        for entry in slow {
+            do { try slowDown(entry.identity.pid) } catch ProcGovernorError.setBackgroundFailed(let pid, let code) {
+                refused[pid] = code
+            }
+        }
+        return refused
+    }
+
+    /// What the journal will say about `pid`, or the reason why it may not be
+    /// slowed down.
+    private func entry(for pid: pid_t) throws -> DemotionEntry {
         guard let snapshot = inspector.snapshot(of: pid) else {
             throw ProcGovernorError.vanished(pid)
         }
@@ -152,21 +198,32 @@ public struct ProcGovernor: Sendable {
         guard let identity = inspector.identity(of: pid) else {
             throw ProcGovernorError.unidentifiable(pid)
         }
+        return DemotionEntry(identity: identity, name: snapshot.name, priorFlags: snapshot.flags, demotedAt: now())
+    }
 
-        try journal.append(DemotionEntry(
-            identity: identity,
-            name: snapshot.name,
-            priorFlags: snapshot.flags,
-            demotedAt: now()))
-
+    private func slowDown(_ pid: pid_t) throws {
         let code = setter.setBackground(true, for: pid)
         guard code == 0 else {
             // The entry stays. A journal naming a process this app failed to
-            // demote costs one refused restore on the next run — the entry's
-            // `priorFlags` show the bit was never set — where removing it would
+            // demote costs one refused restore on the next run (the entry's
+            // `priorFlags` show the bit was never set), where removing it would
             // cost a stranded process if the call in fact took effect.
             throw ProcGovernorError.setBackgroundFailed(pid, code)
         }
+    }
+
+    /// The entry for a process that has the slow state from `parent`: macOS
+    /// copies it to every child. `nil` for one that is not slow, or that is
+    /// older than what this app did.
+    private func inherited(by pid: pid_t, from parent: DemotionEntry) -> DemotionEntry? {
+        guard parent.appliedByThisApp, let snapshot = inspector.snapshot(of: pid), snapshot.isExternallyBackgrounded,
+              let identity = inspector.identity(of: pid) else { return nil }
+        let started = Date(timeIntervalSince1970: Double(identity.startedAtSeconds)
+                           + Double(identity.startedAtMicroseconds) / 1_000_000)
+        guard started >= parent.demotedAt else { return nil }
+        return DemotionEntry(identity: identity, name: snapshot.name,
+                             priorFlags: snapshot.flags & ~ProcSnapshot.externalDarwinBackground,
+                             demotedAt: parent.demotedAt)
     }
 
     /// Undoes every demotion an earlier run recorded. Call it at start.
@@ -206,9 +263,15 @@ public struct ProcGovernor: Sendable {
     /// kept entry cannot outlive its process and the journal cannot grow a
     /// permanent tail of pids nobody can act on —
     /// `aKeptEntryDisappearsOnceItsProcessDoes`.
+    ///
+    /// **Children too.** macOS copies the slow state to every child, so a process
+    /// that started since is slow and in no journal. It is looked for after its
+    /// parent is back at full speed: none can be born slow from then on.
+    ///
+    /// - Parameter isDue: which entries to act on. The others stay as they are.
     @discardableResult
-    public func recover() throws -> RecoveryReport {
-        guard let record = try journal.load() else { return RecoveryReport() }
+    public func recover(where isDue: (DemotionEntry) -> Bool = { _ in true }) throws -> RecoveryReport {
+        guard let record = try journal.load(), record.entries.contains(where: isDue) else { return RecoveryReport() }
 
         var restored: [pid_t] = []
         var gone: [pid_t] = []
@@ -218,9 +281,9 @@ public struct ProcGovernor: Sendable {
         // The entries themselves rather than their pids: a pid can appear twice
         // in one journal with two different start times, and filtering by pid
         // afterwards would keep the wrong one.
-        var keep: [DemotionEntry] = []
+        var keep = record.entries.filter { !isDue($0) }
 
-        for entry in record.entries {
+        for entry in record.entries.filter(isDue) {
             let pid = entry.identity.pid
 
             guard inspector.snapshot(of: pid) != nil else {
@@ -245,6 +308,21 @@ public struct ProcGovernor: Sendable {
             } else {
                 failed.append(pid)
                 keep.append(entry)
+            }
+        }
+
+        if !restored.isEmpty {
+            let table = inspector.processTable(), named = Set(record.entries.map(\.identity.pid))
+            for parent in record.entries where restored.contains(parent.identity.pid) {
+                for child in table.descendants(of: parent.identity.pid).subtracting(named + restored).sorted() {
+                    guard let entry = inherited(by: child, from: parent) else { continue }
+                    if setter.setBackground(false, for: child) == 0 {
+                        restored.append(child)
+                    } else {
+                        failed.append(child)
+                        keep.append(entry)
+                    }
+                }
             }
         }
 

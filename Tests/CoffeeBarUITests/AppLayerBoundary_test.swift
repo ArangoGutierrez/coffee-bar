@@ -195,6 +195,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/TokenText.swift",
     "Sources/CoffeeBarUI/UpdateCheck.swift",
     "Sources/CoffeeBarUI/UpdateChecker.swift",
+    "Sources/CoffeeBarUI/WorkspaceApplications.swift",
 ]
 
 /// The files entitled to speak XPC, and the exact names each one may say.
@@ -1233,10 +1234,15 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Every AppKit route to a name that is not the kernel's.
     // `NSRunningApplication` is the type itself: holding one is what makes the
-    // other two reachable, so the provider hands back pids and stops there.
+    // other two reachable.
+    //
+    // One file may use them. The user lists apps by identifier and reads their
+    // display names, so something has to look both up.
     let forbidden = ["localizedName", "bundleIdentifier", "NSRunningApplication"]
+    let provider = "WorkspaceApplications.swift"
+    #expect(files.contains { $0.lastPathComponent == provider })
 
-    for file in files {
+    for file in files where file.lastPathComponent != provider {
         let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
         for name in forbidden {
             #expect(!code.contains(name), """
@@ -2961,4 +2967,11 @@ private func httpsAddresses(in code: String) -> [String] {
         Closing Preferences takes the Dock icon and the menu away from the token \
         window, which may still be open.
         """)
+}
+
+@Test func theAppGivesAnAppItsSpeedBackWhenTheUserGoesToIt() throws {
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    let observer = try #require(braceBlock(after: "NSWorkspace.didActivateApplicationNotification", in: code))
+    #expect(observer.block.contains("applicationCameToFront(pid)"))
 }

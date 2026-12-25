@@ -69,6 +69,12 @@ struct CoffeeBarMenuBarApp: App {
         ) { [weak model] _ in
             Task { @MainActor in model?.systemDidWake() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak model] note in
+            guard let pid = WorkspaceApplications.pid(in: note) else { return }
+            Task { @MainActor in model?.applicationCameToFront(pid) }
+        }
 
         // Undo whatever an EARLIER run left demoted, before this one can demote
         // anything.

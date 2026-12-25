@@ -114,6 +114,9 @@ public protocol ProcessInspecting: Sendable {
     /// `ProcGovernor.demote(_:)` refuses outright rather than journalling an
     /// entry it could not identify.
     func identity(of pid: pid_t) -> ProcIdentity?
+
+    /// Every process on this Mac: who started it, and the path of its program.
+    func processTable() -> ProcessTable
 }
 
 /// The real inspector, over `proc_pidinfo`.
@@ -191,6 +194,21 @@ public struct SystemProcessInspector: ProcessInspecting {
         return ProcIdentity(pid: pid_t(bitPattern: info.pbi_pid),
                             startedAtSeconds: info.pbi_start_tvsec,
                             startedAtMicroseconds: info.pbi_start_tvusec)
+    }
+
+    public func processTable() -> ProcessTable {
+        // More start while the list is read, so there is room for them.
+        var pids = [pid_t](repeating: 0, count: max(0, Int(proc_listallpids(nil, 0))) + 256)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        return ProcessTable(pids.prefix(max(0, Int(count))).compactMap { pid in
+            var short = proc_bsdshortinfo()
+            let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &short, size) == size else { return nil }
+            let length = max(0, Int(proc_pidpath(pid, &path, UInt32(path.count))))
+            return ProcessTable.Entry(pid: pid, parent: pid_t(bitPattern: short.pbsi_ppid),
+                                      path: String(decoding: path.prefix(length), as: UTF8.self))
+        })
     }
 
     /// The privileged record. `nil` when the kernel refuses it, which it does

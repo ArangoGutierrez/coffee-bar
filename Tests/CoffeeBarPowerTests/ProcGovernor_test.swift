@@ -38,6 +38,9 @@ private struct StubInspector: ProcessInspecting {
     var identities: [pid_t: ProcIdentity] = [:]
     func snapshot(of pid: pid_t) -> ProcSnapshot? { table[pid] }
     func identity(of pid: pid_t) -> ProcIdentity? { identities[pid] }
+    func processTable() -> ProcessTable {
+        ProcessTable(table.values.map { ProcessTable.Entry(pid: $0.pid, parent: $0.ppid, path: "") })
+    }
 }
 
 private func identity(_ pid: pid_t, startedAt: UInt64 = 1_785_911_481,
