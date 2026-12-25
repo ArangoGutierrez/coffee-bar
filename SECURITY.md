@@ -164,10 +164,12 @@ this machine, and the file permissions are what stop another user reaching it.
 It records the socket identity in that locked file and calls `Darwin.connect`
 **against that same local path** before recovery. A full accept queue can also
 return `ECONNREFUSED`, so that error alone does not prove that an owner is dead.
-Recovery requires the lock and matching recorded node identity. An ambiguous
-legacy socket, including one reached through a symlink, is preserved and start
-is refused. Such a node can need manual recovery after its owner has stopped.
-If ownership metadata cannot be written, later recovery also fails closed.
+Recovery requires the lock. If the lock file names the refusing socket, coffee-bar
+replaces it. If not, as with the socket that v0.3.1 leaves behind, coffee-bar asks
+the kernel whether any process of this user has that socket open, and replaces it
+only when none does. A socket that a process holds, or a symlink that leads to
+any socket, is preserved and start is refused. The same applies when the process
+list cannot be read. A symlink that leads nowhere is removed, and only the link.
 
 Four facts back the network claim, all checkable from a clone:
 

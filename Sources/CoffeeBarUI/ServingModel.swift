@@ -1053,11 +1053,17 @@ public final class ServingModel {
     ///
     /// **The defect is a promise, not a floor.** The battery slider sits in a
     /// window that reads as the product's settings, so it reads as governing
-    /// every hold coffee-bar is involved in. It does not govern the lid-closed
-    /// one at all: `main.swift` builds `WatchdogService` with no `policy:`
-    /// argument, that default is `WatchdogPolicy.default`, and its floor is the
-    /// compiled-in `BatteryFloor.default`. Drag the slider to 50% and an armed
-    /// hold still ends at 15%, with nothing on any surface saying so.
+    /// every hold coffee-bar is involved in. The root daemon behind a lid-closed
+    /// hold never sees it: `main.swift` builds `WatchdogService` with no
+    /// `policy:` argument, that default is `WatchdogPolicy.default`, and its
+    /// floor is the compiled-in `BatteryFloor.default`.
+    ///
+    /// **Two processes can end that hold, so the note names both.** At the
+    /// user's floor the app asks its registered helper to end it
+    /// (`releaseLidHold()`). That needs the app running and the helper
+    /// installed. Without either, only the daemon's own floor is left.
+    /// `theCaptionSaysThatTheUsersFloorEndsALidClosedHoldToo` holds the first
+    /// half to what the model does.
     ///
     /// **Plumbing the setting through is the other repair and it is refused.**
     /// SECURITY.md defers it in as many words — "a root process reading an
@@ -1117,12 +1123,12 @@ public final class ServingModel {
     /// paragraph no check reads — and an unread paragraph is precisely how this
     /// window came to promise a scope nobody had checked.
     nonisolated static let powerScopeNote =
-        "The battery floor governs the holds coffee-bar runs itself, and only "
-        + "those. A lid-closed hold runs under a root daemon that reads none of "
-        + "your preferences: on battery it ends at coffee-bar's built-in floor "
-        + "of \(WatchdogPolicy.default.batteryFloorPercent)% whatever you set "
-        + "here, and the hold you chose reaches that daemon only as a "
-        + "\(ProbeVerb.ttlFlag) deadline, never as a setting it can read back."
+        "The battery floor also ends a lid-closed hold, while coffee-bar runs and "
+        + "its helper is installed. The root daemon behind that hold reads none of "
+        + "your preferences. On battery it ends the hold at its own built-in floor "
+        + "of \(WatchdogPolicy.default.batteryFloorPercent)% in any case, and the "
+        + "hold you chose reaches it only as a \(ProbeVerb.ttlFlag) deadline, never "
+        + "as a setting it can read back."
 
     /// When the floor puts the Mac to sleep. The numbers come from the rule, so
     /// the sentence cannot promise a wait that the rule does not keep.

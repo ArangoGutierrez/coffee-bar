@@ -369,6 +369,23 @@ private final class FloorRig {
 }
 
 @MainActor
+@Test func theCaptionSaysThatTheUsersFloorEndsALidClosedHoldToo() async {
+    // Named bug this catches: "on battery it ends at coffee-bar's built-in floor
+    // whatever you set here". Somebody who set 50% shut the lid at 60% and lost
+    // the hold at 50%, far above the number the window gave them.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .battery, percent: 45, idleFor: 0, helperIsActive: true, removal: removal)
+    rig.model.batteryFloorPercent = 50
+    #expect(45 > WatchdogPolicy.default.batteryFloorPercent, "the daemon would end it here by itself")
+    #expect(await waitFor { await removal.calls == 1 }, "the helper was not asked, so the old caption was right")
+
+    let note = ServingModel.powerScopeNote
+    #expect(note.contains("also ends a lid-closed hold"))
+    #expect(!note.contains("whatever you set"))
+    #expect(!note.contains("only those"))
+}
+
+@MainActor
 @Test func aMacWithoutAHelperReportsNoFailure() {
     // Every Homebrew install. Named bug this catches: the panel said "Could not
     // check or release the lid hold" for as long as the charge was low, on

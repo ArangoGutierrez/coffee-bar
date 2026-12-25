@@ -354,9 +354,10 @@ manual hold. Auto can resume when valid data and an active task are present.
 
 ## Where to look in the UI
 
-coffee-bar has no Dock icon and opens no window. It is a menu-bar app, so after
+coffee-bar has no Dock icon and no main window. It is a menu-bar app, so after
 it starts, look for the cup at the right end of the menu bar, near the clock.
-Click the cup to open the panel.
+Click the cup to open the panel. Two windows open by themselves: the quick start
+at the first launch, and the countdown at the battery floor.
 
 ### The cup does not appear
 
@@ -422,7 +423,9 @@ was and nothing about what it was, so macOS asks you for no permission.
 
 macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
 again. Missing battery data releases holds without asking for sleep. A failed
-helper call has a bounded wait and does not hold up the countdown.
+helper call has a bounded wait and does not hold up the countdown. While another
+user is on the screen, coffee-bar cannot tell whether anybody is there, so it
+releases its holds and does not ask for sleep.
 
 The floor applies when you release the slider. Move it up if you want the
 machine to sleep sooner, or down if you are beside a charger. The floor governs every Serving position, including Auto, and it

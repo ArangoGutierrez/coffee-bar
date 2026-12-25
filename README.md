@@ -51,9 +51,10 @@ local activity bridge. A timed manual hold is available for other apps.
 - A 30-minute manual hold for apps without task hooks.
 - A battery floor: at or below 15% on battery, it releases its holds and asks
   the installed helper to restore its lid setting, in every Serving position. If
-  nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then
-  asks macOS to sleep, even if other apps hold wake assertions. Any key press
-  cancels it. macOS can refuse the request; the panel reports failures.
+  nobody has used the Mac for 5 minutes, it shows a window with a 60-second
+  countdown and then asks macOS to sleep, even if other apps hold wake
+  assertions. A key press or a pointer move cancels it. macOS can refuse the
+  request; the panel reports failures.
 - Missing battery data releases Coffee Bar's holds until valid data returns.
 - Native hook setup for Claude Code, Codex CLI, and Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;
@@ -68,8 +69,9 @@ local activity bridge. A timed manual hold is available for other apps.
   and how many sessions are working or waiting on you. Read-only, and it
   carries no session identity, no working directory and no message text.
 
-It has no Dock icon and opens no window. Look for the cup at the right end of
-the menu bar.
+It has no Dock icon and no main window. Look for the cup at the right end of the
+menu bar. Two windows open by themselves: a quick start at the first launch, and
+the countdown at the battery floor.
 
 coffee-bar makes exactly one outbound request. At most once a day when it
 starts, and whenever you press Check now, it asks this project's site which
