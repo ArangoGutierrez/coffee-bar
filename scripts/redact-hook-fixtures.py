@@ -44,8 +44,12 @@ DST = pathlib.Path(sys.argv[2])
 # `command` lives INSIDE `tool_input`, and scrub() blanks a CONTENT_KEYS dict
 # wholesale before it ever recurses into the keys below it.
 CONTENT_KEYS = {"last_assistant_message", "tool_input", "tool_response",
-                "prompt", "message", "background_tasks", "reason",
+                "prompt", "message", "reason", "error",
                 "command", "output", "content", "edits", "attachments"}
+# Lists whose elements the decoder reads. The named keys pass through and every
+# other value is blanked, whatever it is called: a background task also carries
+# its command line and a description of it.
+KEPT_IN_LIST = {"background_tasks": {"type", "status"}}
 # Identifiers replaced with stable fakes so tests can assert on them.
 #
 # `turn_id` is Codex's per-turn identifier and the analogue of Claude Code's
@@ -103,6 +107,9 @@ def scrub_path(s: str) -> str:
     # Belt and braces: any remaining /Users/<name> or -Users-<name>.
     s = re.sub(r"/Users/[^/\"\s]+", "/Users/USER", s)
     s = re.sub(r"-Users-[^-\"\s]+", "-Users-USER", s)
+    # Claude Code's scratch path carries the user's numeric id and a session
+    # number.
+    s = re.sub(r"tmp([/-])claude-\d+([/-])s([/-])\d+", r"tmp\1claude-UID\2s\3SESSION", s)
     # The session UUID is scrubbed as a FIELD, but it reappears inside
     # transcript_path as a filename. Same value, different field: scrub it
     # wherever it occurs, or the field-level scrub is theatre.
@@ -113,6 +120,10 @@ def scrub_path(s: str) -> str:
 def scrub(key, value):
     if key in ID_MAP:
         return ID_MAP[key]
+    if key in KEPT_IN_LIST and isinstance(value, list):
+        kept = KEPT_IN_LIST[key]
+        return [{k: v if k in kept else "REDACTED" for k, v in task.items()}
+                for task in value if isinstance(task, dict)]
     if key in CONTENT_KEYS:
         if isinstance(value, dict):
             # keep the key set, blank the values: shape is what we test
@@ -130,9 +141,9 @@ def scrub(key, value):
             # only repeat the same key set.
             if value and isinstance(value[0], dict):
                 return [{k: "REDACTED" for k in value[0]}]
-            # Empty, or a list of scalars: nothing to keep. background_tasks
-            # and attachments are both empty in the captures on record, so
-            # this branch is what holds those two fixtures steady.
+            # Empty, or a list of scalars: nothing to keep. `attachments` is
+            # empty in the captures on record, so this branch is what holds
+            # that fixture steady.
             return []
         return "REDACTED"
     if isinstance(value, str):
@@ -143,6 +154,15 @@ def scrub(key, value):
         return [scrub(key, v) for v in value]
     return value
 
+def fixture_name(doc) -> str:
+    """One file per meaning, which is not always one per event name."""
+    name = re.sub(r"(?<!^)(?=[A-Z])", "-", doc["hook_event_name"]).lower()
+    if doc.get("notification_type"):
+        name += "-" + doc["notification_type"].replace("_", "-")
+    if name == "stop" and doc.get("background_tasks"):
+        name += "-background-task"
+    return name + ".json"
+
 seen = {}
 for line in SRC.read_text().splitlines():
     try:
@@ -150,23 +170,22 @@ for line in SRC.read_text().splitlines():
     except Exception:
         continue
     kind = d.get("hook_event_name")
-    if not kind or kind in seen:
-        continue                      # one canonical fixture per kind
-    seen[kind] = {k: scrub(k, v) for k, v in d.items()}
+    if not kind or fixture_name(d) in seen:
+        continue                      # one canonical fixture per meaning
+    seen[fixture_name(d)] = {k: scrub(k, v) for k, v in d.items()}
 
 DST.mkdir(parents=True, exist_ok=True)
 written = []
-for kind, doc in sorted(seen.items()):
+for name, doc in sorted(seen.items()):
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     # Fail loudly rather than ship a leak.
     if HOME in text:
-        sys.exit(f"REFUSING: {kind} still contains the real home directory")
+        sys.exit(f"REFUSING: {name} still contains the real home directory")
     if USERNAME in text:
-        sys.exit(f"REFUSING: {kind} still contains the real username")
-    name = re.sub(r"(?<!^)(?=[A-Z])", "-", kind).lower() + ".json"
+        sys.exit(f"REFUSING: {name} still contains the real username")
     (DST / name).write_text(text)
     written.append((name, len(text)))
 
 for n, size in written:
     print(f"  wrote {n}  ({size} bytes)")
-print(f"  {len(written)} fixture(s) from {len(seen)} event kind(s)")
+print(f"  {len(written)} fixture(s)")
