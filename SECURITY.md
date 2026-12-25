@@ -41,12 +41,12 @@ If the flaw is already exploited in the wild, say so — that shortens the clock
 | `main` | Yes |
 | v0.3.x | Yes |
 
-v0.3.0 is tagged, and the Homebrew tap installs from that tag. `main` and the
+v0.3.1 is the newest release, and the Homebrew tap installs from its tag. `main` and the
 v0.3.x line both get fixes. Earlier lines do not.
 
 `scripts/build-app.sh` derives the version from `git describe --tags`. A build
-from a tagged tree reports the tag plus the commits since it, such as
-`0.1.0-3-g1258578`. A release tarball carries no `.git`, so the Homebrew formula
+from a clone reports the last tag plus the commits since it, such as
+`0.3.1-3-g1258578`. A release tarball carries no `.git`, so the Homebrew formula
 passes the version in through `COFFEE_BAR_VERSION` instead. The `0.0.0-dev`
 fallback now appears only when neither source is available. Report the commit as
 well as the version.

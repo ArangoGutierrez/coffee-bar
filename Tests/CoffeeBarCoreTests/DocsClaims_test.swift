@@ -1881,7 +1881,7 @@ private let egressSweptSurfaces =
 /// this app's promise to make no network request" was true of 0.2.2 when it was
 /// written. Reading history as a live claim would leave only one way to green,
 /// which is to falsify the changelog.
-@Test(arguments: egressSweptSurfaces)
+@Test(arguments: egressSweptSurfaces + ["CONTRIBUTING.md"])
 func noDocumentedSurfaceClaimsTheAppMakesNoNetworkRequest(_ page: String) throws {
     let prose = try currentClaimProse(page)
 

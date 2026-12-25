@@ -630,6 +630,18 @@ private func declaredExecutables() throws -> [String] {
         """)
 }
 
+/// It said that `arm`, `report`, `revert` and `watchdog` "are not implemented yet",
+/// two releases after they had shipped.
+@Test func theContributorGuideSaysWhichVerbsNeedRoot() throws {
+    let guide = try String(contentsOf: uiPackageRoot().appending(path: "CONTRIBUTING.md"), encoding: .utf8)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    let verbs = ProbeVerb.allCases.filter(\.requiresRoot).map { "`\($0.rawValue)`" }
+    #expect(verbs.count == 5)
+    let sentence = try #require(guide.components(separatedBy: ". ").first { $0.contains("need root") })
+    for verb in verbs { #expect(sentence.contains(verb), "\(verb) is missing in: \(sentence)") }
+    #expect(!guide.contains("not implemented"))
+}
+
 @MainActor
 @Test func theBuildingGuideSaysWhereTheProbeBinaryComesFrom() throws {
     // Named bug this catches, and it is the second half of issue #64.

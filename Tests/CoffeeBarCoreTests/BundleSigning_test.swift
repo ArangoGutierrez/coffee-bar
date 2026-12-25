@@ -538,3 +538,21 @@ func theRealKeychainIdentityProducesATeamPinnedBundle() throws {
         #expect(r.out.contains("no identity found"), "\(r.out)")
     }
 }
+
+/// The build guide said "two binaries" and "exactly those two" for as long as the
+/// bundle has had three.
+@Test func theBuildGuideNamesEveryProgramInTheBundle() throws {
+    let script = try String(contentsOf: repoRoot().appending(path: "scripts/build-app.sh"), encoding: .utf8)
+    let line = try #require(script.split(separator: "\n").first { $0.hasPrefix("PRODUCTS=(") })
+    let programs = line.dropFirst("PRODUCTS=(".count).prefix { $0 != ")" }.split(separator: " ")
+    #expect(programs == ["coffee-bar", "coffee-bar-probe", "coffeebar"])
+
+    let guide = try String(contentsOf: repoRoot().appending(path: "docs/BUILDING.md"), encoding: .utf8)
+    for heading in ["## The menu-bar app\n", "## Signing\n"] {
+        let start = try #require(guide.range(of: heading), "no section \(heading)").upperBound
+        let section = guide[start...].prefix(upTo: guide[start...].range(of: "\n## ")?.lowerBound ?? guide.endIndex)
+        for program in programs {
+            #expect(section.contains("`\(program)`"), "\(heading) does not name \(program)")
+        }
+    }
+}

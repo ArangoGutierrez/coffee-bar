@@ -9,12 +9,13 @@ Requires macOS 14 or later and a Swift 6 toolchain (Xcode 16 or later).
     open build/CoffeeBar.app
 
 `scripts/build-app.sh` assembles `build/CoffeeBar.app` from the compiled binaries
-and the bundle resources. Two binaries land in `Contents/MacOS/`: `coffee-bar`,
-which is what macOS launches, and `coffee-bar-probe` beside it. The script
-asserts that directory holds exactly those two before it finishes.
+and the bundle resources. Three programs land in `Contents/MacOS/`: `coffee-bar`,
+which is what macOS launches, and beside it `coffee-bar-probe` for lid-closed mode
+and `coffeebar`, the command for agents. The script asserts that directory holds
+exactly those before it finishes.
 
-It stamps the version from `git describe`, falling back to `0.0.0-dev` when no
-tag exists — which is what an untagged checkout reports today.
+It stamps the version from `git describe`, falling back to `0.0.0-dev` in a clone
+without tags, such as a shallow one.
 
 Then wire the hooks: see [Quick start](QUICKSTART.md).
 
@@ -80,18 +81,18 @@ The refusal is the feature: launchd execs that file as root at every boot, so a
 job pointed at a binary another account can rewrite is root persistence for
 whoever gets there first.
 
-**coffee-bar itself never runs any of them.** The app never elevates its own
-privilege (design §6), so there is no control anywhere in it that arms the mode —
-you type the command yourself, in your own shell. That is the same posture the
-app takes with hooks: it prints what to paste and edits none of your files. What
-the app does do is print the command, and say that it cannot read the journal
-that would tell you whether the mode is armed. See
+**coffee-bar itself never elevates its own privilege** (design §6). On a build
+without a team, you type the command yourself, in your own shell. That is the same
+posture the app takes with hooks: it prints what to paste and edits none of your
+files. It also says that it cannot read the journal that would tell you whether the
+mode is armed. On a signed build, the button in Preferences asks the helper that you
+enabled in System Settings, and launchd runs that one as root. See
 [`site/docs.html`](https://arangogutierrez.github.io/coffee-bar/docs.html) for
 what the mode does and why that limit is real.
 
 ### Where the binary comes from if you did not build it
 
-`scripts/build-app.sh` builds both products and puts them side by side in the
+`scripts/build-app.sh` builds all three programs and puts them side by side in the
 bundle, so an installed app carries the probe:
 
     /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe
@@ -186,10 +187,10 @@ when a new file lies where the build would read it, and when it is handed an app
 built earlier. `NOTARIZE=0` asks none of that. It makes a candidate for a hardware
 test, and nobody should be given one.
 
-**Two executables mean two signatures.** `Contents/MacOS/` holds `coffee-bar` and
-`coffee-bar-probe`, and signing the bundle covers the main executable — a nested
-Mach-O is sealed by the bundle signature but is not itself signed by it. The
-nested binaries are signed first and the bundle second, because signing a nested
+**Each program has a signature of its own.** `Contents/MacOS/` holds `coffee-bar`,
+`coffee-bar-probe` and `coffeebar`, and signing the bundle covers the main
+executable: a nested Mach-O is sealed by the bundle signature but is not itself
+signed by it. The nested binaries are signed first and the bundle second, because signing a nested
 binary afterwards changes a file the bundle's seal covers and invalidates it.
 
 The bundle's own verification cannot police this. Measured on a two-binary
@@ -201,14 +202,12 @@ and `Tests/CoffeeBarCoreTests/BundleSigning_test.swift` holds it to that.
 
 ### Why a formula and not a cask
 
-A cask distributes a *downloaded* binary, and anything downloaded arrives
-carrying `com.apple.quarantine`, which is what makes Gatekeeper refuse an ad-hoc
-signed app.
+A formula builds from source on your machine. A bundle that was compiled there never
+gets `com.apple.quarantine`, the attribute with which Gatekeeper refuses an ad-hoc
+signed app that was downloaded. Measured on a Homebrew-installed build: only
+`com.apple.provenance` is present, and the app launches. So the formula worked before
+there was a notarised disk image.
 
-A formula builds from source on your machine, and a locally compiled bundle
-never gets that attribute. Measured on a Homebrew-installed build: only
-`com.apple.provenance` is present, and the app launches. So the signing work that
-blocks a downloadable `.dmg` does not block this path.
-
-A cask becomes the better route once notarisation lands, for people who would
-rather not build.
+There is one since v0.3.0, for people who would rather not build. Without a Developer
+ID of your own it is also the only build with the button for lid-closed mode. The tap
+has no cask for it.
