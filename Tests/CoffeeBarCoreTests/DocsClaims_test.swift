@@ -2077,3 +2077,25 @@ private struct SilenceRow {
     let listed = Set(try matches("`(\\w+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
     #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
 }
+
+@Test func theNamesTheSecurityPolicyListsAreTheOnesTheMetricsReaderKeeps() throws {
+    // Everything beside a number that is not on this list is somebody's
+    // account, so the promise and the code must not drift apart.
+    let policy = try surfaceText("SECURITY.md")
+    let start = try #require(policy.range(of: "Of the metrics, it reads"))
+    let end = try #require(policy.range(of: "The session ID is used", range: start.upperBound..<policy.endIndex))
+    let listed = Set(try matches("`([\\w.]+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
+    let read = OTLPMetrics.allowedAttributes.union([OTLPMetrics.claudeMetric, OTLPMetrics.codexMetric])
+    #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
+}
+
+@Test func theDocumentedTokenLinesAreExactlyWhatTheAppPrints() throws {
+    // A reader who pastes a line the app does not know is told that the lines
+    // are not complete, and nothing is counted.
+    let page = try surfaceText("docs/QUICKSTART.md")
+    let claude = TapSnippet.claudeCode(
+        socketPath: "/Users/YOU/Library/Application Support/coffee-bar/metrics.sock")
+    #expect(page.contains("```json\n\(claude)\n```"))
+    let codex = TapSnippet.codex(port: 8_788, token: "THE-SECRET-FROM-PREFERENCES")
+    #expect(page.contains("```toml\n\(codex)\n```"))
+}

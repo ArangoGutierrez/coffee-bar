@@ -119,6 +119,10 @@ Issue 15 asked for these answers before any design.
 | Cursor? | No local source, as already decided. |
 | Battery side of the join? | Raw charge in mAh, updated every 60 s. It measures the whole Mac, so it can say what the battery lost while a session worked, not what the session used. |
 
+Built for v0.4.0 on these answers. What it does is in
+[the quick start](QUICKSTART.md#optional-count-tokens), and what it cannot
+prevent is in [the accepted risks](ACCEPTED-RISKS.md).
+
 ## Enhancements an agent would want
 
 Judged as the agent that would use them, against the three aims: keep the laptop awake

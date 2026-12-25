@@ -106,6 +106,44 @@ the other direction, and there a limit on silence is what ends it:
 **Reopen when.** An agent can ask for a hold itself, or a hook reports an approval
 or the tasks an interrupted turn leaves behind.
 
+## Somebody else can take the Codex port (v0.4.0)
+
+**Behaviour.** While **Count Codex tokens** is on and coffee-bar does not run,
+its port is free. Another user of this Mac can listen on it, and then receives
+what Codex sends: token counts, model names, what else Codex puts into its
+metrics, and the secret from `~/.codex/config.toml`. With the secret that user
+can send invented counts to coffee-bar later.
+
+**Why accepted.** Codex offers no other way: it refuses a unix socket, which is
+why the port exists. The switch is off by default and a Mac with one user is not
+affected. The messages carry no prompt and no code. The secret opens nothing but
+a list of numbers, and turning the switch off and on makes a new one.
+
+**Guard.** `Tests/CoffeeBarIngestTests/LoopbackOTLPReceiver_test.swift` holds
+what coffee-bar controls: the address, the secret, and what is refused without
+it. `aTakenPortIsNamedAtOnce` holds that a port which is taken when coffee-bar
+starts is reported in the panel.
+
+**Reopen when.** Codex can send metrics to a unix socket.
+
+## Token counts can be invented, and can be missing (v0.4.0)
+
+**Behaviour.** Any program that you run can write to the metrics socket, or read
+the secret for the Codex port, and add counts. Counts that an agent sends while
+coffee-bar does not run are lost. So are up to 60 seconds of counts when
+coffee-bar is killed and does not quit.
+
+**Why accepted.** The numbers inform and decide nothing: no hold, no sleep and no
+limit reads them. A program that runs as you can change the file they are kept
+in as well. Agents do not repeat what was not delivered.
+
+**Guard.** `TokenLedger` has a limit on the rows of a day, so invented names
+cannot fill the disk; `Tests/CoffeeBarCoreTests/TokenLedger_test.swift` holds it.
+`itSavesAtMostOnceAMinuteAndOnlyWhatIsNew` holds the interval and the save at
+quit.
+
+**Reopen when.** Something in coffee-bar starts to act on a token count.
+
 ## The public history of `main` carries prose from a live session
 
 **Behaviour.** This repository is public. The history of `main` contains prose

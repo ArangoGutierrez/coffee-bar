@@ -405,6 +405,69 @@ where it actually is, and this page cannot.
 [How coffee-bar works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 explains both routes in full.
 
+## Optional: count tokens
+
+Claude Code and Codex can report how many tokens they use. coffee-bar adds the
+counts up by day, tool, model and repository, and puts beside them the battery
+the Mac lost while an agent worked. Preferences prints the lines to paste, with
+your own paths in them. This page shows what they are.
+
+**Claude Code.** For `~/.claude/settings.json`. If the file has an `env` block
+already, add the lines to it. Claude Code does not expand `$HOME` or `~` here, so
+the path has to be written out:
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "grpc",
+    "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "unix:///Users/YOU/Library/Application Support/coffee-bar/metrics.sock",
+    "OTEL_EXPORTER_OTLP_METRICS_INSECURE": "true",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
+    "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
+    "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false"
+  }
+}
+```
+
+Sessions that you start after that are counted. The repository comes from the
+hooks, so wire those too.
+
+**Codex.** Turn on **Count Codex tokens** in Preferences. Codex cannot use a unix
+socket, so this opens port 8788 on 127.0.0.1, which nothing outside this Mac can
+reach. The lines for `~/.codex/config.toml` carry a secret that the switch made,
+and a request without it is refused:
+
+```toml
+[otel]
+exporter = "none"
+trace_exporter = "none"
+log_user_prompt = false
+metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:8788/v1/metrics", protocol = "binary", headers = { "x-coffee-bar-token" = "THE-SECRET-FROM-PREFERENCES" } } }
+```
+
+Codex sends these numbers to OpenAI when no such lines are there. With them it
+sends them to coffee-bar instead. If the port is taken, the panel says so, and
+Preferences lets you choose another one. Copy the lines again after that.
+
+What to know about the numbers:
+
+- The panel shows today. **Details…** shows up to 90 days, writes a CSV file, and
+  deletes everything.
+- Codex does not say which repository it works in, so it has one line of its own.
+- The battery is what the whole Mac lost while an agent worked, screen included.
+  It is not what the agent used. On a charger nothing is recorded.
+- Counts sent while coffee-bar does not run are lost. The agent does not wait for
+  them and does not report an error.
+- If your organisation manages the telemetry of Claude Code, or you send it to
+  somewhere else already, coffee-bar leaves that alone, counts nothing, and says
+  why in Preferences. It looks at your user settings and at managed settings. A
+  project whose own settings send telemetry elsewhere is not counted, and nothing
+  says so.
+
 ## Generic activity bridge
 
 Use `/event/activity` when your own launcher or automation can report agent

@@ -83,10 +83,22 @@ permission prompt it decides whether somebody can have answered it. It does not
 say which key or where, coffee-bar stores and sends none of it, and macOS asks
 for no permission because there is nothing in it to protect.
 
-This is a privacy commitment and it binds future work. Token accounting (M7)
-does not relax it: that design uses the OTLP metrics stream, which carries
-counters and attributes and no message content at all. The transcript-parsing
-route to token counts is rejected by design.
+**Token counts come from the metrics an agent sends, and never from a
+transcript.** Reading transcripts for them was rejected by design. A metrics
+message has no prompt and no reply in it. It does carry who you are: Claude Code
+puts your account email, your user ID and your organisation ID beside every
+number. coffee-bar keeps what is on a list and drops the rest where it is
+decoded. Of the metrics, it reads `claude_code.token.usage` and
+`codex.turn.token_usage`. Of what is attached to a number, it reads `type`,
+`token_type`, `model`, `query_source` and `session.id`. The session ID is used
+to find the repository and is never written.
+
+What it writes is `~/Library/Application Support/coffee-bar/tokens.json`, mode
+`0600`: a count per day, tool, model, repository, kind of token and part of the
+agent, and the battery that went meanwhile, for 90 days. It writes nothing until
+you set the counting up, and **Delete all** in the details removes it.
+
+This is a privacy commitment and it binds future work.
 
 If you find code that reads transcript content, that is a vulnerability under
 this policy. Report it.
@@ -169,12 +181,29 @@ period and the timestamp are on the surface rather than only in this file.
 If you find a second outbound request, or an identifier on this one, that is a
 vulnerability under this policy. Report it.
 
-**It does open one socket, and it is not a network socket.** Ingest listens on a
-**unix domain socket** at `~/Library/Application Support/coffee-bar/ingest.sock`,
-mode `0600`, so hooks and the local activity bridge can post session events. A unix domain socket
-lives in the filesystem namespace: it has no address, no port and no route off
-this machine, and the file permissions are what stop another user reaching it.
-`IngestListener` holds an exclusive local file lock for the listener lifetime.
+**It opens sockets, and by default none of them is a network socket.** Ingest
+listens on a **unix domain socket** at
+`~/Library/Application Support/coffee-bar/ingest.sock`, mode `0600`, so hooks and
+the local activity bridge can post session events. A second one beside it,
+`metrics.sock`, takes the token counts of Claude Code. It exists only once your
+own Claude Code settings send them there. A unix domain socket lives in the
+filesystem namespace: it has no address, no port and no route off this machine,
+and the file permissions are what stop another user reaching it.
+
+**One port opens if you ask for it.** Codex cannot send its token counts to a
+unix socket. **Count Codex tokens** in Preferences opens a TCP port on 127.0.0.1,
+8788 unless you choose another. Nothing outside this Mac can reach it, but every
+program and every user on this Mac can, and so can a web page in your browser.
+So each request must carry a secret of 128 random bits, which coffee-bar makes
+when you turn the switch on and shows in the lines for your Codex settings. A
+request without it gets a 401 before its body is read, and a request that a
+browser sent is refused whatever it carries. Turning the switch off closes the
+port and discards the secret. The secret is in the preferences of coffee-bar and
+in `~/.codex/config.toml`, where any program that you run can read it. It guards
+a list of numbers and nothing else.
+
+Both unix sockets follow the same rules.
+`PrivateSocket` holds an exclusive local file lock for the listener lifetime.
 It records the socket identity in that locked file and calls `Darwin.connect`
 **against that same local path** before recovery. A full accept queue can also
 return `ECONNREFUSED`, so that error alone does not prove that an owner is dead.

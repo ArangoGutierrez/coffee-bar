@@ -267,7 +267,19 @@ with the formula and is not fixed by the decision above.
 The workflow is named `Release` but creates no GitHub Release. Left out deliberately as
 unrequested outward-facing scope.
 
-## What "managed settings present" means — DECIDED 2026-07-28
+## What "managed settings present" means: DECIDED 2026-07-28, REPLACED 2026-12-25
+
+**In force since 2026-12-25: content.** The token counter stays off for Claude
+Code when managed settings mention telemetry (any `OTEL_` variable,
+`CLAUDE_CODE_ENABLE_TELEMETRY` or `otelHeadersHelper`), or when they cannot be
+read. A managed file about something else does not turn it off.
+
+What changed is the evidence. The table below fears that coffee-bar writes
+telemetry settings which managed ones silently override. coffee-bar writes none:
+the user pastes them, and `TapWiringReader` reads every managed source again at
+each refresh and says in Preferences which names decided. So nothing breaks in
+silence, and a managed file about something else would have turned the counter off
+for no reason. The rest of this section is the earlier decision, kept as it was.
 
 **Decision: existence → `passive`. Any managed-settings file disables the Token Tap,
 whether or not it carries OTEL keys.**
@@ -316,7 +328,7 @@ job is to report, and the probe already emits `managedSettingsPresent` and
 `userSettingsHasOTEL` as separate evidence keys, so both signals survive in every
 report. M7 applies the rule at its own call site.
 
-**Binding on M7:** treat `managedSettingsPresent == true` as `passive`, regardless of
+**Binding on M7 until 2026-12-25:** treat `managedSettingsPresent == true` as `passive`, regardless of
 `userSettingsHasOTEL`. Tell the user the Tap is off and why. Do not cache the result —
 an MDM-managed machine can acquire managed settings at any time.
 

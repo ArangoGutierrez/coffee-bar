@@ -1058,9 +1058,11 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     }
     // A window that opens under the panel is a button that did nothing.
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" })
-    #expect(swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
+    let drawn = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
         .filter { !$0.isWhitespace }
-        .contains("dismiss()TokenDetailsWindow.shared.show(tokens)"))
+    #expect(drawn.contains("dismiss()TokenDetailsWindow.shared.show(tokens)"))
+    #expect(drawn.contains("iflettokens=model.tokens,tokens.isShown{"),
+            "the panel shows an empty section to somebody who counts nothing")
 }
 
 @Test func theInputReadingCountsEveryKindOfInput() throws {

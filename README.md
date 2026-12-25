@@ -65,6 +65,10 @@ local activity bridge. A timed manual hold is available for other apps.
   opening an app alone does not show that an agent is working.
 - Asks what it needs to know the first time it runs: whether to hold the
   display, where to put the battery floor, and which agent tools to listen for.
+- Counts the tokens that Claude Code and Codex report, by day and repository,
+  beside the battery the Mac lost while an agent worked. It counts nothing until
+  you [set it up](docs/QUICKSTART.md#optional-count-tokens). Cursor does not
+  report its tokens on this Mac.
 - Opens at login once you ask it to, and installs nothing until you do.
 - Says when a newer version is published. It downloads no update and never
   replaces itself.

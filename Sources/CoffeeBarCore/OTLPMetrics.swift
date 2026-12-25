@@ -25,8 +25,8 @@ public enum OTLPMetrics {
         public var unknownTokenMetrics: Set<String> = []
     }
 
-    private static let claudeMetric = "claude_code.token.usage"
-    private static let codexMetric = "codex.turn.token_usage"
+    static let claudeMetric = "claude_code.token.usage"
+    static let codexMetric = "codex.turn.token_usage"
     /// Codex sends every turn a second time under this name.
     private static let codexCopy = "codex.turn.v2.token_usage"
 
@@ -42,7 +42,7 @@ public enum OTLPMetrics {
     private static let codexRepeats: Set<String> = ["reasoning_output", "total"]
 
     /// The attributes that may be kept. Everything else is skipped unread.
-    private static let allowedAttributes: Set<String> = [
+    static let allowedAttributes: Set<String> = [
         "type", "token_type", "model", "query_source", "session.id",
     ]
 
