@@ -41,6 +41,14 @@ The same five replays are now tests, `h1` to `h5` in `SessionHold_test.swift`.
 | A6 | Medium | An interrupt or an API error sends no `Stop`, so the hold lasts up to 15 minutes after the work ended. `Interrupt` and `StopFailure` exist and are not wired. In a captured run, stopping a running call sent `Interrupt` and neither `PostToolUse` nor `Stop`. | Reproduced | `c5f5f23`, `395121b` |
 | A7 | Medium | Sessions live only in memory. After a relaunch, a long tool call is unheld until its next event. The chosen Serving position is lost too, so Off comes back as Auto. | Reported | `2092753` for the position. Sessions stay in memory: see [accepted risks](ACCEPTED-RISKS.md) |
 | A8 | Medium | Time asleep counts as silence. A live session can be retired on wake. | Reported | `0b6ebd6` |
+| A9 | Medium | Opening an agent, or typing `/compact` at an idle prompt, held the Mac for 15 minutes with nothing to do. Found while proving the fixes above on the built app. | Reproduced | `086b127` |
+| A10 | High | **`/clear` and `/resume` drop the hold on work that goes on.** Claude Code stays the same process and its background commands keep running. It reports the end of one session and the start of another. | Reproduced | `06056a6` |
+| A11 | Medium | A question from an MCP server looked like a tool call that runs, so an unanswered form held the Mac for up to 4 hours. | Reproduced | `06056a6` |
+
+A9 to A11 concern the fixes for A1 to A8. A review of those fixes confirmed 28 defects,
+A10 and A11 among them. All are fixed in `06056a6`, except two that no hook lets
+coffee-bar see. Those are in the [accepted risks](ACCEPTED-RISKS.md): work that an
+interrupted turn leaves behind, and a tool call whose end is never reported.
 
 ## Regressions in PR 154
 
