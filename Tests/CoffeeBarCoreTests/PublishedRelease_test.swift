@@ -15,11 +15,13 @@ struct PublishedReleaseTests {
 
     /// A checkout that announces 9.9.9, and a place that publishes `images`, name to content.
     private func check(latest: String = #"{"version": "9.9.9"}"#, stated: String? = digest,
+                       install: String = "", size: String = "5 bytes",
                        images: [String: String] = [:], curl: String? = nil) throws -> (run: ScriptRun, base: String) {
         try withTemporaryFolder { folder in
             let site = folder.appending(path: "site")
             try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
             try Data(latest.utf8).write(to: site.appending(path: "latest.json"))
+            try Data(install.utf8).write(to: site.appending(path: "install.html"))
             let row = stated.map { "| SHA-256 | `\($0)` |\n" } ?? ""
             try Data("""
                 # Changelog
@@ -29,6 +31,7 @@ struct PublishedReleaseTests {
                 | Fact | Value |
                 |---|---|
                 | File | `coffee-bar-9.9.9.dmg` |
+                | Size | \(size) |
                 \(row)
                 ## [9.9.8] \u{2013} 2026-12-24
 
@@ -116,6 +119,18 @@ struct PublishedReleaseTests {
         let run = try check(stated: nil, images: ["v9.9.9/coffee-bar-9.9.9.dmg": "image"]).run
         #expect(run.output == "error: CHANGELOG.md states no SHA-256 for 9.9.9\n")
         #expect(run.status == 1)
+    }
+
+    /// The pages are written before the image exists. What only the image can tell has this
+    /// word in its place until then.
+    @Test func aFactThatIsNotFilledInIsNotAnnounced() throws {
+        let images = ["v9.9.9/coffee-bar-9.9.9.dmg": "image"]
+        let page = try check(install: "<p>SET-AT-RELEASE KB</p>", images: images).run
+        #expect(page.output == "error: SET-AT-RELEASE is still in: site/install.html\n")
+        #expect(page.status == 1)
+        let both = try check(install: "SET-AT-RELEASE", size: "SET-AT-RELEASE", images: images).run
+        #expect(both.output == "error: SET-AT-RELEASE is still in: CHANGELOG.md site/install.html\n")
+        #expect(both.status == 1)
     }
 
     @Test(arguments: [#"{"version": "../9"}"#, #"{"version": ""}"#, "{}", ""])

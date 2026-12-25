@@ -24,6 +24,10 @@ VERSION="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9]+\.[0-9]+\.[0-9
     "${ROOT}/site/latest.json" | head -1)"
 [ -n "${VERSION}" ] || die "site/latest.json states no version"
 
+# The pages are written before the image exists, with this word where its size and digest go.
+UNFILLED="$(cd "${ROOT}" && grep -rl 'SET-AT-RELEASE' CHANGELOG.md site | sort | tr '\n' ' ')" || true
+[ -z "${UNFILLED}" ] || die "SET-AT-RELEASE is still in: ${UNFILLED% }"
+
 # Only inside the entry of this version: the next entry states the digest of another image.
 STATED="$(awk -v heading="## [${VERSION}]" '
     index($0, "## [") == 1 { inside = (index($0, heading) == 1) }

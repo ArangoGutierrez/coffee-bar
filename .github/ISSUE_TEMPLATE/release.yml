@@ -380,7 +380,13 @@ body:
               just the one you were looking at. `everyPageCarriesTheSameSidebar`
               requires the sidebar to be byte-identical everywhere, so a partial
               edit fails that guard as well as the version guard above.
-        - [ ] Update or add the DMG download link.
+        - [ ] Update the DMG download link and the size beside it on
+              `site/index.html` and `site/install.html`, and the SHA-256 on
+              `site/install.html`. While the image does not exist, write
+              `SET-AT-RELEASE` for the size and the digest, on the pages and in
+              the table of `CHANGELOG.md`. `pages.yml` refuses to deploy while that
+              word is left anywhere.
+        - [ ] Set the date of both headings to the day of the release.
         - [ ] Update `site/latest.json`. Every installed copy reads it and offers
               the version it names, so `pages.yml` refuses to deploy until the DMG
               of that version is public and has the digest `CHANGELOG.md` states:
