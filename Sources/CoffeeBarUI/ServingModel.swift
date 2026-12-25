@@ -1509,6 +1509,7 @@ public final class ServingModel {
         self.updates = updates
         self.loginItem = loginItem
         self.reading = reader.read()
+        self.controller = HoldController(intent: settings.standingPosition())
         // Read ONCE, here, and never again. `refresh()` runs every 30 seconds
         // and on every hook event; re-reading the store on each of those would
         // make an external write to the preferences move the user's control
@@ -1653,6 +1654,8 @@ public final class ServingModel {
 
     /// Bound to the panel's 3-way control. What the user ASKED FOR.
     ///
+    /// Off and Auto are stored, so they survive a restart. On is not.
+    ///
     /// This replaced a `serving: Bool` whose getter returned `isServing` — the
     /// actual hold — and whose setter wrote `newValue ? .serve : .stop`. Both
     /// halves were wrong once `.auto` existed:
@@ -1680,6 +1683,7 @@ public final class ServingModel {
         set {
             clearManualHold(restoringIntent: false)
             controller.userToggled(to: newValue)
+            settings.setStandingPosition(newValue)
             refresh()
         }
     }

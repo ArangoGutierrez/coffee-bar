@@ -222,6 +222,16 @@ public enum SettingsKey {
     /// `theLaunchAtLoginKeyStringNeverChangesAndCollidesWithNothing` holds the
     /// string itself and pins it apart from every other key here.
     public static let launchAtLogin = "launchAtLogin"
+
+    /// Where the user left the Serving control, when that was Off or Auto.
+    ///
+    /// Absent means Auto, which is what the product ships in. On is never stored:
+    /// it is a request for now, and a Mac that comes back from a restart already
+    /// held awake is holding for nobody.
+    ///
+    /// A list with one `UserIntent` raw value in it, so that this setting needs no
+    /// fourth type in the store.
+    public static let standingPosition = "standingPosition"
 }
 
 /// Where a user preference is kept.
@@ -313,6 +323,21 @@ extension SettingsStoring {
     /// sees a change where nothing changed.
     public func setSelectedAgentTools(_ tools: Set<AgentTool>) {
         setStringArray(tools.map(\.rawValue).sorted(), forKey: SettingsKey.agentTools)
+    }
+
+    /// The position to start in.
+    ///
+    /// Only an exact `stop` is Off. Anything this build cannot read gives Auto,
+    /// because nothing in it says that the user asked for Off.
+    public func standingPosition() -> UserIntent {
+        stringArray(forKey: SettingsKey.standingPosition) == [UserIntent.stop.rawValue]
+            ? .stop : .auto
+    }
+
+    /// Records Off or Auto. On is not a position to come back to.
+    public func setStandingPosition(_ position: UserIntent) {
+        guard position != .serve else { return }
+        setStringArray([position.rawValue], forKey: SettingsKey.standingPosition)
     }
 }
 

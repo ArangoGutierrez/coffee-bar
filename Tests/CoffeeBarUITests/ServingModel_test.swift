@@ -3549,3 +3549,56 @@ private final class SafetyClock: @unchecked Sendable {
     model.refresh()
     #expect(model.interruptAdvice == nil)
 }
+
+// MARK: - Off and Auto survive a restart
+
+/// The app, started again over the same preferences.
+@MainActor
+private func relaunched(over settings: FakeSettings, percent: Int = 80) -> ServingModel {
+    ServingModel(holder: SpyHolder(), reader: FakeReader(source: .battery, percent: percent),
+                 health: fixtureHealth(), settings: settings)
+}
+
+@MainActor
+@Test func offAndAutoSurviveARestartAndOnDoesNot() {
+    // Named bug this catches: audit A7. A user who chose Off found Auto after
+    // the next login, and the Mac stayed awake for agents they had ruled out.
+    let settings = FakeSettings()
+    relaunched(over: settings).intent = .stop
+    #expect(relaunched(over: settings).intent == .stop)
+
+    // On is a request for now. After a restart it is the position it came from.
+    relaunched(over: settings).intent = .serve
+    #expect(relaunched(over: settings).intent == .stop)
+
+    relaunched(over: settings).intent = .auto
+    #expect(relaunched(over: settings).intent == .auto)
+    relaunched(over: settings).intent = .serve
+    #expect(relaunched(over: settings).intent == .auto)
+}
+
+@MainActor
+@Test func onlyAClickOnThePositionIsRemembered() {
+    // Launch, a manual hold and its end, and a hold the battery floor cancels
+    // all move or read the position, and the user chose none of them.
+    let settings = FakeSettings()
+    let model = relaunched(over: settings)
+    model.refresh()
+    model.startManualHold(for: 60)
+    model.endManualHold()
+    #expect(settings.stringArray(forKey: SettingsKey.standingPosition) == nil)
+
+    let low = relaunched(over: settings, percent: 5)
+    low.intent = .serve
+    #expect(low.intent == .auto, "the floor did not cancel the hold, so nothing below is about that")
+    #expect(settings.stringArray(forKey: SettingsKey.standingPosition) == nil)
+}
+
+@MainActor
+@Test(arguments: [["serve"], ["paused"], [], ["stop", "auto"]] as [[String]])
+func aStoredPositionThisBuildCannotReadStartsAtAuto(_ stored: [String]) {
+    // A newer build or a hand edit wrote it. Auto is what the product ships in,
+    // and nothing in the value says that the user asked for Off.
+    let settings = FakeSettings([SettingsKey.standingPosition: stored])
+    #expect(relaunched(over: settings).intent == .auto)
+}

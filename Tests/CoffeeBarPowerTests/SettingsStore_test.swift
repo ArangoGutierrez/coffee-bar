@@ -631,6 +631,29 @@ struct SettingsStoreTests {
         #expect(SettingsKey.launchAtLogin != SettingsKey.lastUpdateCheck)
     }
 
+    @Test func theStandingPositionKeyStringNeverChangesAndCollidesWithNothing() {
+        // A renamed key puts a user who chose Off back on Auto. The neighbours
+        // that matter are the other lists of strings: a crossed read of those is
+        // a list and not `nil`.
+        #expect(SettingsKey.standingPosition == "standingPosition")
+        #expect(Set([SettingsKey.standingPosition, SettingsKey.demotableProcessNames,
+                     SettingsKey.agentTools, SettingsKey.lastUpdateVerdict]).count == 4)
+    }
+
+    @Test func aStandingPositionReadsBackFromTheRealStore() throws {
+        let suite = try throwawaySuite()
+        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
+
+        #expect(store.standingPosition() == .auto)
+        store.setStandingPosition(.stop)
+        #expect(store.standingPosition() == .stop)
+
+        // A bare string, as `defaults write` leaves it.
+        suite.defaults.set("stop", forKey: SettingsKey.standingPosition)
+        #expect(store.standingPosition() == .auto)
+    }
+
     @Test func anUnsetLaunchAtLoginReadsAsAbsentRatherThanAsAskedFor() throws {
         // The direction the whole of issue #48 rests on. `UserDefaults.bool(forKey:)`
         // answers `false` for a key nobody wrote, which happens to be the right
