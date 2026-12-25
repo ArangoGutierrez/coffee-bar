@@ -224,7 +224,10 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     let panel = try surfaceCode(named: "PanelView.swift")
     let prefs = try surfaceCode(named: "PreferencesView.swift")
 
-    for control in ["holdDisplayAwake", "batteryFloorPercent", "quietEverythingElse"] {
+    // `FloorSlider(` is the floor's control: Preferences and the quick start
+    // share it, and `bothSurfacesUseTheOneFloorSlider` holds that they do.
+    #expect(!panel.contains("batteryFloorPercent"), "the floor is still bound in the panel")
+    for control in ["holdDisplayAwake", "FloorSlider(model: model)", "quietEverythingElse"] {
         #expect(prefs.contains(control), "Preferences lost \(control)")
         #expect(!panel.contains(control), "\(control) is still in the panel")
     }
@@ -241,13 +244,18 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     //
     // Comment-stripped, for the reason the guard above states, and here the
     // negative half needs it most: the honest way to record this decision is a
-    // comment in `PreferencesView.swift` saying the view does NOT call
+    // comment in `FloorSlider.swift` saying the view does NOT call
     // `BatteryFloor.bounded`, and against raw text that sentence is what turns
     // the guard red.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
-    #expect(prefs.contains("BatteryFloor.permitted"))
-    #expect(prefs.contains("BatteryFloor.step"))
-    #expect(!prefs.contains("BatteryFloor.bounded"))
+    let slider = try surfaceCode(named: "FloorSlider.swift")
+    #expect(slider.contains("BatteryFloor.permitted"))
+    #expect(slider.contains("BatteryFloor.step"))
+    #expect(!slider.contains("BatteryFloor.bounded"))
+    #expect(slider.contains("model.floorReadout"), """
+        the readout states something other than the floor in force, which is \
+        issue #68: the stored setting is unbounded.
+        """)
+    #expect(!(try surfaceCode(named: "PreferencesView.swift")).contains("BatteryFloor.bounded"))
 
     // REACHABILITY is held by
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` below.
@@ -383,12 +391,12 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // passes over the mutation this guard exists to catch.
     let allowedNesting = [
         (needle: "$model.holdDisplayAwake", braces: 0, control: "the Display picker", enclosing: "nothing"),
-        (needle: "Slider(", braces: 1, control: "the Battery floor slider", enclosing: "its HStack row"),
+        (needle: "FloorSlider(model: model)", braces: 1, control: "the Battery floor slider", enclosing: "its HStack row"),
         // Issue #74's control, and its needle is the POLICY rather than
         // `Slider(` because `braceDepth(atFirst:)` takes the first match and the
-        // battery floor's slider is spelled first. `LidClosedHold.permitted`
+        // battery floor's `FloorSlider(` contains that text and comes first. `LidClosedHold.permitted`
         // sits in the `in:` argument, which is one brace — the `HStack` row —
-        // below the heading, exactly where the floor's `Slider(` sits. A
+        // below the heading, exactly where the floor's slider sits. A
         // `if false { Slider(… in: LidClosedHold.permitted …) }` in the VStack
         // lands one brace deeper and turns this red.
         (needle: "LidClosedHold.permitted", braces: 1, control: "the Lid-closed hold slider",
@@ -734,13 +742,13 @@ private func copyButtonLabel(in body: String) throws -> String {
         """)
 
     // Each anchor is the needle the control's own guard uses:
-    // `BatteryFloor.permitted` and `LidClosedHold.permitted` are how
+    // `FloorSlider(model: model)` and `LidClosedHold.permitted` are how
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` finds
     // the two sliders, and `lidClosedSummary` is the paragraph about the mode
     // itself — which since issue #71k is silent whenever the registered helper
     // is the one holding the machine, so it is also the one member of this
     // group whose height is not fixed.
-    let floorSlider = try #require(prefs.range(of: "BatteryFloor.permitted"),
+    let floorSlider = try #require(prefs.range(of: "FloorSlider(model: model)"),
                                    "the Battery floor slider is gone from the window")
     let holdSlider = try #require(prefs.range(of: "LidClosedHold.permitted"),
                                   "the Lid-closed hold slider is gone from the window")

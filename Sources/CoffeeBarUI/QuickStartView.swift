@@ -70,32 +70,9 @@ public struct QuickStartView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // Built OVER `BatteryFloor.permitted`, so this page holds no
-                // bound of its own. It does not call `BatteryFloor.bounded` and
-                // must not: bounding lives at `PowerInputs.init`, and a third
-                // site is one value corrected in three places by rules that can
-                // disagree. Constructing the control over the range makes an
-                // out-of-range position unreachable rather than corrected.
-                //
-                // `floorReadout` and not `floorLabel(for:)` on the stored
-                // setting, for the reason `PreferencesView` gives: the stored
-                // value is unbounded, so a readout built from it would state a
-                // floor the product does not enforce (issue #68). The model
-                // hands over a finished string, which leaves no number here to
-                // pick the wrong one of.
-                HStack {
-                    Slider(
-                        value: Binding(
-                            get: { Double(model.batteryFloorPercent) },
-                            set: { model.batteryFloorPercent = Int($0) }
-                        ),
-                        in: Double(BatteryFloor.permitted.lowerBound)
-                            ... Double(BatteryFloor.permitted.upperBound),
-                        step: Double(BatteryFloor.step)
-                    )
-                    Text(model.floorReadout)
-                        .monospacedDigit()
-                }
+                // The control Preferences uses, so the two apply the floor by
+                // the same rule.
+                FloorSlider(model: model)
 
                 Text(ServingModel.quickStartToolsQuestion)
                     .font(.caption)

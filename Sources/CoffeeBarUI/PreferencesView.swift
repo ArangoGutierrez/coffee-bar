@@ -84,42 +84,12 @@ public struct PreferencesView: View {
                     Text(ServingModel.displayLabel(for: true)).tag(true)
                 }
 
-                // A SLIDER, and the segmented picker it replaces is why. The
+                // A SLIDER, and the segmented picker it replaced is why. The
                 // permitted range and step derive nine positions, and nine
-                // segments across 260pt is unreadable — the defect this task
-                // exists to close.
-                //
-                // Built OVER `BatteryFloor.permitted`, so this view holds no
-                // bound of its own. It does not call `BatteryFloor.bounded`
-                // and must not: bounding lives at `PowerInputs.init` and in
-                // `WatchdogDecision`, and a third site is one value corrected
-                // in two places by rules that can disagree. Constructing the
-                // control over the range makes an out-of-range position
-                // unreachable rather than corrected, which is the stronger
-                // guarantee — there is nothing to correct.
-                // `theFloorSliderIsBuiltOverThePolicyAndAddsNoSecondBoundingSite`
-                // holds both halves.
+                // segments across 260pt is unreadable.
                 HStack {
                     Text("Battery floor")
-                    Slider(
-                        value: Binding(
-                            get: { Double(model.batteryFloorPercent) },
-                            set: { model.batteryFloorPercent = Int($0) }
-                        ),
-                        in: Double(BatteryFloor.permitted.lowerBound)
-                            ... Double(BatteryFloor.permitted.upperBound),
-                        step: Double(BatteryFloor.step)
-                    )
-                    // A slider without a readout is unreadable; the picker it
-                    // replaces at least named its positions.
-                    //
-                    // `floorReadout` and not `floorLabel(for: batteryFloorPercent)`.
-                    // The stored setting is unbounded, so this line stated a
-                    // floor the product does not enforce — issue #68. The model
-                    // hands over a finished string, which leaves no number here
-                    // to pick the wrong one of.
-                    Text(model.floorReadout)
-                        .monospacedDigit()
+                    FloorSlider(model: model)
                 }
 
                 // Issue #74's control, and the only setting in this window that
