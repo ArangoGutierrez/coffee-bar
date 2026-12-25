@@ -665,3 +665,9 @@ private func session(_ state: SessionState) -> AgentSession {
     // the panel's first frame quote a number no decision has ever used.
     #expect(HoldController().floorInForce == BatteryFloor.default)
 }
+
+@Test func theControllerPassesTheLeasesOn() {
+    var controller = HoldController(intent: .auto)
+    #expect(controller.evaluate(powerSource: .ac, batteryPercent: 80, leases: 1).idleSleepAssertion)
+    #expect(!controller.evaluate(powerSource: .ac, batteryPercent: 80, leases: 0).idleSleepAssertion)
+}

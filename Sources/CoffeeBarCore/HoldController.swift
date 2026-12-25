@@ -294,6 +294,7 @@ public struct HoldController: Equatable, Sendable {
     public mutating func evaluate(powerSource: PowerSource,
                                   batteryPercent: Int?,
                                   holds: [SessionHold] = [],
+                                  leases: Int = 0,
                                   batteryFloorPercent: Int = BatteryFloor.default,
                                   holdDisplayAwake: Bool = false,
                                   assertionIsHeld: Bool = false) -> DesiredPowerState {
@@ -303,6 +304,7 @@ public struct HoldController: Equatable, Sendable {
         // floor is the machine being judged against right now".
         let inputs = PowerInputs(
             holds: holds,
+            leases: leases,
             powerSource: powerSource,
             batteryPercent: batteryPercent,
             userIntent: intent,
