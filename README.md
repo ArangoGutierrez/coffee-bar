@@ -33,8 +33,9 @@ local activity bridge. A timed manual hold is available for other apps.
 
 ## What it does
 
-- Under `Auto`, holds `PreventUserIdleSystemSleep`, bound to live agent session
-  state.
+- Under `Auto`, holds `PreventUserIdleSystemSleep` while an agent works: from
+  your prompt on, through a tool call that says nothing for hours, and after the
+  turn while a build or a subagent it left behind still runs.
 - Asks macOS for `NetworkClientActive` alongside it, so a held Mac is not left
   awake with its network clients dropped. **Awake but unreachable is the failure
   this exists to prevent.** It is a request and not a promise: macOS may decline
@@ -42,12 +43,14 @@ local activity bridge. A timed manual hold is available for other apps.
 - **Holds no display assertion by default.** Your screen sleeps normally while
   the work continues. A Display control in the Preferences window opts in when
   you do want the screen kept on.
-- Under `Auto`, releases when every agent is blocked on a human, not when a
-  timer expires.
-- Shows how many sessions are working, and which ones are waiting on you.
-- Retires a session whose agent crashed, so a dead process cannot pin the
-  machine awake forever.
-- A Serving switch with Off, Auto and On. Off prevents a wake hold.
+- Under `Auto`, releases as soon as every agent waits for your next message. A
+  permission prompt holds for 15 minutes, in case you are close.
+- Shows how many sessions are working, which ones are waiting on you, and which
+  ones have been silent for a while and still hold.
+- Every hold has [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), so
+  an agent that crashed cannot pin the machine awake forever.
+- A Serving switch with Off, Auto and On. Off prevents a wake hold. Off and Auto
+  survive a restart.
 - A 30-minute manual hold for apps without task hooks.
 - A battery floor: at or below 15% on battery, it releases its holds and asks
   the installed helper to restore its lid setting, in every Serving position. If

@@ -1986,3 +1986,88 @@ func theInterruptEntryIsPublishedWithTheVersionItNeeds(_ name: String) throws {
     #expect(after.contains(HookHealth.interruptNeedsVersion),
             "\(name) prints the Interrupt entry and never names \(HookHealth.interruptNeedsVersion) after it")
 }
+
+// MARK: - How long Auto holds
+
+/// One row of the table, as the events and conditions it describes.
+private struct SilenceRow {
+    let says: String
+    let events: [HookEvent]
+    var interrupts: Set<AgentTool> = []
+
+    static let all = [
+        SilenceRow(says: "A tool call started, and `Interrupt` is wired",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c")],
+                   interrupts: [.claudeCode]),
+        SilenceRow(says: "A tool call started, and `Interrupt` is not wired",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c")]),
+        SilenceRow(says: "The turn ended and left work running",
+                   events: [HookEvent(hookEventName: "Stop", sessionID: "s", runningBackgroundTasks: 1)]),
+        SilenceRow(says: "A permission prompt opened",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c"),
+                            HookEvent(hookEventName: "Notification", sessionID: "s",
+                                      notification: .permissionPrompt)]),
+        SilenceRow(says: "Anything else while the agent works",
+                   events: [HookEvent(hookEventName: "UserPromptSubmit", sessionID: "s")]),
+        SilenceRow(says: "The turn ended and nothing is running",
+                   events: [HookEvent(hookEventName: "Stop", sessionID: "s")]),
+    ]
+
+    /// What the shipped rule gives after those events, in the table's words.
+    func limit(on source: PowerSource) -> String {
+        let start = Moment(date: Date(timeIntervalSince1970: 0), awake: 0)
+        let sessions = events.reduce([AgentSession]()) {
+            SessionHub.apply(from: .claudeCode, $1, to: $0, at: start)
+        }
+        let holds = SessionHub.holds(sessions, under: HoldConditions(
+            awake: 0, powerSource: source, secondsSinceInput: 0, interruptsReported: interrupts))
+        switch holds.first?.remaining {
+        case nil: return "No hold"
+        case 3600: return "1 hour"
+        case let seconds? where seconds.truncatingRemainder(dividingBy: 3600) == 0:
+            return "\(Int(seconds / 3600)) hours"
+        case let seconds?: return "\(Int(seconds / 60)) minutes"
+        }
+    }
+}
+
+@Test func theTableOfLimitsOnSilenceIsWhatTheRuleGives() throws {
+    // The numbers are read off the rule, by feeding it the events each row
+    // describes. A constant compared with itself would pass over a row that
+    // names the wrong one.
+    let text = try surfaceText("docs/QUICKSTART.md")
+    let section = try #require(text.range(of: "## What Auto holds for\n"),
+                               "the quick start no longer says how long Auto holds")
+    let rows = text[section.upperBound...].components(separatedBy: "\n")
+        .drop { !$0.hasPrefix("|") }.prefix { $0.hasPrefix("|") }
+        .dropFirst(2)
+        .map { $0.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) } }
+
+    #expect(rows.map(\.first) == SilenceRow.all.map(\.says))
+    for (row, expected) in zip(rows, SilenceRow.all) {
+        #expect(row.dropFirst() == [expected.limit(on: .ac), expected.limit(on: .battery)],
+                "\(expected.says)")
+    }
+}
+
+@Test func theFieldsTheSecurityPolicyListsAreTheOnesTheDecoderReads() throws {
+    // Named bug this catches: a field added to the decoder and not to the
+    // promise about it. Both sides are read from the files.
+    let source = try surfaceText("Sources/CoffeeBarCore/HookEvent.swift")
+    var read: Set<String> = []
+    for block in try matches("enum CodingKeys: String, CodingKey \\{([\\s\\S]*?)\\}", in: source) {
+        for line in try matches("case ([^\\n]*)", in: block[1]).map({ $0[1] }) {
+            if let quoted = try matches("\"(\\w+)\"", in: line).first { read.insert(quoted[1]); continue }
+            line.split(separator: ",").forEach {
+                read.insert($0.trimmingCharacters(in: CharacterSet(charactersIn: " }")))
+            }
+        }
+    }
+    #expect(read.count >= 10, "found \(read.sorted()); the scan of the decoder is broken")
+
+    let policy = try surfaceText("SECURITY.md")
+    let start = try #require(policy.range(of: "From each hook payload it decodes"))
+    let end = try #require(policy.range(of: "\n\n", range: start.upperBound..<policy.endIndex))
+    let listed = Set(try matches("`(\\w+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
+    #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
+}

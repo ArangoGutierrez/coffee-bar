@@ -73,23 +73,27 @@ proving the victim is still demoted, then a later run clearing the bit.
 reports a process that stayed slow after a crash, or enumeration widens past
 `NSWorkspace` to reach headless processes.
 
-## Staleness is measured on a wall clock (audit id20)
+## Work that Auto cannot see (audit v0.4.0)
 
-**Behaviour.** `StalePolicy` subtracts wall-clock values. After a backward clock
-step no session can expire until the clock catches up, so the only automatic
-retirement of a crashed agent is suspended for the size of the step.
+**Behaviour.** Three kinds of work can lose their hold while they still run:
 
-**Why accepted.** The backstop is a safety net, not a primary path, and a
-backward step of that size on a developer machine is rare. `workingTimeout` was
-raised to 900 s in `7692934`, which is the change that actually mattered.
+- A background task started in a turn that is then interrupted. Only `Stop` lists
+  background tasks, and an interrupted turn sends none.
+- A tool call approved from a phone, once it has been silent for 15 minutes. No
+  hook reports an approval, and there was no input on this Mac to suggest one.
+- Any call that was open when coffee-bar restarted. Sessions are kept in memory
+  only, so that call holds nothing until its session sends another event.
 
-**Guard.** `Tests/CoffeeBarCoreTests/Staleness_test.swift:108`,
-`aBackwardClockDoesNotRetireAWorkingSession`, pins the suspended expiry, so the
-behaviour is recorded rather than assumed. The 900 s value is pinned at
-`Sources/CoffeeBarCore/StalePolicy.swift:30`.
+**Why accepted.** Each one needs a fact that no hook sends. The other direction is
+worse: to hold on a guess keeps a closed laptop awake in a bag for hours.
 
-**Reopen when.** coffee-bar ships to machines that sleep across timezone changes,
-or a user reports a hold that never released.
+**Guard.** `Tests/CoffeeBarCoreTests/SessionCalls_test.swift`,
+`anInterruptAndAnAPIErrorEndTheTurn`, and
+`Tests/CoffeeBarCoreTests/SessionHold_test.swift`,
+`aCallBesideAnUnansweredPromptDoesNotHoldForHours`, pin today's behaviour.
+
+**Reopen when.** An agent can ask for a hold itself, or a hook reports an approval
+or the tasks an interrupted turn leaves behind.
 
 ## The public history of `main` carries prose from a live session
 

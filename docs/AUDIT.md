@@ -29,17 +29,18 @@ no way to ask for anything, and nothing here frees memory.
 Auto is the default position and the reason the product exists. A replay of five
 agent lifecycles through the unmodified `CoffeeBarCore` gave the wrong answer in all
 five. The hook payloads behind A1 and A2 were captured from Claude Code 2.1.358.
+The same five replays are now tests, `h1` to `h5` in `SessionHold_test.swift`.
 
-| ID | Severity | Finding | Mark |
-|---|---|---|---|
-| A1 | High | **The hold drops when a turn ends with work still running.** `Stop` fires while background commands and subagents continue. Its payload lists them in `background_tasks`; the decoder discards the field, so the session becomes `awaitingInput` and the Mac may sleep under the job. | Reproduced |
-| A2 | High | **Generation is not protected.** `UserPromptSubmit` is absent from the Claude Code hook set the app asks users to install. From prompt to first tool call nothing is held. A text-only turn is never held. This includes turns the agent starts itself. | Reproduced |
-| A3 | Medium | **`PermissionDenied` is read backwards.** It fires when the auto mode classifier refuses a call, and the agent carries on. The app drops the hold and shows "waiting for permission". | Reproduced |
-| A4 | Medium | **A real permission prompt is invisible.** `Notification` with `permission_prompt` is not wired. The Mac is held for 15 minutes for nobody, and the session never appears under "Waiting on you". | Reproduced |
-| A5 | Medium | **A tool call longer than 15 minutes loses its hold.** `StalePolicy` assumes 600 s is the longest possible call. MCP tools and a raised `BASH_MAX_TIMEOUT_MS` exceed it. | Reproduced |
-| A6 | Medium | An interrupt or an API error sends no `Stop`, so the hold lasts up to 15 minutes after the work ended. `Interrupt` and `StopFailure` exist and are not wired. In a captured run, stopping a running call sent `Interrupt` and neither `PostToolUse` nor `Stop`. | Reproduced |
-| A7 | Medium | Sessions live only in memory. After a relaunch, a long tool call is unheld until its next event. The chosen Serving position is lost too, so Off comes back as Auto. | Reported |
-| A8 | Medium | Time asleep counts as silence. A live session can be retired on wake. | Reported |
+| ID | Severity | Finding | Mark | Fixed in |
+|---|---|---|---|---|
+| A1 | High | **The hold drops when a turn ends with work still running.** `Stop` fires while background commands and subagents continue. Its payload lists them in `background_tasks`; the decoder discards the field, so the session becomes `awaitingInput` and the Mac may sleep under the job. | Reproduced | `c5f5f23`, `0b6ebd6` |
+| A2 | High | **Generation is not protected.** `UserPromptSubmit` is absent from the Claude Code hook set the app asks users to install. From prompt to first tool call nothing is held. A text-only turn is never held. This includes turns the agent starts itself. | Reproduced | `395121b` |
+| A3 | Medium | **`PermissionDenied` is read backwards.** It fires when the auto mode classifier refuses a call, and the agent carries on. The app drops the hold and shows "waiting for permission". | Reproduced | `c5f5f23` |
+| A4 | Medium | **A real permission prompt is invisible.** `Notification` with `permission_prompt` is not wired. The Mac is held for 15 minutes for nobody, and the session never appears under "Waiting on you". | Reproduced | `c5f5f23`, `0b6ebd6`, `395121b` |
+| A5 | Medium | **A tool call longer than 15 minutes loses its hold.** `StalePolicy` assumes 600 s is the longest possible call. MCP tools and a raised `BASH_MAX_TIMEOUT_MS` exceed it. | Reproduced | `0b6ebd6` |
+| A6 | Medium | An interrupt or an API error sends no `Stop`, so the hold lasts up to 15 minutes after the work ended. `Interrupt` and `StopFailure` exist and are not wired. In a captured run, stopping a running call sent `Interrupt` and neither `PostToolUse` nor `Stop`. | Reproduced | `c5f5f23`, `395121b` |
+| A7 | Medium | Sessions live only in memory. After a relaunch, a long tool call is unheld until its next event. The chosen Serving position is lost too, so Off comes back as Auto. | Reported | `2092753` for the position. Sessions stay in memory: see [accepted risks](ACCEPTED-RISKS.md) |
+| A8 | Medium | Time asleep counts as silence. A live session can be retired on wake. | Reported | `0b6ebd6` |
 
 ## Regressions in PR 154
 

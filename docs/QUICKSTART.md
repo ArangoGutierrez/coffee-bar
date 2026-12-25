@@ -315,6 +315,33 @@ line appears while an agent works:
 `PreventUserIdleDisplaySleep`, named
 `"coffee-bar is keeping the display awake"`.
 
+## What Auto holds for
+
+An agent that crashes sends nothing, so under Auto it is silence that ends a
+hold. How much silence is allowed depends on the last thing a session reported:
+
+| The last thing a session reported | On power | On battery |
+|---|---|---|
+| A tool call started, and `Interrupt` is wired | 4 hours | 4 hours |
+| A tool call started, and `Interrupt` is not wired | 1 hour | 1 hour |
+| The turn ended and left work running | 4 hours | 1 hour |
+| A permission prompt opened | 15 minutes | 15 minutes |
+| Anything else while the agent works | 15 minutes | 15 minutes |
+| The turn ended and nothing is running | No hold | No hold |
+
+- Every event starts the time again, and time the Mac spends asleep does not
+  count. When two rows apply, the longer time does.
+- Work left running means a command or a subagent on this Mac. A cloud session
+  and a monitor do not count.
+- When a session has been silent for more than 15 minutes, the panel says why it
+  still holds and until when.
+- A permission prompt is under **Waiting on you** at once. Nothing reports that
+  you approved it. If somebody used the keyboard or the pointer of this Mac after
+  the prompt, coffee-bar takes the call as running. An approval from your phone
+  leaves no such trace, so that call holds for 15 minutes only.
+- Codex reports no interrupts, so its tool calls have the 1-hour limit. For
+  Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
+
 ## Optional: lid-closed mode
 
 The three steps above keep your Mac awake with the **lid open**. Closing the lid
@@ -493,4 +520,5 @@ machine to sleep sooner, or down if you are beside a charger. The floor governs 
 outranks the Display control — a screen held below the floor drains the battery
 faster than the hold the floor has just refused.
 
-Your choice is remembered across launches.
+Your choice is remembered across launches, and so is Serving when you leave it at
+Off or Auto. On is not.
