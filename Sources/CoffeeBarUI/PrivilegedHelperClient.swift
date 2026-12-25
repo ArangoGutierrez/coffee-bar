@@ -154,6 +154,9 @@ public enum HelperArmOutcome: Equatable, Sendable {
     case armed(seconds: Int)
     /// It did not. The sentence is the helper's own, or this layer's.
     case refused(String)
+    /// Nobody that this build trusts answered. The helper may have armed all the same,
+    /// so `ServingModel.afterReadingTheMac(_:)` asks the Mac before this is shown.
+    case unanswered(String)
 
     /// The line the window shows after a click.
     ///
@@ -193,7 +196,7 @@ public enum HelperArmOutcome: Equatable, Sendable {
             return "Lid-closed mode is armed for \(ServingModel.holdLabel(for: seconds)), "
                 + "and the display was put to sleep so you can close the lid. "
                 + "coffee-bar's helper is supervising it and will put the setting back."
-        case .refused(let reason):
+        case .refused(let reason), .unanswered(let reason):
             return reason
         }
     }
@@ -795,8 +798,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// day at most.
     public func arm(seconds: Int) async -> HelperArmOutcome {
         if let refusal = register() { return refusal }
+        return await Self.arm(over: PrivilegedHelperChannel(), seconds: seconds)
+    }
 
-        let channel = PrivilegedHelperChannel()
+    static func arm(over channel: PrivilegedHelperChannel, seconds: Int) async -> HelperArmOutcome {
         defer { channel.invalidate() }
 
         return await withCheckedContinuation { continuation in
@@ -807,9 +812,9 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 // connection reports it as an invalidation — so this is also
                 // the message a user sees if the helper on disk is not the one
                 // this app was built to trust.
-                resume.finish(.refused(Self.armUnanswered(error.localizedDescription)))
+                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
             }) else {
-                resume.finish(.refused("The helper is not reachable."))
+                resume.finish(.unanswered("The helper is not reachable."))
                 return
             }
 
@@ -821,15 +826,6 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 }
             }
         }
-    }
-
-    /// What the button says when nobody that this build trusts answers.
-    ///
-    /// `register()` leaves a job alone that is registered already, and an update of the
-    /// app does not replace a helper that runs. So the way out is to take it off first.
-    static func armUnanswered(_ reason: String) -> String {
-        unanswered(reason) + ". If an earlier version of coffee-bar installed it, choose "
-            + "\(ServingModel.removeHelperLabel) and arm again."
     }
 
     private static func unanswered(_ reason: String) -> String {
@@ -869,8 +865,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
         guard availability() == .registrable else {
             return .refused(HelperAvailability.unavailable.explanation)
         }
+        return await Self.revert(over: PrivilegedHelperChannel())
+    }
 
-        let channel = PrivilegedHelperChannel()
+    static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
 
         return await withCheckedContinuation { continuation in

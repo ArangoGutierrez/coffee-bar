@@ -4,7 +4,7 @@
 import Foundation
 import Testing
 import CoffeeBarCore
-import CoffeeBarPower
+@testable import CoffeeBarPower
 import CoffeeBarTestSupport
 @testable import CoffeeBarUI
 
@@ -340,9 +340,8 @@ private func modelForRemoval(log: RemovalLog,
         """)
 }
 
-// The helper of the 0.3.x images: it runs, this app does not trust it, and it was never
-// armed, because the same check refused the button. Without a way to take it off, the
-// button of a later version meets it again for ever.
+// The helper of the 0.3.x images: it runs, and this app does not trust it. Without a way
+// to take it off, the button of a later version meets it again for ever.
 
 @MainActor
 @Test func aHelperThatGivesNoAnswerIsRemovedWhenNothingIsHeld() async {
@@ -360,9 +359,9 @@ private func modelForRemoval(log: RemovalLog,
     let helper = FakeHelper(log: log, active: true, noAnswer: "not the one this build trusts")
     let model = modelForRemoval(log: log, helper: helper, sleepDisabled: true)
     #expect(await model.removeRegisteredHelper() == .refused(
-        "coffee-bar did not remove the helper, because the helper could not end its hold. Removing it now would "
-        + "leave the sleep setting where it is with nothing on this Mac able to put it back. "
-        + "not the one this build trusts"))
+        "coffee-bar did not remove the helper, because sleep is still turned off on this Mac. If the helper did "
+        + "that, only the helper puts it back, when its time is up. If you did, turn sleep on again with "
+        + "`sudo pmset -a disablesleep 0`, and remove the helper then. not the one this build trusts"))
     #expect(log.recorded == ["revert", "read SleepDisabled"])
 }
 
@@ -375,11 +374,76 @@ private func modelForRemoval(log: RemovalLog,
     #expect(log.recorded == ["revert", "read SleepDisabled"])
 }
 
-@Test @MainActor func whoeverArmsWithoutAnAnswerReadsWhatHelps() {
-    let said = PrivilegedHelperClient.armUnanswered("the connection was invalidated")
-    #expect(said == "The helper did not answer, or is not the one this build trusts: the connection was invalidated. "
-            + "If an earlier version of coffee-bar installed it, choose Remove the helper and arm again.")
-    #expect(said.contains(ServingModel.removeHelperLabel))
+/// A helper that does what it is asked, at the other end of a real connection.
+private final class HelperOfAnotherBuild: NSObject, LidClosedControl, NSXPCListenerDelegate, @unchecked Sendable {
+    let listener = NSXPCListener.anonymous()
+    private let lock = NSLock()
+    private var asked: [String] = []
+    var did: [String] { lock.withLock { asked } }
+
+    override init() {
+        super.init()
+        listener.delegate = self
+        listener.resume()
+    }
+    func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
+        lock.withLock { asked.append("arm \(ttlSeconds)") }
+        reply(ttlSeconds, nil)
+    }
+    func revert(reply: @escaping @Sendable (Bool, String?) -> Void) {
+        lock.withLock { asked.append("revert") }
+        reply(true, nil)
+    }
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: LidClosedControl.self)
+        connection.exportedObject = self
+        connection.resume()
+        return true
+    }
+    func channel() -> PrivilegedHelperChannel {
+        PrivilegedHelperChannel(over: NSXPCConnection(listenerEndpoint: listener.endpoint))
+    }
+}
+
+/// macOS checks who ANSWERS. The question has arrived by then, and the helper has done
+/// what it says. The process that runs this test is not signed as the helper is.
+@Test func aHelperThatThisBuildDoesNotTrustDoesWhatItIsAskedAndIsNotHeard() async {
+    let helper = HelperOfAnotherBuild()
+    let armed = await PrivilegedHelperClient.arm(over: helper.channel(), seconds: 60)
+    guard case .unanswered(let reason) = armed else { Issue.record("arming came to \(armed)"); return }
+    #expect(reason.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
+    #expect(helper.did == ["arm 60"])
+
+    let reverted = await PrivilegedHelperClient.revert(over: helper.channel())
+    guard case .unanswered(let why) = reverted else { Issue.record("reverting came to \(reverted)"); return }
+    #expect(why.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
+    #expect(helper.did == ["arm 60", "revert"])
+}
+
+@MainActor
+@Test(arguments: [
+    (true, "But sleep is turned off on this Mac now, so it stays awake with its lid closed. If an earlier version of "
+        + "coffee-bar installed the helper, choose Remove the helper, which ends that too, and arm again."),
+    (false, "If an earlier version of coffee-bar installed it, choose Remove the helper and arm again."),
+    (nil, "coffee-bar could not read whether sleep is turned off now. If an earlier version of coffee-bar "
+        + "installed the helper, choose Remove the helper and arm again."),
+])
+func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: String) async {
+    let log = RemovalLog()
+    let model = modelForRemoval(log: log, helper: FakeHelper(log: log, active: true), sleepDisabled: sleepDisabled)
+    let outcome = await model.afterReadingTheMac(.unanswered("Nobody answered: 4102"))
+    #expect(outcome.statusLine == "Nobody answered: 4102. " + says)
+    #expect(outcome.statusLine.contains(ServingModel.removeHelperLabel))
+    #expect(log.recorded == ["read SleepDisabled"])
+}
+
+@MainActor
+@Test func anAnswerThatWasHeardIsShownAsItIs() async {
+    let log = RemovalLog()
+    let model = modelForRemoval(log: log, helper: FakeHelper(log: log, active: true), sleepDisabled: true)
+    #expect(await model.afterReadingTheMac(.armed(seconds: 3600)) == .armed(seconds: 3600))
+    #expect(await model.afterReadingTheMac(.refused("no")) == .refused("no"))
+    #expect(log.recorded.isEmpty)
 }
 
 @MainActor

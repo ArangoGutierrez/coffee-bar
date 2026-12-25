@@ -2328,6 +2328,32 @@ public final class ServingModel {
     /// mode still works afterwards, by the `sudo` route it always worked by.
     nonisolated static let removeHelperLabel = "Remove the helper"
 
+    /// What a click on the arm button came to, with what the Mac says when nobody
+    /// answered it.
+    ///
+    /// The helper of the 0.3.x images arms when it is asked, and this build does not
+    /// hear it: macOS checks who sends the ANSWER. "It did not work" over a Mac that
+    /// stays awake in a bag is the one thing this window must not say.
+    ///
+    /// `register()` leaves a job alone that is registered already, and an update of the
+    /// app does not replace a helper that runs. So the way out is to take it off first,
+    /// which ends the hold as well: that helper does what `revert` asks, too.
+    public func afterReadingTheMac(_ outcome: HelperArmOutcome) async -> HelperArmOutcome {
+        guard case .unanswered(let reason) = outcome else { return outcome }
+        let earlier = "If an earlier version of coffee-bar installed "
+        switch try? await sleepHold.sleepIsDisabled() {
+        case true?:
+            return .refused("\(reason). But sleep is turned off on this Mac now, so it stays awake with its lid "
+                            + "closed. \(earlier)the helper, choose \(Self.removeHelperLabel), which ends that too, "
+                            + "and arm again.")
+        case false?:
+            return .refused("\(reason). \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
+        case nil:
+            return .refused("\(reason). coffee-bar could not read whether sleep is turned off now. "
+                            + "\(earlier)the helper, choose \(Self.removeHelperLabel) and arm again.")
+        }
+    }
+
     /// What the user is told when the HELPER refused to end its hold.
     ///
     /// The helper's own words are carried through, for the reason
@@ -2338,6 +2364,17 @@ public final class ServingModel {
         "coffee-bar did not remove the helper, because the helper could not end "
         + "its hold. Removing it now would leave the sleep setting where it is "
         + "with nothing on this Mac able to put it back. \(reason)"
+    }
+
+    /// What the user is told when the helper gave no answer and sleep is still off.
+    ///
+    /// It does not say who turned sleep off, because nobody knows: an answer that was
+    /// not heard says nothing about a hold, and the user can have done it by hand.
+    static func unansweredWhileHeldRefusal(_ reason: String) -> String {
+        "coffee-bar did not remove the helper, because sleep is still turned off on this "
+        + "Mac. If the helper did that, only the helper puts it back, when its time is up. "
+        + "If you did, turn sleep on again with `sudo pmset -a disablesleep 0`, and remove "
+        + "the helper then. \(reason)"
     }
 
     /// What the user is told when the machine is still held.
@@ -2403,10 +2440,9 @@ public final class ServingModel {
     /// that.
     ///
     /// **A helper that gives NO answer does not abort by itself.** The helper of the
-    /// 0.3.x images runs on after an update and this build does not trust it, so it can
-    /// neither be armed nor be asked. What decides then is the machine: with sleep not
-    /// disabled there is no hold to lose, and removing it is what lets the button
-    /// install the helper of this version.
+    /// 0.3.x images runs on after an update and this build does not trust its answers.
+    /// What decides then is the machine: with sleep not disabled there is no hold to
+    /// lose, and removing it is what lets the button install the helper of this version.
     ///
     /// **The verification READS THE MACHINE**, rather than believing the reply.
     /// The helper reports what it thinks it did, across a process boundary,
@@ -2448,7 +2484,7 @@ public final class ServingModel {
             // `await` releases the actor and the ORDER survives it untouched,
             // because the unregister below cannot start until this has answered.
             if try await sleepHold.sleepIsDisabled() {
-                return .refused(noAnswer.map(Self.revertRefusedRefusal) ?? Self.sleepStillHeldRefusal)
+                return .refused(noAnswer.map(Self.unansweredWhileHeldRefusal) ?? Self.sleepStillHeldRefusal)
             }
         } catch {
             return .refused(Self.sleepUnreadableRefusal(error))

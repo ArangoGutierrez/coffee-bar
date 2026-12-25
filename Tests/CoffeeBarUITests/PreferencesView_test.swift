@@ -1110,6 +1110,10 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
         the arm branch does not show the helper's own reply, so the sentence \
         after a click is composed somewhere no check reads, or not at all.
         """)
+    #expect(parts.closure.contains("letoutcome=awaitmodel.afterReadingTheMac("), """
+        the arm branch shows the reply without asking the Mac. A helper of 0.3.x \
+        arms and is not heard, and the window then says that nothing happened.
+        """)
     #expect(parts.closure.contains("case.copyCommand(letcommand):"), """
         the button's closure does not bind the command out of the action, so \
         whatever it copies is a second spelling built in this View.

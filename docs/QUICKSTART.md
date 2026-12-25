@@ -544,9 +544,13 @@ up, at the battery floor, and when the Mac gets too hot.
 ### On an unsigned build
 
 **Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
-refuses the helper that came with them. The button works from v0.4.0 on. If you
-approved the helper of one of these images, it goes on running after the update:
-choose **Remove the helper** once, and then **Arm lid-closed mode**.
+refuses the answer of the helper that came with them. Once that helper is approved,
+expect the window to say that it did not work while the Mac stays awake with its lid
+closed all the same, until the time you chose is up. `pmset -g` shows
+`SleepDisabled 1` then, and `sudo pmset -a disablesleep 0` ends it at once.
+
+The button works from v0.4.0 on. The helper of an earlier image goes on running after
+the update: choose **Remove the helper** once, and then **Arm lid-closed mode**.
 
 **The button copies the command instead**, and says so. A Homebrew install is
 unsigned by design: the formula compiles the source on your machine, so the bundle

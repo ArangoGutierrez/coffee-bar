@@ -343,8 +343,8 @@ public struct PreferencesView: View {
                             // an unavailable build twice over.
                             armingInFlight = true
                             Task {
-                                let outcome = await PrivilegedHelperClient()
-                                    .arm(seconds: model.holdInForce)
+                                let outcome = await model.afterReadingTheMac(
+                                    PrivilegedHelperClient().arm(seconds: model.holdInForce))
                                 helperStatus = outcome.statusLine
                                 armingInFlight = false
                             }
