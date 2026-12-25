@@ -822,6 +822,7 @@ private struct PublishedVersion: Decodable { let version: String }
 /// the version and `L` for its line, as in `0.3.x`.
 @Test(arguments: [
     ("README.md", "**Status: vX is released"),
+    ("README.md", "\nbuilds vX from source."),
     ("SECURITY.md", "| vL | Yes |"),
     ("SECURITY.md", "vX is the newest release, "),
     ("SECURITY.md", "\nvL line both get fixes."),
@@ -836,6 +837,12 @@ private struct PublishedVersion: Decodable { let version: String }
     ("site/install.html", "Both routes ship X."),
     ("site/privacy.html", "This page describes vX."),
     ("site/terms.html", "This page describes vX."),
+    ("site/index.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/install.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/docs.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/changelog.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/privacy.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/terms.html", "7. The DMG and the Homebrew tap both ship X."),
 ])
 func everyLineThatStatesTheReleaseNamesTheOneInLatestJSON(file: String, line: String) throws {
     let latest = try JSONDecoder().decode(
