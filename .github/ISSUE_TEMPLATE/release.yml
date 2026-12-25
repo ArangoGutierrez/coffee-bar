@@ -93,16 +93,15 @@ body:
 
         - [ ] `main` is clean and pushed — `git status -sb` shows no divergence.
         - [ ] The suite is green against the FINAL commit, not an earlier one.
-              Check the exit code, and check the suite count against THIS tree:
+              Check the exit code, and check that no test run ended early:
               ```
-              swift test; echo "rc=$?"                    # expect: rc=0
-              grep -rhoE '^@Suite' Tests --include='*.swift' | wc -l
+              log="$(mktemp)"; (set -o pipefail; swift test 2>&1 | tee "$log"); echo "rc=$?"   # expect: rc=0
+              scripts/check-test-log.sh "$log"            # expect: all finished and passed
               ```
-              The second command counts the suites the tree declares now, and
-              the `Test run with N tests in M suites passed` line must report the
-              same M. Do NOT compare against a count written into this template.
-              An earlier draft expected 4 suites; #14 took the tree to 11 and the
-              expectation was stale for every release after it.
+              `swift test` exits 0 when a test ends its own process, and then the
+              tests after it have not run. The script finds that. Do NOT compare
+              the number of tests or suites with one written down somewhere: it
+              is stale after the next change.
         - [ ] The signing key works. The suite skips this test, because it uses
               the private key in your keychain:
               ```
