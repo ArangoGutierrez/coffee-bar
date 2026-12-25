@@ -201,13 +201,13 @@ private final class WhileItStarts: DarwinBackgroundSetting, @unchecked Sendable 
 /// One process whose slow state comes back some time after it was taken away.
 private final class ComesBack: ProcessInspecting, DarwinBackgroundSetting, @unchecked Sendable {
     static let subject = ProcIdentity(pid: 5000, startedAtSeconds: 1_785_911_481, startedAtMicroseconds: 0)
-    private let after: TimeInterval, times: Int, hasProgram: Bool, takenOver: Bool
+    private let after: TimeInterval, times: Int, takenOver: Bool
     private(set) var given: [Date] = []
 
     /// - Parameter takenOver: whether the process ends after it was given back,
     ///   and another one gets its number.
-    init(after: TimeInterval, times: Int, hasProgram: Bool, takenOver: Bool = false) {
-        (self.after, self.times, self.hasProgram, self.takenOver) = (after, times, hasProgram, takenOver)
+    init(after: TimeInterval, times: Int, takenOver: Bool = false) {
+        (self.after, self.times, self.takenOver) = (after, times, takenOver)
     }
 
     var isSlow: Bool {
@@ -224,9 +224,9 @@ private final class ComesBack: ProcessInspecting, DarwinBackgroundSetting, @unch
     func processTable() -> ProcessTable { ProcessTable([ProcessTable.Entry(pid: 5000, parent: 1, path: "")]) }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard pid == 5000 else { return nil }
-        // 0x4000: it has started a program. 0x1_0000: somebody slowed it down.
+        // 0x1_0000: somebody slowed it down.
         return ProcSnapshot(pid: 5000, uid: getuid(), ppid: 1, pgid: 999_001, name: "cb-back",
-                            flags: 0x10 | (hasProgram ? 0x4000 : 0) | (isSlow ? 0x1_0000 : 0))
+                            flags: 0x4010 | (isSlow ? 0x1_0000 : 0))
     }
 }
 
@@ -242,35 +242,37 @@ private func recover(_ kernel: ComesBack) throws -> (report: RecoveryReport, kep
     return (report, try journal.load()?.entries.map(\.identity.pid) ?? [])
 }
 
-@Test func aProcessWithNoProgramYetIsWatchedForLonger() throws {
-    // It is fast at the first look, and slow again only later: on a busy Mac the
-    // program of a slow process takes its time to start.
-    let kernel = ComesBack(after: 0.008, times: 1, hasProgram: false)
+@Test func aProcessThatTakesLongToStartIsWatchedUntilThen() throws {
+    // It is fast at the first look, and slow again only later: a large program
+    // takes longer to start, and a busy Mac makes that longer still.
+    let kernel = ComesBack(after: 0.008, times: 1)
     let (report, kept) = try recover(kernel)
     #expect(report.restored == [5000] && report.failed.isEmpty && kept.isEmpty)
     #expect(kernel.given.count == 2)
     #expect(!kernel.isSlow)
 }
 
-@Test func aProcessThatStaysSlowIsNotCalledRestored() throws {
+@Test(arguments: [0, 0.001])
+func aProcessThatStaysSlowIsNotCalledRestored(after: TimeInterval) throws {
     // The call says that it worked, and nothing comes of it. The journal keeps
-    // the process, so that the next tick tries again.
-    let kernel = ComesBack(after: 0, times: .max, hasProgram: true)
+    // the process, so that the next tick tries again. Nor is it called restored
+    // when nobody looked after the last try.
+    let kernel = ComesBack(after: after, times: .max)
     let (report, kept) = try recover(kernel)
     #expect(report.failed == [5000] && report.restored.isEmpty && kept == [5000])
-    #expect(kernel.given.count == 6, "and the tries have an end")
+    #expect(kernel.given.count == 5, "and the tries have an end")
 }
 
 @Test func aSlowProcessThatTakesOverTheNumberMeanwhileStaysSlow() throws {
     // Somebody else slowed that one down, and it is not the one in the journal.
-    let kernel = ComesBack(after: 0, times: .max, hasProgram: true, takenOver: true)
+    let kernel = ComesBack(after: 0, times: .max, takenOver: true)
     let (report, kept) = try recover(kernel)
     #expect(kernel.given.count == 1)
     #expect(report.restored == [5000] && report.failed.isEmpty && kept.isEmpty)
 }
 
 @Test func aProcessThatStaysFastIsAskedOnce() throws {
-    let kernel = ComesBack(after: 0, times: 0, hasProgram: true)
+    let kernel = ComesBack(after: 0, times: 0)
     let (report, kept) = try recover(kernel)
     #expect(report.restored == [5000] && kept.isEmpty && kernel.given.count == 1)
 }

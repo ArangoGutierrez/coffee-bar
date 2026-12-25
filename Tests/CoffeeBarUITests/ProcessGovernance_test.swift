@@ -1336,7 +1336,10 @@ private extension ProcessGovernance {
             kernel.fork(snapshot(pid, "Worker", ppid: pid == 6_001 ? 5_101 : pid - 1))
         }
         governance.applicationCameToFront(musicPID)
-        #expect(kernel.restored == [musicPID, 5_101, 6_001, 6_002, 6_003, 6_004, 6_005])
+        #expect(kernel.restored == [musicPID, 5_101, 6_001, 6_002, 6_003, 6_004])
+        #expect(try pids(in: journal) == [6_005], "the next run goes on from there")
+        governance.restoreEverythingDemoted()
+        #expect(kernel.restored.suffix(5) == [6_005, 6_006, 6_007, 6_008, 6_009])
     }
 
     /// Numbers of processes and of coalitions start again with the Mac. Here somebody else

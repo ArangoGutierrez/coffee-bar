@@ -112,9 +112,10 @@ public struct ProcGovernor: Sendable {
     private let setter: any DarwinBackgroundSetting
     private let now: @Sendable () -> Date
 
-    /// How long `recover` waits before it reads a process again, in seconds. Five
-    /// times the longest that a start was measured to hide the state.
-    private static let timeToStart: TimeInterval = 0.005
+    /// How often, and how many seconds apart, `recover` reads again what it gave
+    /// back. Together 25 ms, seven times the longest start that was measured.
+    private static let looks = 5
+    private static let betweenLooks: TimeInterval = 0.005
 
     public init(policy: DemotionPolicy,
                 journal: any DemotionJournalStoring,
@@ -287,16 +288,16 @@ public struct ProcGovernor: Sendable {
     ///
     /// One of them can start another while this runs. So the children of what is
     /// back at full speed are looked for until none is found: from then on none
-    /// can be born slow. A program that starts them without an end is given up
-    /// after a few rounds.
+    /// can be born slow. What a program that starts them without an end has left
+    /// at the last look stays in the journal for the next run.
     ///
     /// **A restore can be lost.** When a process starts a program, macOS makes a
     /// new task, copies the state to it, and only then puts it in the place of
     /// the old one. A restore in between goes to the old task: the call says that
-    /// it worked, and the process is slow again a moment later. In 187 of 400
-    /// tries on macOS 26 it was, and the longest took 1 ms. So each process is
-    /// read again after `timeToStart`, and for longer while it has started no
-    /// program yet. One that is still slow at the end counts as `failed`.
+    /// it worked, and the process is slow again a moment later. On macOS 26 that
+    /// took 1 ms at most for a small program and 3.5 ms for one of 157 MB. So
+    /// each process is watched for `looks` times `betweenLooks`, and no last try
+    /// goes unseen: one that is slow at the last look counts as `failed`.
     ///
     /// - Parameters:
     ///   - table: who started whom, when the caller has just read it.
@@ -364,25 +365,27 @@ public struct ProcGovernor: Sendable {
             restored.removeAll { pid in lost.contains { $0.pid == pid } }
         }
 
-        for _ in 0..<5 where !fast.isEmpty {
-            Thread.sleep(forTimeInterval: Self.timeToStart)
+        var mayHaveChildren = true
+        for look in 1...Self.looks where !fast.isEmpty {
+            Thread.sleep(forTimeInterval: Self.betweenLooks)
             let lost = fast.filter(isSlowAgain)
-            // Part of a coalition can stay slow on purpose. Then being in it does
-            // not say from whom a process has its state, and only its parents do.
-            let stillSlow = Set(keep.compactMap(\.coalition))
-            let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
-            let late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
-            let haveStarted = fast.allSatisfy {
-                inspector.snapshot(of: $0.identity.pid)?.hasStartedAProgram != false
+            var late: [DemotionEntry] = []
+            if mayHaveChildren {
+                // Part of a coalition can stay slow on purpose. Then being in it does
+                // not say from whom a process has its state, and only its parents do.
+                let stillSlow = Set(keep.compactMap(\.coalition))
+                let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
+                late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
             }
-            if lost.isEmpty, late.isEmpty, haveStarted { break }
             forget(lost)
-            (lost + late).forEach(giveBack)
+            if look == Self.looks {
+                failed += (lost + late).map(\.identity.pid)
+                keep += lost + late
+            } else {
+                (lost + late).forEach(giveBack)
+                mayHaveChildren = !(lost + late).isEmpty
+            }
         }
-        let stillSlow = fast.filter(isSlowAgain)
-        forget(stillSlow)
-        failed += stillSlow.map(\.identity.pid)
-        keep += stillSlow
 
         try journal.replace(with: keep)
         return RecoveryReport(restored: restored, gone: gone, reused: reused,
