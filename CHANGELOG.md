@@ -93,10 +93,12 @@ want that.
   a limit on silence, and the panel names one that has been silent for more than
   15 minutes.
 - **The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.**
-  The helper is signed with the wrong identifier, so expect **Arm lid-closed mode** to
-  be refused there. Use the `sudo` commands with those, or update. If you approved
-  that helper, it goes on running after the update: choose **Remove the helper** once,
-  and then arm again. The build of an image now stops when that identifier is wrong.
+  The helper is signed with the wrong identifier, and the app refuses its answer only.
+  Expect **Arm lid-closed mode** to say there that it did not work while the Mac stays
+  awake with its lid closed all the same. `sudo pmset -a disablesleep 0` ends that. If
+  you approved that helper, it goes on running after the update: choose **Remove the
+  helper** once, and then arm again. The window now asks the Mac when it hears no
+  answer, and the build of an image stops when that identifier is wrong.
 - A second copy of coffee-bar can no longer take the socket from one that is only
   busy.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
