@@ -277,7 +277,10 @@ public enum SessionHub {
         case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
         case .clears: session.openCalls = []
         }
-        if let running = transition.backgroundTasks {
+        // A second copy of a start must not drop the work that the first one took
+        // over: the plugin and the settings file may both send the event.
+        let isRepeatedStart = before.state == .starting && state == .starting
+        if let running = transition.backgroundTasks, !isRepeatedStart {
             session.backgroundTasks = running
             session.backgroundIsGuess = false
         } else if changed, state == .awaitingInput, session.backgroundTasks > 0 {
