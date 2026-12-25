@@ -54,6 +54,23 @@ private struct ScratchPower: SleepDisabledControlling {
     func set(_ on: Bool) throws {}
 }
 
+/// Disables sleep, and then refuses to put it back.
+private final class OneWayPower: SleepDisabledControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var disabled = false
+    func isEnabled() throws -> Bool { lock.lock(); defer { lock.unlock() }; return disabled }
+    func set(_ on: Bool) throws {
+        guard on else { throw PowerControlError.commandFailed(exitCode: 1, stderr: "modelled") }
+        lock.lock(); disabled = true; lock.unlock()
+    }
+}
+
+/// Stays lit, so §8.3's abort does fire.
+private struct LitDisplay: DisplaySleepForcing {
+    func forceSleep() throws {}
+    func isDisplayAwake() -> Bool? { true }
+}
+
 /// A display that really does go dark, so §8.3's abort does not fire.
 private struct SleepingDisplay: DisplaySleepForcing {
     func forceSleep() throws {}
@@ -79,6 +96,8 @@ private func scratchJournalURL() throws -> URL {
 
 private func makeService(writeFailure: (any Error)? = nil,
                          supervisor: any WatchdogSupervising,
+                         power: any SleepDisabledControlling = ScratchPower(),
+                         display: any DisplaySleepForcing = SleepingDisplay(),
                          notifier: CapturingNotifier) throws -> LidClosedHelperService {
     let url = try scratchJournalURL()
     let journal = ScratchJournal(url: url, writeFailure: writeFailure)
@@ -91,12 +110,12 @@ private func makeService(writeFailure: (any Error)? = nil,
     return LidClosedHelperService(
         armService: ArmService(journal: journal,
                                reader: reader,
-                               power: ScratchPower(),
+                               power: power,
                                supervisor: supervisor,
-                               display: SleepingDisplay(),
+                               display: display,
                                displayVerifyDelay: 0),
         watchdog: WatchdogService(reader: reader,
-                                  power: ScratchPower(),
+                                  power: power,
                                   supervisor: supervisor,
                                   notifier: notifier,
                                   environment: SystemWatchdogEnvironment()),
@@ -166,6 +185,21 @@ private func armAndWait(_ service: LidClosedHelperService,
 
     #expect(answer.granted == 0)
     #expect(answer.error != nil)
+}
+
+@Test func theWindowIsToldWhenSleepIsStillDisabled() throws {
+    // The window shows this sentence as it arrives. `sleepNotRestored("…")` is
+    // a name in the source; the user has to learn that the Mac will not sleep.
+    let service = try makeService(supervisor: RegisteredJobSupervisor(),
+                                  power: OneWayPower(), display: LitDisplay(),
+                                  notifier: CapturingNotifier())
+    let answer = armAndWait(service, seconds: 3600)
+    #expect(answer.granted == 0)
+    let sentence = try #require(answer.error)
+    #expect(sentence.contains("Sleep is still disabled"))
+    #expect(!sentence.contains("sleepNotRestored"))
+    // What stopped the arm, and not the refusal that came after it.
+    #expect(sentence.contains("displayStayedAwake"))
 }
 
 @Test func theRegisteredJobArmsWhereTheLaunchdInstallerCouldNot() throws {

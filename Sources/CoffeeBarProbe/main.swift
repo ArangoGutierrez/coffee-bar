@@ -197,6 +197,13 @@ case .arm:
             the display stayed lit after it was told to sleep, so lid-closed \
             mode was aborted and sleep restored. Nothing is held.
             """, code: 75)   // EX_TEMPFAIL
+    } catch ArmError.sleepNotRestored(let reason) {
+        fail("""
+            could not arm: \(reason)
+            macOS then refused to restore sleep, so sleep is still disabled. \
+            The watchdog tries again every 5 seconds. To restore it by hand: \
+            sudo pmset -a disablesleep 0
+            """, code: 70)
     } catch {
         fail("could not arm: \(error)", code: 70)
     }

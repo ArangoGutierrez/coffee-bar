@@ -50,6 +50,9 @@ private struct RecordingPower: SleepDisabledControlling {
     let log: CallLog
     let state: StateBox
     var failOnSet: Bool = false
+    /// Fails `set(false)` and nothing else, for as long as it is true. A box,
+    /// so a test can let macOS recover between two ticks.
+    var refusesRestore = StateBox(false)
 
     final class StateBox: @unchecked Sendable {
         private let lock = NSLock()
@@ -68,7 +71,7 @@ private struct RecordingPower: SleepDisabledControlling {
 
     func set(_ on: Bool) throws {
         log.record("power.set(\(on))")
-        if failOnSet {
+        if failOnSet || (!on && refusesRestore.current) {
             throw PowerControlError.commandFailed(exitCode: 1, stderr: "modelled failure")
         }
         state.current = on
@@ -1042,6 +1045,131 @@ private func probeMainSource() throws -> String {
     #expect(try store.load() == nil, "the journal outlived the failed arm")
     #expect(log.calls.contains("watchdog.uninstall"),
             "the failed arm left the root daemon installed: \(log.calls)")
+}
+
+/// An `arm` whose last step fails, on a machine that then refuses to restore
+/// sleep, beside the watchdog that shares its journal and its power setting.
+private struct FailedRollback {
+    let log = CallLog()
+    let store: FileJournalStore
+    let power: RecordingPower
+    let supervisor: LaunchdModel
+    let notifier = RecordingNotifier()
+    let arm: ArmService
+    let watchdog: WatchdogService
+
+    init(root: URL, displayFails: Bool = true) {
+        let url = root.appending(path: "state/probe-journal.json")
+        store = FileJournalStore(url: url)
+        power = RecordingPower(log: log, state: .init(false), refusesRestore: .init(true))
+        supervisor = LaunchdModel(log: log)
+        arm = ArmService(
+            journal: store,
+            reader: GuardedJournalReader(url: url, requiredOwner: getuid(),
+                                         quarantineOnRefusal: false),
+            power: power, supervisor: supervisor,
+            display: RecordingDisplay(log: log, awakeAfterForcing: false, failOnForce: displayFails),
+            clock: { fixedNow }, monotonicClock: { fixedUptime },
+            bootSession: { fixedBootSession }, displayVerifyDelay: 0)
+        watchdog = WatchdogService(
+            reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
+            power: power, supervisor: supervisor, notifier: notifier,
+            environment: FakeEnvironment(), bootSession: { fixedBootSession })
+    }
+
+    func tick(after seconds: TimeInterval) throws -> WatchdogDecision {
+        try watchdog.evaluate(now: fixedNow.addingTimeInterval(seconds),
+                              monotonicNow: uptime(after: seconds), lastHeartbeat: nil)
+    }
+}
+
+@Test func aRollbackThatCannotRestoreSleepIsFinishedByTheWatchdog() throws {
+    // Named bug this catches: audit R4. The rollback ignored the refusal, then
+    // removed the watchdog and deleted the journal. Sleep stayed disabled, and
+    // nothing on the machine knew that it was or what to put back.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = FailedRollback(root: root)
+
+    #expect(throws: ArmError.self) { try rig.arm.arm(ttlSeconds: 8 * 3600) }
+    #expect(rig.power.state.current, "sleep was restored, so nothing below proves anything")
+    #expect(try rig.store.load()?.priorValue == false, "the only record of what to restore is gone")
+    #expect(rig.supervisor.isLoaded, "nothing is left running that could restore sleep")
+    // `install` replaces the job, and deletes its plist when that fails.
+    #expect(rig.log.calls.filter { $0 == "watchdog.install" }.count == 1)
+
+    // The next tick, not eight hours later: the user never got the hold.
+    #expect(throws: (any Error).self) { try rig.tick(after: 5) }
+    #expect(try rig.store.load() != nil)
+    #expect(rig.supervisor.isLoaded)
+    #expect(rig.notifier.posted.isEmpty, "announced a restore that did not happen")
+
+    rig.power.refusesRestore.current = false
+    #expect(try rig.tick(after: 10) == .revert(.ttlExpired))
+    #expect(!rig.power.state.current)
+    #expect(try rig.store.load() == nil)
+    #expect(!rig.supervisor.isLoaded)
+    #expect(rig.notifier.posted.count == 1)
+}
+
+@Test func aFailedRollbackSaysThatSleepIsStillDisabled() throws {
+    // `coffee-bar-probe arm` answers the errors it knows with "sleep restored.
+    // Nothing is held", which would be false here.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = FailedRollback(root: root)
+    let error = #expect(throws: ArmError.self) { try rig.arm.arm(ttlSeconds: 3600) }
+    guard case .sleepNotRestored = error else {
+        Issue.record("arm reported \(String(describing: error))")
+        return
+    }
+
+    let source = try probeMainSource()
+    let opened = try #require(source.range(of: "catch ArmError.sleepNotRestored"),
+                              "the probe has no answer of its own for this")
+    let handler = source[opened.upperBound...].prefix { $0 != "}" }
+    #expect(handler.contains("still disabled"))
+    #expect(!handler.contains("Nothing is held"))
+}
+
+@Test func aJournalThatVanishedIsWrittenAgainWhenSleepCannotBeRestored() throws {
+    // Both faults at once: something removed the journal and the job with it,
+    // and macOS refuses the restore. Keeping "the journal" would keep nothing.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = FailedRollback(root: root, displayFails: false)
+    // What a revert does, once: the second job finds the lock taken.
+    let supervisor = rig.supervisor
+    supervisor.runAtLoad = { [store = rig.store] in
+        supervisor.runAtLoad = nil
+        try? store.clear()
+        try? supervisor.uninstall()
+    }
+
+    #expect(throws: ArmError.sleepNotRestored("journalVanished")) { try rig.arm.arm(ttlSeconds: 3600) }
+    #expect(rig.power.state.current)
+    #expect(rig.supervisor.isLoaded)
+    #expect(try rig.store.load()?.priorValue == false)
+}
+
+@Test func anArmThatNeverDisabledSleepLeavesNothingBehind() throws {
+    // `pmset` fails for both directions and the setting never moved. Keeping a
+    // journal and a root daemon for that would supervise nothing.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = CallLog()
+    let url = root.appending(path: "state/probe-journal.json")
+    let store = FileJournalStore(url: url)
+    let service = ArmService(
+        journal: store,
+        reader: GuardedJournalReader(url: url, requiredOwner: getuid(), quarantineOnRefusal: false),
+        power: RecordingPower(log: log, state: .init(false), failOnSet: true),
+        supervisor: RecordingSupervisor(log: log), display: RecordingDisplay(log: log),
+        clock: { fixedNow }, monotonicClock: { fixedUptime }, displayVerifyDelay: 0)
+
+    #expect(throws: PowerControlError.self) { try service.arm(ttlSeconds: 3600) }
+    #expect(try store.load() == nil)
+    #expect(log.calls.contains("watchdog.uninstall"))
 }
 
 @Test func armRollsBackWhenTheWatchdogInstallFails() throws {
@@ -2181,6 +2309,45 @@ private func recordFromTheEarlierBoot() -> JournalRecord {
     #expect(try store.load()?.priorValue == false)
     #expect(!log.calls.contains("watchdog.uninstall"))
     #expect(notifier.posted.isEmpty)
+}
+
+@Test func aRefusedJournalThatCannotRestoreSleepIsTriedAgain() throws {
+    // Named bug this catches: audit R4, the other half. The file was moved aside
+    // BEFORE the restore was tried, so when macOS refused, the next tick read
+    // "nothing armed" and held sleep disabled for ever, while the message on
+    // screen said that sleep was restored.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = CallLog()
+    let url = root.appending(path: "state/probe-journal.json")
+    let store = RecordingJournal(log: log, inner: FileJournalStore(url: url))
+    try store.write(armedRecord(priorValue: true, ttlSeconds: 3600))
+    try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                          ofItemAtPath: url.deletingLastPathComponent().path)
+    let power = RecordingPower(log: log, state: .init(true), refusesRestore: .init(true))
+    let notifier = RecordingNotifier()
+    let service = WatchdogService(
+        reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
+        power: power, supervisor: RecordingSupervisor(log: log),
+        notifier: notifier, environment: FakeEnvironment())
+    func tick(_ seconds: TimeInterval) throws -> WatchdogDecision {
+        try service.evaluate(now: fixedNow.addingTimeInterval(seconds),
+                             monotonicNow: uptime(after: seconds), lastHeartbeat: nil)
+    }
+
+    #expect(throws: PowerControlError.self) { try tick(5) }
+    #expect(FileManager.default.fileExists(atPath: url.path), "the evidence was moved aside too soon")
+    #expect(!log.calls.contains("journal.quarantine"))
+    #expect(!log.calls.contains("watchdog.uninstall"))
+    #expect(notifier.posted.isEmpty, "announced a restore that did not happen: \(notifier.posted)")
+
+    power.refusesRestore.current = false
+    #expect(try tick(10) == .revert(.journalRefused))
+    #expect(!power.state.current)
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    #expect(log.calls.contains("journal.quarantine"), "the refused file was deleted, not kept as evidence")
+    #expect(log.calls.contains("watchdog.uninstall"))
+    #expect(notifier.posted.count == 1)
 }
 
 @Test func aRefusedJournalNotifiesBeforeTheBootoutThatEndsTheProcess() throws {

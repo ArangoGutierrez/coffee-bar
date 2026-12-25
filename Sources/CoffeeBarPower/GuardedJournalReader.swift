@@ -103,7 +103,7 @@ public struct GuardedJournalReader: Sendable {
     }
 
     /// Moves a refused journal aside, unless this reader only inspects.
-    private func quarantineIfPermitted() {
+    func quarantineIfPermitted() {
         guard quarantineOnRefusal else { return }
         _ = try? store.quarantine()
     }
@@ -146,6 +146,22 @@ public struct GuardedJournalReader: Sendable {
     /// and is never a refusal — a reader that threw for it would make every
     /// unarmed boot an incident.
     public func read() throws -> JournalRecord? {
+        try read(quarantining: true)
+    }
+
+    /// `quarantining: false` leaves a refused file in place, for a caller that
+    /// has to restore the setting before the evidence may move. That caller
+    /// finishes with `quarantineIfPermitted()`.
+    func read(quarantining: Bool) throws -> JournalRecord? {
+        do {
+            return try readGuarded()
+        } catch {
+            if quarantining { quarantineIfPermitted() }
+            throw error
+        }
+    }
+
+    private func readGuarded() throws -> JournalRecord? {
         let directory = url.deletingLastPathComponent()
 
         // Nothing has ever been armed on this machine. There is no path to
@@ -155,17 +171,11 @@ public struct GuardedJournalReader: Sendable {
         // Item 1: the whole ancestry, BEFORE anything reads the file. The
         // directory is judged even when the journal is absent, because a
         // group-writable state directory is where the next journal would land.
-        if let refusal = pathRefusal(directory.path) {
-            quarantineIfPermitted()
-            throw refusal
-        }
+        if let refusal = pathRefusal(directory.path) { throw refusal }
 
         // And the journal's own directory to the exact mode, which the
         // ancestry rule alone does not reach. See `requiredDirectoryMode`.
-        if let refusal = directoryModeRefusal(directory) {
-            quarantineIfPermitted()
-            throw refusal
-        }
+        if let refusal = directoryModeRefusal(directory) { throw refusal }
 
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
 
@@ -174,14 +184,11 @@ public struct GuardedJournalReader: Sendable {
         // followed to whatever it points at.
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
-            let failure = JournalRefusal.unreadablePath(path: url.path, errno: errno)
-            quarantineIfPermitted()
-            throw failure
+            throw JournalRefusal.unreadablePath(path: url.path, errno: errno)
         }
         let mode = info.st_mode & 0o7777
         let ownerWrong = info.st_uid != 0 && info.st_uid != requiredOwner
         guard !ownerWrong, mode == Self.requiredFileMode else {
-            quarantineIfPermitted()
             throw JournalRefusal.wrongOwnerOrMode(
                 path: url.path, uid: info.st_uid, mode: mode)
         }
@@ -191,7 +198,6 @@ public struct GuardedJournalReader: Sendable {
         } catch {
             // A corrupt journal is quarantined for the same reason an insecure
             // one is: it proves something was armed and cannot say what.
-            quarantineIfPermitted()
             throw JournalRefusal.corrupt(String(describing: error))
         }
     }

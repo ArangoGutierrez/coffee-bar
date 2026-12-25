@@ -72,6 +72,10 @@ public enum ArmError: Error, Equatable {
     /// it, so the arm is failed and rolled back rather than reported as
     /// success.
     case journalVanished
+    /// The arm failed and macOS then refused to restore sleep, so sleep is still
+    /// disabled. The journal and the watchdog stay, and the watchdog tries again
+    /// on every tick. Carries what stopped the arm.
+    case sleepNotRestored(String)
 }
 
 /// Enters lid-closed mode: journal, watchdog, power setting, display.
@@ -242,20 +246,47 @@ public struct ArmService: Sendable {
             // reads this file, so it is the only value a caller may announce.
             return confirmed.ttlSeconds
         } catch {
-            rollBack(to: record.priorValue)
-            throw error
+            throw rollBack(record, after: error)
         }
     }
 
-    /// Undoes everything step 1 committed to.
+    /// Undoes everything step 1 committed to, and answers with the error the
+    /// caller should see.
     ///
-    /// Every step is best-effort and none may abort the others: a rollback that
-    /// stopped at its first failure is how a machine keeps a held setting. The
-    /// original error is what reaches the caller.
-    private func rollBack(to priorValue: Bool) {
-        try? power.set(priorValue)
+    /// The journal and the watchdog go only once sleep is what it was. They are
+    /// the one record of what to restore and the one process that will try
+    /// again, so removing them after a refused restore left sleep disabled with
+    /// nothing on the machine that knew (audit R4). Past that point every step
+    /// is best-effort, and the original error is what reaches the caller.
+    private func rollBack(_ record: JournalRecord, after cause: any Error) -> any Error {
+        do {
+            try power.set(record.priorValue)
+        } catch {
+            // Refused, and it may still be right: `arm` can fail before the
+            // setting ever moved. Unreadable counts as not restored.
+            guard (try? power.isEnabled()) == record.priorValue else {
+                return handOver(record, after: cause)
+            }
+        }
         try? supervisor.uninstall()
         try? journal.clear()
+        return cause
+    }
+
+    /// Leaves the restore to the watchdog, which tries on every tick until macOS
+    /// agrees.
+    private func handOver(_ record: JournalRecord, after cause: any Error) -> any Error {
+        // Whatever removed the journal may have ended the job with it. In every
+        // other case the job is loaded, and `install` could only lose it.
+        if case ArmError.journalVanished = cause { try? supervisor.install() }
+        // One second, the shortest limit a record can carry, so the hold nobody
+        // got ends at the next tick and not when the requested time is up. If
+        // the write fails, the record from step 1 is still there.
+        try? journal.write(JournalRecord(
+            intent: record.intent, priorValue: record.priorValue, setAt: record.setAt,
+            setAtMonotonic: record.setAtMonotonic, bootSessionID: record.bootSessionID,
+            ttlSeconds: 1, armedBy: record.armedBy))
+        return ArmError.sleepNotRestored("\(cause)")
     }
 
     /// Advisory forensics only. SECURITY.md item 4: in this threat model the
@@ -406,7 +437,7 @@ public struct WatchdogService: Sendable {
 
     private func evaluateLocked(now: Date, monotonicNow: TimeInterval,
                                 lastHeartbeat: Date?) throws -> WatchdogDecision {
-        switch readJournal() {
+        switch try readJournal() {
         case .refused:
             return .revert(.journalRefused)
         case .nothingArmed:
@@ -519,7 +550,7 @@ public struct WatchdogService: Sendable {
     }
 
     private func revertLocked() throws -> Bool {
-        switch readJournal() {
+        switch try readJournal() {
         case .refused:
             return true          // something WAS armed, and it is now undone
         case .nothingArmed:
@@ -537,16 +568,23 @@ public struct WatchdogService: Sendable {
     /// `SleepDisabled` held forever, which is the exact failure §8.2 exists to
     /// prevent. The untrusted `priorValue` is discarded and the setting goes to
     /// `false` — the safe direction — rather than to a number an attacker may
-    /// have chosen. The reader has already quarantined the file.
+    /// have chosen.
+    ///
+    /// Restore FIRST, and everything else only once it worked. The file is moved
+    /// aside after that and not by the read, because moving it is what makes the
+    /// next tick see "nothing armed". When macOS refuses the restore this
+    /// throws, the file stays where it is, and the next tick refuses it and
+    /// tries again (audit R4).
     ///
     /// The cost is real: a user who genuinely had `disablesleep` set loses it.
     /// An untrusted file cannot tell us otherwise.
-    private func readJournal() -> JournalState {
+    private func readJournal() throws -> JournalState {
         do {
-            guard let record = try reader.read() else { return .nothingArmed }
+            guard let record = try reader.read(quarantining: false) else { return .nothingArmed }
             return .armed(record)
-        } catch {
-            try? power.set(false)
+        } catch let refusal {
+            try power.set(false)
+            reader.quarantineIfPermitted()
             try? reader.clear()
             // Notify BEFORE the bootout. `uninstall()` ends this process, so
             // anything sequenced after it never runs — and this notification is
@@ -554,7 +592,7 @@ public struct WatchdogService: Sendable {
             // sleep, in the one case where the journal was tampered with. Both
             // mutations the message describes are already done above, so it is
             // true at the moment it is posted.
-            notifier.notify("refused the journal and restored sleep: \(error)")
+            notifier.notify("refused the journal and restored sleep: \(refusal)")
             try? supervisor.uninstall()
             return .refused
         }
