@@ -98,20 +98,78 @@ private struct RecordingRunner: CommandRunning, @unchecked Sendable {
     #expect(throws: PowerControlError.self) { try c.isEnabled() }
 }
 
-@Test func setIssuesTheExactDisablesleepInvocation() throws {
-    let runner = RecordingRunner(result: CommandResult(
-        exitCode: 0, stdout: "", stderr: ""))
-    let c = PmsetSleepDisabledController(runner: runner)
-    try c.set(true)
-    #expect(runner.box.calls == [["/usr/bin/pmset", "-a", "disablesleep", "1"]])
+/// `pmset` as macOS ships it: a write that macOS refuses prints to standard
+/// output and EXITS 0. Read out of the binary's code on macOS 26.7.3, where
+/// `main` returns 0 on that path; nothing here runs the real one.
+final class PmsetDouble: CommandRunning, @unchecked Sendable {
+    var disabled: Bool
+    var refusesWrites = false
+    var unreadable = false
+    /// After this many calls every one fails, as when no process can start.
+    var worksFor = Int.max
+    /// How many reads after a write still show the old value.
+    var staleReads = 0
+    private var before = false
+    private(set) var calls: [[String]] = []
+
+    init(disabled: Bool = false) { self.disabled = disabled }
+
+    func run(_ executable: String, _ arguments: [String],
+             timeout: TimeInterval) throws -> CommandResult {
+        calls.append([executable] + arguments)
+        guard calls.count <= worksFor else {
+            return CommandResult(exitCode: 1, stdout: "", stderr: "no more processes")
+        }
+        if arguments == ["-g"] {
+            if unreadable { return CommandResult(exitCode: 1, stdout: "", stderr: "no answer") }
+            var shown = disabled
+            if staleReads > 0 { staleReads -= 1; shown = before }
+            return CommandResult(exitCode: 0, stdout: " SleepDisabled\t\(shown ? 1 : 0)\n", stderr: "")
+        }
+        guard arguments.starts(with: ["-a", "disablesleep"]) else {
+            return CommandResult(exitCode: 0, stdout: "", stderr: "")
+        }
+        if refusesWrites {
+            return CommandResult(exitCode: 0, stdout: "'pmset' failed to set the value.\n", stderr: "")
+        }
+        before = disabled
+        disabled = arguments.last == "1"
+        return CommandResult(exitCode: 0, stdout: "", stderr: "")
+    }
 }
 
-@Test func setFalseIssuesZero() throws {
-    let runner = RecordingRunner(result: CommandResult(
-        exitCode: 0, stdout: "", stderr: ""))
-    let c = PmsetSleepDisabledController(runner: runner)
-    try c.set(false)
-    #expect(runner.box.calls == [["/usr/bin/pmset", "-a", "disablesleep", "0"]])
+@Test(arguments: [true, false])
+func setIssuesTheExactInvocationAndReadsTheResultBack(on: Bool) throws {
+    let pmset = PmsetDouble(disabled: !on)
+    try PmsetSleepDisabledController(runner: pmset).set(on)
+    #expect(pmset.calls == [["/usr/bin/pmset", "-a", "disablesleep", on ? "1" : "0"],
+                            ["/usr/bin/pmset", "-g"]])
+}
+
+@Test func aWriteThatMacOSRefusesIsAnErrorAlthoughPmsetExitsZero() {
+    // Named bug this catches: `set` believed the exit code. The helper then
+    // cleared its journal, stopped its watchdog and announced that sleep was
+    // restored while it was still disabled.
+    let pmset = PmsetDouble(disabled: true)
+    pmset.refusesWrites = true
+    #expect(throws: PowerControlError.notApplied("'pmset' failed to set the value.")) {
+        try PmsetSleepDisabledController(runner: pmset, readBackPause: 0).set(false)
+    }
+}
+
+@Test func aSettingThatMovesAMomentLaterIsNotARefusal() throws {
+    let pmset = PmsetDouble(disabled: true)
+    pmset.staleReads = 3
+    try PmsetSleepDisabledController(runner: pmset, readBackPause: 0).set(false)
+    #expect(!pmset.disabled)
+}
+
+@Test func aWriteWhoseResultCannotBeReadIsAnError() {
+    let pmset = PmsetDouble(disabled: true)
+    pmset.unreadable = true
+    #expect(throws: PowerControlError.commandFailed(exitCode: 1, stderr: "no answer")) {
+        try PmsetSleepDisabledController(runner: pmset, readBackPause: 0).set(false)
+    }
 }
 
 @Test func setSurfacesFailureWithExitCodeAndStderr() {

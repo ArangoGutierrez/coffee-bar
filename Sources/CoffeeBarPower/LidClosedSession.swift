@@ -73,9 +73,18 @@ public enum ArmError: Error, Equatable {
     /// success.
     case journalVanished
     /// The arm failed and macOS then refused to restore sleep, so sleep is still
-    /// disabled. The journal and the watchdog stay, and the watchdog tries again
-    /// on every tick. Carries what stopped the arm.
-    case sleepNotRestored(String)
+    /// disabled. The journal stays, and so does the watchdog, which tries again on
+    /// every tick. Carries what stopped the arm, and whether a watchdog is there.
+    case sleepNotRestored(String, retrying: Bool)
+
+    /// What the user has to know then.
+    public static func restoreNotice(retrying: Bool) -> String {
+        "macOS then refused to restore sleep. Sleep is still disabled, and "
+            + (retrying
+               ? "coffee-bar tries again every 5 seconds."
+               : "nothing is left running that tries again. To restore it: "
+                 + "sudo coffee-bar-probe revert")
+    }
 }
 
 /// Enters lid-closed mode: journal, watchdog, power setting, display.
@@ -215,8 +224,18 @@ public struct ArmService: Sendable {
         // Step 1. Durable before anything else moves.
         try journal.write(record)
 
+        // Step 2: supervisor first. A failure here is not a rollback, because
+        // sleep has not moved. Trying to restore it could fail too, and that
+        // would keep a journal with nothing to act on it.
         do {
-            try supervisor.install()          // Step 2: supervisor first.
+            try supervisor.install()
+        } catch {
+            try? supervisor.uninstall()
+            try? journal.clear()
+            throw error
+        }
+
+        do {
             try power.set(true)               // Step 3.
             try display.forceSleep()
 
@@ -250,8 +269,8 @@ public struct ArmService: Sendable {
         }
     }
 
-    /// Undoes everything step 1 committed to, and answers with the error the
-    /// caller should see.
+    /// Undoes everything from step 1 on, and answers with the error the caller
+    /// should see.
     ///
     /// The journal and the watchdog go only once sleep is what it was. They are
     /// the one record of what to restore and the one process that will try
@@ -278,7 +297,10 @@ public struct ArmService: Sendable {
     private func handOver(_ record: JournalRecord, after cause: any Error) -> any Error {
         // Whatever removed the journal may have ended the job with it. In every
         // other case the job is loaded, and `install` could only lose it.
-        if case ArmError.journalVanished = cause { try? supervisor.install() }
+        var retrying = true
+        if case ArmError.journalVanished = cause {
+            do { try supervisor.install() } catch { retrying = false }
+        }
         // One second, the shortest limit a record can carry, so the hold nobody
         // got ends at the next tick and not when the requested time is up. If
         // the write fails, the record from step 1 is still there.
@@ -286,7 +308,7 @@ public struct ArmService: Sendable {
             intent: record.intent, priorValue: record.priorValue, setAt: record.setAt,
             setAtMonotonic: record.setAtMonotonic, bootSessionID: record.bootSessionID,
             ttlSeconds: 1, armedBy: record.armedBy))
-        return ArmError.sleepNotRestored("\(cause)")
+        return ArmError.sleepNotRestored("\(cause)", retrying: retrying)
     }
 
     /// Advisory forensics only. SECURITY.md item 4: in this threat model the

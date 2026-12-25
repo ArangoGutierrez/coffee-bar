@@ -78,11 +78,10 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
     public func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
         do {
             reply(try armService.arm(ttlSeconds: ttlSeconds), nil)
-        } catch ArmError.sleepNotRestored(let reason) {
+        } catch ArmError.sleepNotRestored(let reason, let retrying) {
             reply(0, """
-                Lid-closed mode did not start: \(reason). macOS then refused to \
-                restore sleep. Sleep is still disabled, and the helper tries again \
-                every 5 seconds.
+                Lid-closed mode did not start: \(reason). \
+                \(ArmError.restoreNotice(retrying: retrying))
                 """)
         } catch {
             // 0 rather than the requested value: a caller that read the seconds

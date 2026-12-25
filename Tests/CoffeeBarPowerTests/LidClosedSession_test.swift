@@ -126,6 +126,9 @@ private final class LaunchdModel: WatchdogSupervising, @unchecked Sendable {
     let log: CallLog
     private let lock = NSLock()
     private var loaded = false
+    /// `launchctl bootstrap` fails. The shipped installer has removed the old
+    /// job by then, so nothing is loaded.
+    var refusesInstall = false
 
     init(log: CallLog) { self.log = log }
 
@@ -140,7 +143,10 @@ private final class LaunchdModel: WatchdogSupervising, @unchecked Sendable {
 
     func install() throws {
         log.record("watchdog.install")
-        lock.lock(); loaded = true; lock.unlock()
+        lock.lock(); loaded = !refusesInstall; lock.unlock()
+        if refusesInstall {
+            throw PowerControlError.commandFailed(exitCode: 5, stderr: "modelled bootstrap failure")
+        }
         // `RunAtLoad`. The job starts as part of the bootstrap, not later.
         runAtLoad?()
     }
@@ -1128,8 +1134,18 @@ private struct FailedRollback {
     let opened = try #require(source.range(of: "catch ArmError.sleepNotRestored"),
                               "the probe has no answer of its own for this")
     let handler = source[opened.upperBound...].prefix { $0 != "}" }
-    #expect(handler.contains("still disabled"))
+    #expect(handler.contains("ArmError.restoreNotice(retrying: retrying)"))
     #expect(!handler.contains("Nothing is held"))
+}
+
+@Test func theNoticePromisesARetryOnlyWhenSomethingRetries() {
+    let watched = ArmError.restoreNotice(retrying: true)
+    let alone = ArmError.restoreNotice(retrying: false)
+    for notice in [watched, alone] { #expect(notice.contains("Sleep is still disabled")) }
+    #expect(watched.contains("every 5 seconds"))
+    #expect(!alone.contains("every 5 seconds"))
+    // `pmset` by hand would leave the journal, and that refuses every later arm.
+    #expect(alone.contains("sudo coffee-bar-probe revert"))
 }
 
 @Test func aJournalThatVanishedIsWrittenAgainWhenSleepCannotBeRestored() throws {
@@ -1146,10 +1162,121 @@ private struct FailedRollback {
         try? supervisor.uninstall()
     }
 
-    #expect(throws: ArmError.sleepNotRestored("journalVanished")) { try rig.arm.arm(ttlSeconds: 3600) }
+    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: true)) { try rig.arm.arm(ttlSeconds: 3600) }
     #expect(rig.power.state.current)
     #expect(rig.supervisor.isLoaded)
     #expect(try rig.store.load()?.priorValue == false)
+}
+
+@Test func aLostWatchdogIsNotCalledAWatchdogThatTriesAgain() throws {
+    // The vanished journal took the job with it, macOS refuses the restore, and
+    // the job cannot be loaded again. Nothing will retry, so nobody may be told
+    // that something does.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = FailedRollback(root: root, displayFails: false)
+    let supervisor = rig.supervisor
+    supervisor.runAtLoad = { [store = rig.store] in
+        supervisor.runAtLoad = nil
+        try? store.clear()
+        try? supervisor.uninstall()
+        supervisor.refusesInstall = true
+    }
+
+    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: false)) {
+        try rig.arm.arm(ttlSeconds: 3600)
+    }
+    #expect(rig.power.state.current)
+    #expect(!rig.supervisor.isLoaded)
+    #expect(try rig.store.load()?.priorValue == false, "`revert` needs the record")
+}
+
+/// `arm` and the watchdog over the shipped controller, because the doubles above
+/// throw where `pmset` exits 0 and changes nothing.
+private struct PmsetRig {
+    let pmset = PmsetDouble()
+    let store: FileJournalStore
+    let supervisor: LaunchdModel
+    let notifier = RecordingNotifier()
+    let arm: ArmService
+    let watchdog: WatchdogService
+
+    init(root: URL, installFails: Bool = false, displayFails: Bool = false) {
+        let url = root.appending(path: "state/probe-journal.json")
+        let log = CallLog()
+        store = FileJournalStore(url: url)
+        supervisor = LaunchdModel(log: log)
+        supervisor.refusesInstall = installFails
+        let power = PmsetSleepDisabledController(runner: pmset, readBackPause: 0)
+        arm = ArmService(
+            journal: store,
+            reader: GuardedJournalReader(url: url, requiredOwner: getuid(), quarantineOnRefusal: false),
+            power: power, supervisor: supervisor,
+            display: RecordingDisplay(log: log, awakeAfterForcing: false, failOnForce: displayFails),
+            clock: { fixedNow }, monotonicClock: { fixedUptime },
+            bootSession: { fixedBootSession }, displayVerifyDelay: 0)
+        watchdog = WatchdogService(
+            reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
+            power: power, supervisor: supervisor, notifier: notifier,
+            environment: FakeEnvironment(), bootSession: { fixedBootSession })
+    }
+
+    func tick(after seconds: TimeInterval) throws -> WatchdogDecision {
+        try watchdog.evaluate(now: fixedNow.addingTimeInterval(seconds),
+                              monotonicNow: uptime(after: seconds), lastHeartbeat: nil)
+    }
+}
+
+@Test func aRollbackThatCannotReadTheSettingKeepsTheJournal() throws {
+    // `pmset` reads, writes and confirms, and then does nothing at all. An
+    // unreadable setting is not a restored one.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = PmsetRig(root: root, displayFails: true)
+    rig.pmset.worksFor = 3
+
+    let error = #expect(throws: ArmError.self) { try rig.arm.arm(ttlSeconds: 3600) }
+    guard case .sleepNotRestored(_, retrying: true) = error else {
+        Issue.record("arm reported \(String(describing: error))")
+        return
+    }
+    #expect(rig.pmset.disabled, "sleep was restored, so nothing here proves anything")
+    #expect(try rig.store.load()?.priorValue == false)
+    #expect(rig.supervisor.isLoaded)
+}
+
+@Test func anInstallThatFailsLeavesNothingWhenNothingElseWorksEither() throws {
+    // Commands stop working after the first read. Sleep was never disabled, so
+    // there is nothing to restore. A journal kept here would supervise nothing
+    // and refuse every later arm.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = PmsetRig(root: root, installFails: true)
+    rig.pmset.worksFor = 1
+
+    let error = #expect(throws: (any Error).self) { try rig.arm.arm(ttlSeconds: 3600) }
+    #expect(!(error is ArmError), "says something about sleep, which never moved: \(String(describing: error))")
+    #expect(!rig.pmset.disabled)
+    #expect(try rig.store.load() == nil)
+}
+
+@Test func aRevertThatMacOSRefusesQuietlyIsTriedAgain() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = PmsetRig(root: root)
+    _ = try rig.arm.arm(ttlSeconds: 60)
+    #expect(rig.pmset.disabled)
+    rig.pmset.refusesWrites = true
+
+    #expect(throws: PowerControlError.self) { try rig.tick(after: 61) }
+    #expect(try rig.store.load() != nil)
+    #expect(rig.supervisor.isLoaded)
+    #expect(rig.notifier.posted.isEmpty, "announced a restore that did not happen")
+
+    rig.pmset.refusesWrites = false
+    #expect(try rig.tick(after: 66) == .revert(.ttlExpired))
+    #expect(!rig.pmset.disabled)
+    #expect(try rig.store.load() == nil)
 }
 
 @Test func anArmThatNeverDisabledSleepLeavesNothingBehind() throws {
