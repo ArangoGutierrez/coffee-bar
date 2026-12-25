@@ -236,6 +236,15 @@ three local files — the Claude Code managed settings, the user settings, and t
 Codex config — and looks for an OTLP endpoint that is already configured. It
 inspects files. It never contacts the endpoint it finds.
 
+`TapWiringReader` tells whether Claude Code sends its token counts to
+coffee-bar, and whether an organisation has decided about telemetry. It reads
+`~/.claude/settings.json`, `~/.claude/remote-settings.json`,
+`managed-settings.json` and `managed-settings.d` in
+`/Library/Application Support/ClaudeCode`, and the
+`com.anthropic.claudecode.plist` profiles in `/Library/Managed Preferences`. It
+keeps the names of telemetry settings and never a value, and it writes none of
+these files.
+
 ### It does not influence agent behaviour
 
 coffee-bar observes. It never returns a decision, a permission decision, or a

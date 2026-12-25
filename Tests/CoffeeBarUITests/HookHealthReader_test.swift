@@ -574,12 +574,16 @@ let pathReachingTokens = [
     // tempting and least examined — the user has three unwired files in front of
     // them and no idea what to do next — so the no-write line is held over this
     // surface from the day it lands rather than after somebody reaches for it.
+    // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
+    // reports its token counts here, and `TapSnippet.swift` prints the lines.
     #expect(knowsThePath.sorted() == ["HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
                                       "PreferencesView.swift",
                                       "QuickStartView.swift",
                                       "ServingModel.swift",
+                                      "TapSnippet.swift",
+                                      "TapWiringReader.swift",
                                       "TelemetryRecon.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
 }

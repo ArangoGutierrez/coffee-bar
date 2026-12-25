@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarCore
 import Foundation
 import Network
 
@@ -19,9 +20,6 @@ public enum OTLPReceiverError: Error, Equatable {
 /// from the user's own Codex settings, and one that a browser sent is refused
 /// whatever it carries. Nothing starts this until the user turns it on.
 public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
-
-    public static let path = "/v1/metrics"
-    public static let tokenHeader = "x-coffee-bar-token"
 
     /// Headers and body together. A Codex export measured 171 KB.
     static let maximumRequestBytes = 4 * 1024 * 1024
@@ -154,10 +152,10 @@ public final class LoopbackOTLPReceiver: OTLPReceiving, @unchecked Sendable {
         if request.value(ofHeader: "origin") != nil { return response("403 Forbidden") }
         // Before the path and the method, which would tell a stranger that
         // something is here.
-        guard matches(request.value(ofHeader: tokenHeader), token) else {
+        guard matches(request.value(ofHeader: TapSnippet.codexTokenHeader), token) else {
             return response("401 Unauthorized")
         }
-        guard request.requestTarget == path else { return response("404 Not Found") }
+        guard request.requestTarget == TapSnippet.codexPath else { return response("404 Not Found") }
         guard request.requestMethod == "POST" else {
             return response("405 Method Not Allowed", extra: "Allow: POST\r\n")
         }
