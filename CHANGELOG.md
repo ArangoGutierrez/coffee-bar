@@ -30,10 +30,11 @@ The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.4.0] – 2026-12-25
 
-This release is for the agent as much as for the person beside it. Auto follows
-the work and no longer the last event, an agent can ask for the Mac and read what
-it has to give, and when memory runs low the panel offers to make room. The
-tokens that Claude Code and Codex use are counted on this Mac, if you want that.
+This release repairs Auto, counts tokens, and lets an agent ask for what it needs.
+Auto follows the work and no longer the last event. An agent can ask for the Mac
+and read what it has to give, and when memory runs low the panel offers to make
+room. The tokens that Claude Code and Codex use are counted on this Mac, if you
+want that.
 
 ### Added
 
@@ -69,11 +70,11 @@ tokens that Claude Code and Codex use are counted on this Mac, if you want that.
 
 ### Changed
 
-- **At the battery floor coffee-bar can put the Mac to sleep.** It releases every
-  hold at once, in every mode. If nobody has used the Mac for 5 minutes, it shows
-  a 60-second countdown and then asks macOS to sleep. A key press or a pointer
-  move cancels it. Battery data that is missing or makes no sense ends the holds
-  as well.
+- **At the battery floor coffee-bar can put the Mac to sleep.** It releases what it
+  holds at once, in every mode, and asks its helper to end a lid-closed hold. If
+  nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then
+  asks macOS to sleep. A key press or a pointer move cancels it. Battery data that
+  is missing or makes no sense ends the holds as well.
 - **Off and Auto survive a restart.**
 - **Quiet everything else** uses the list under **Focus**, so it no longer needs a
   `defaults` command. It slows an app down with its helpers, gives an app its
@@ -93,8 +94,9 @@ tokens that Claude Code and Codex use are counted on this Mac, if you want that.
   15 minutes.
 - **The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.**
   The helper is signed with the wrong identifier, so expect **Arm lid-closed mode** to
-  be refused there. Use the `sudo` commands with those, or update. The build of an
-  image now stops when that identifier is wrong.
+  be refused there. Use the `sudo` commands with those, or update. If you approved
+  that helper, it goes on running after the update: choose **Remove the helper** once,
+  and then arm again. The build of an image now stops when that identifier is wrong.
 - A second copy of coffee-bar can no longer take the socket from one that is only
   busy.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
@@ -104,10 +106,10 @@ tokens that Claude Code and Codex use are counted on this Mac, if you want that.
 
 ### After the update
 
-If you pasted the hooks by hand, add six entries. The panel names what is missing,
-and **Copy hook snippet** in Preferences has all of them. `Interrupt` needs Claude
-Code 2.1.335, so leave it out before that. Or take the pasted hooks out and
-install the plugin.
+If you pasted the hooks by hand, add six entries. **Copy hook snippet** in
+Preferences has all of them. The panel names five of them if they are missing.
+`Interrupt` needs Claude Code 2.1.335, so leave it out before that, and only
+Preferences mentions it. Or take the pasted hooks out and install the plugin.
 
 If you use CoffeeBarCore as a library, rebuild: public cases and signatures
 changed. The release notes list them.
@@ -118,7 +120,7 @@ The 0.4.0 disk image:
 |---|---|
 | File | `coffee-bar-0.4.0.dmg` |
 | Size | SET-AT-RELEASE |
-| SHA-256 | SET-AT-RELEASE |
+| SHA-256 | `SET-AT-RELEASE` |
 | Architecture | Apple silicon (`arm64`) only |
 | Minimum macOS | 14.0 |
 | Signature | Developer ID Application, team `85FN4Z37V8` |

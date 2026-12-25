@@ -114,7 +114,8 @@
 <p>
 Move the controls and watch the decision change. The rows behind this bench are
 the shipped policy, embedded as data — the page holds no second copy of the
-rules it is describing.
+rules it is describing. Two things are not on the bench: a request from an agent
+holds as a working agent does, and so does a permission prompt for a while.
 </p>
 
 <form class="bench-controls" id="bench-controls" hidden>
@@ -197,7 +198,7 @@ moves it, and <a href="docs.html">the Docs page defines it</a>.
 <summary>The full decision table</summary>
 <div class="table-wrap">
 <table>
-<caption>The full decision table. Every combination of the four inputs, and what coffee-bar does with it. These 24 rows are the data the bench reads.</caption>
+<caption>The full decision table. Every combination of the four inputs on the bench, and what coffee-bar does with it. These 24 rows are the data the bench reads.</caption>
 <thead>
 <tr>
 <th scope="col">Serving</th>
@@ -279,7 +280,7 @@ assertion is held right now — not what your agents are doing, which is what th
 panel is for. These are the real glyphs, and they are monochrome on purpose:
 macOS tints template images to match your menu bar, so they stay legible on any
 wallpaper and in either appearance. A small dot on the cup means that the panel
-offers to make room for an agent.
+has an offer for you: to make room for an agent, or to open those apps again.
 </p>
 <div class="states">
   <div class="state">
@@ -310,13 +311,13 @@ offers to make room for an agent.
 <ul class="does">
   <li>Under <code>Auto</code>, holds <code>PreventUserIdleSystemSleep</code> while an agent works: from your prompt on, through a tool call that says nothing for hours, and while a build that it left behind still runs.</li>
   <li><strong>Holds no display assertion by default.</strong> The screen still sleeps while the work continues. A Display control in the Preferences window opts in when you do want the screen kept on.</li>
-  <li>Under <code>Auto</code>, releases when every agent waits for your next message. A permission prompt holds for 15 minutes, in case you are close.</li>
+  <li>Under <code>Auto</code>, releases when every agent waits for your next message and left nothing running. A permission prompt holds for 15 minutes, in case you are close, and longer if you use the Mac meanwhile.</li>
   <li>Shows how many sessions are working, and which ones are waiting on you.</li>
   <li>Every hold under <code>Auto</code> has an end, so an agent that crashed cannot pin the machine awake for ever.</li>
   <li><strong><a href="docs.html#agents">Lets an agent ask</a>.</strong> It can hold the Mac for up to 4 hours with a reason that you see, and read whether there is room for heavy work before it starts. You can revoke a request, and Off and the battery floor always win.</li>
   <li><strong><a href="docs.html#tokens">Counts the tokens</a></strong> that Claude Code and Codex report, on this Mac and only once you set it up.</li>
   <li><strong><a href="docs.html#room">Makes room</a>.</strong> When memory runs low while an agent works, the panel offers to quit apps that you listed and are not using, and to open them again afterwards. Nothing quits without a click.</li>
-  <li>Three positions — Off, Auto, On. <strong>Off is an absolute veto</strong> and outranks everything.</li>
+  <li>Three positions: Off, Auto, On. <strong>Off is an absolute veto</strong> on everything the app holds. Only an armed lid-closed mode goes on, because a helper holds that.</li>
   <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. When nobody is there it also puts the Mac to sleep, after 5 minutes without input and a 60-second countdown. The Preferences window lets you move the floor.</li>
 </ul>
 
@@ -340,8 +341,9 @@ assertion says, so holding it open means changing a system setting. coffee-bar
 asks macOS to install a small helper for that, and <strong>macOS runs the
 helper, not coffee-bar</strong> — only once you have approved it yourself under
 System Settings › General › Login Items &amp; Extensions. There is no prompt to
-dismiss and still no password. The Preferences window removes it again when you
-are done, ending the hold before it unregisters.
+dismiss and still no password. The hold lasts until its time is up, the battery
+runs low or the Mac gets hot. The Preferences window removes the helper again when
+you are done, ending the hold before it unregisters.
 <a href="docs.html">How lid-closed mode works</a>.
 </p>
 

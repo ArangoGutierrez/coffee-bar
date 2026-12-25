@@ -105,16 +105,16 @@ this page explains it.</p>
 <p>It holds a sleep assertion while a coding agent is working or has asked for it, or
 while you set it to <strong>On</strong>, so your Mac stays awake. Under
 <strong>Auto</strong> it releases that assertion when every agent is done or waits for
-your next message, and 15 minutes after a permission prompt that nobody answers. It
-holds no display assertion by default, so your screen still sleeps on its normal
-schedule.</p>
+your next message and has nothing running. An agent that falls silent in the middle of its
+work can hold your Mac for up to 4 hours. It holds no display assertion by default, so
+your screen still sleeps on its normal schedule.</p>
 <p><strong>It can put your Mac to sleep.</strong> On battery, at or below the battery
 floor, it releases its holds. If nobody has used the Mac for 5 minutes, it shows a
 60-second countdown and then asks macOS to sleep, even if another application keeps
 the Mac awake. A key press or a pointer move cancels that. Work that is running then
 stops until the Mac wakes. You can move the floor in Preferences, and quitting
 coffee-bar ends all of this.</p>
-<p>If you list apps that may make room, it can ask one of them to quit when you click,
+<p>If you list apps that may make room, it can ask them to quit when you click, several at once,
 and slow them down on battery while an agent works.</p>
 
 <h2 class="eyebrow">What coffee-bar does not do</h2>
@@ -127,7 +127,9 @@ and slow them down on battery while an agent works.</p>
       beside the app. The signed app registers that helper only when you arm the
       mode in Preferences and approve it in System Settings, and Preferences
       removes it again. Other builds install none: you arm the mode from your own
-      shell with sudo, and you can revert it the same way.</li>
+      shell with sudo, and you can revert it the same way. An armed mode goes on
+      when you choose Off or quit coffee-bar, until its time is up, the battery runs
+      low or the Mac gets hot.</li>
   <li>It does not read your agent conversations.</li>
   <li>It does not change what your agent does, and it never answers a prompt
       for you.</li>

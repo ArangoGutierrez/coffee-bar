@@ -331,7 +331,9 @@ hooks you already run.</p>
 ones out, or add the other six: <code>UserPromptSubmit</code>,
 <code>PostToolUseFailure</code>, <code>Notification</code>, <code>StopFailure</code>,
 <code>Interrupt</code> and <code>SessionEnd</code>. Without them the hold begins late,
-and it does not end when you stop the agent. The panel names what is missing.</p>
+and it does not end when you stop the agent. The panel names five of them if they are
+missing. Only Preferences mentions <code>Interrupt</code>, because Claude Code does not
+know it before 2.1.335.</p>
 
 <h2 class="eyebrow">First run</h2>
 
@@ -340,11 +342,12 @@ session, because the app creates the socket. If it does not run, the plugin says
 nothing, and the pasted hooks make Claude Code report an error on every event.</p>
 
 <p>Then open the panel and read its advisory lines. The panel names any hook it
-cannot find in <code>~/.claude/settings.json</code>, and it says separately when
+needs and cannot find in <code>~/.claude/settings.json</code>, and it says separately when
 this copy of coffee-bar is not listening on its socket. Those are two different
 questions, so the panel answers them on two different lines.</p>
 
-<p>coffee-bar has no Dock icon and no main window. Two windows open by themselves:
+<p>coffee-bar has no main window, and a Dock icon only while Preferences or the window
+with the token counts is open. Two windows open by themselves:
 a quick start at the first launch, and the countdown before coffee-bar puts the Mac
 to sleep on a low battery. Look for the cup at the right end of the menu bar, near the clock, and click it to open the panel. If
 you cannot see the cup, the app is almost certainly running: on a full menu bar

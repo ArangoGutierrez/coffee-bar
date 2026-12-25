@@ -103,7 +103,8 @@ reads on your Mac, what it keeps, where it listens and what leaves it.</p>
 <h2 class="eyebrow">What it reads</h2>
 <p><strong>About your agents.</strong> Hooks that you install yourself deliver session
 metadata over a local socket: what kind of event it is, which session and tool call it
-belongs to, and the folder it runs in. The plugin and the command
+belongs to, the name of the tool, how many commands or subagents still run, and the
+folder. The plugin and the command
 <code>coffeebar hook</code> also send the number and the start time of the process the
 agent runs in, so that coffee-bar notices when it ends. A request to stay awake says who
 asks, why, for how long, and which process it is for.</p>
@@ -121,13 +122,17 @@ manages Claude Code. Of those it keeps the names of telemetry settings and never
 value. It writes none of these files.</p>
 <p><strong>Token counts, if you set them up.</strong> The message in which an agent sends
 them also carries your account email, your user ID and your organisation ID. coffee-bar
-keeps the count, the kind of token, the model and the session, and discards the rest
-where it is decoded.</p>
-<p><strong>What else runs, only if you list an app that may make room.</strong> Then it
+keeps the count, the kind of token, the model, the session and which part of the agent
+asked, such as a subagent. It discards the rest where it is decoded.</p>
+<p><strong>What else runs, once you list an app that may make room.</strong> Then it
 reads which apps are open and which one is in front, and of each process its name, its
 owner, the path of its program, what started it, whether it is slowed down and whether it
 keeps the Mac awake. It never reads the arguments of a process, its windows or its
 memory.</p>
+<p>With nothing listed, two things remain. While Preferences is open, coffee-bar reads which
+apps are open, for the menu from which you add one. And when it starts and finds a socket
+that an earlier version left, it asks macOS whether any process of yours still holds that
+socket. It keeps nothing of either.</p>
 <p>It reads nothing else about you or your work. SECURITY.md in the repository names each
 field.</p>
 
@@ -135,23 +140,26 @@ field.</p>
 <p>Sessions and requests are in memory and are gone when coffee-bar quits. These files are
 in ~/Library/Application Support/coffee-bar, and only your account can read them:</p>
 <ul class="does">
-<li><code>tokens.json</code>, once you count tokens: a number per day, tool, model, repository and kind of token, and the battery that went meanwhile, for 90 days. A file that coffee-bar cannot read is set aside beside it for as long. Preferences deletes all of it.</li>
-<li><code>state/quit-apps.json</code>: the name, the identifier, the place and the process numbers of each app that it asked to quit for you, until the app runs again, you keep it open or you choose Leave closed.</li>
+<li><code>tokens.json</code>, once you count tokens: a number per day, tool, model, part of the agent, repository and kind of token, and the battery that went meanwhile, for 90 days. A file that coffee-bar cannot read is set aside beside it for as long. Preferences deletes all of it.</li>
+<li><code>state/quit-apps.json</code>: the name, the identifier, the place and the process numbers of each app that it asked to quit for you, and when, until the app runs again, you keep it open or you choose Leave closed.</li>
 <li><code>state/demotion-journal.json</code>: which processes it slowed down and how to undo that, until it is undone.</li>
 </ul>
 <p>Your settings, the apps you listed, the secret for Codex and the time of the last check
 for updates are in the preferences of the app, as with every app. Lid-closed mode keeps a
-record of its own, which belongs to the helper that macOS runs.</p>
+record of its own, which belongs to the helper that macOS runs. <strong>Open coffee-bar at
+login</strong> writes ~/Library/LaunchAgents/com.coffeebar.loginitem.plist, with the path of
+the app. Turning that off removes the file, and deleting the app does not.</p>
 
 <h2 class="eyebrow">Where it listens</h2>
 <ul class="does">
 <li><code>ingest.sock</code>, a unix socket that only your account can use. Hooks post events to it, and an agent can ask for time awake or read the status.</li>
 <li><code>metrics.sock</code>, a second one for the token counts of Claude Code. It exists only once your Claude Code settings send them there.</li>
-<li>Port 8788 on 127.0.0.1, only while <strong>Count Codex tokens</strong> is on in Preferences. Codex cannot use a socket. Nothing outside this Mac can reach the port, and a request without the secret is refused.</li>
+<li>Port 8788 on 127.0.0.1, or the one you choose, only while <strong>Count Codex tokens</strong> is on in Preferences. Codex cannot use a socket. Nothing outside this Mac can reach the port, and a request without the secret is refused.</li>
 </ul>
-<p>The status has the battery, the state of the Mac, how many sessions work or wait, and
-the requests with the reasons that agents gave. It names no session, no folder and no
-app. Every program that runs as you can ask for it, and so can read those reasons. An
+<p>The status has the battery, the state of the Mac, the position of the control, how many
+sessions work or wait, for which agent tools the hooks are wired, how many apps it offers
+to quit, and the requests: who asks, and the reason they gave. It names no session, no
+folder and none of the apps on your list. Every program that runs as you can ask for it. An
 agent that asks may pass the answer on to the company that runs its model, as it does
 with everything it reads.</p>
 

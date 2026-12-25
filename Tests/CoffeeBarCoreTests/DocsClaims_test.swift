@@ -2054,6 +2054,27 @@ private struct SilenceRow {
     }
 }
 
+/// The page of the site has fewer rows, and the same rule under them.
+@Test func theTableOfLimitsOnTheSiteIsWhatTheRuleGives() throws {
+    func limit(_ says: String) throws -> String {
+        let row = try #require(SilenceRow.all.first { $0.says == says }, "no row \"\(says)\"")
+        let power = row.limit(on: .ac), battery = row.limit(on: .battery)
+        return power == battery ? power : "\(power) on power, \(battery) on battery"
+    }
+    let page = try surfaceText("site/docs.html")
+    let table = try #require(try matches(
+        "<th scope=\"col\">The last thing a session reported</th>[\\s\\S]*?<tbody>([\\s\\S]*?)</tbody>", in: page).first)
+    let rows = try matches("<tr><td>(.*?)</td><td>(.*?)</td></tr>", in: table[1]).map { [$0[1], $0[2]] }
+    #expect(rows == [
+        ["A tool call started", "\(try limit("A tool call started, and `Interrupt` is wired")), or "
+            + "\(try limit("A tool call started, and `Interrupt` is not wired")) when the hook <code>Interrupt</code> is not wired"],
+        ["The turn ended and left work running", try limit("The turn ended and left work running")],
+        ["A permission prompt opened", try limit("A permission prompt opened")],
+        ["Anything else while the agent works", try limit("Anything else while the agent works")],
+        ["The turn ended and nothing is running", try limit("The turn ended and nothing is running")],
+    ])
+}
+
 @Test func theFieldsTheSecurityPolicyListsAreTheOnesTheDecoderReads() throws {
     // Named bug this catches: a field added to the decoder and not to the
     // promise about it. Both sides are read from the files.

@@ -686,11 +686,19 @@ private func newestReleaseSection(of text: String,
     #expect(digests == [try fact("SHA-256")])
 
     let size = try fact("Size")
-    let shown = size == "SET-AT-RELEASE" ? size : String(try #require(Int(size.prefix { $0 != " " })) / 1000)
+    let shown = size == "SET-AT-RELEASE" ? size : kilobytes(try #require(Int(size.prefix { $0 != " " })))
     for (name, page) in [("site/install.html", install), ("site/index.html", try surfaceText("site/index.html"))] {
         let sizes = try matches("<p class=\"dl-meta\">[^<]*? (\\S+?)&nbsp;KB ", in: page).map { $0[1] }
         #expect(sizes == [shown], "\(name) shows \(sizes) KB for an image of \(size)")
     }
+}
+
+/// As the Finder rounds it, and as the site showed 0.2.0.
+private func kilobytes(_ bytes: Int) -> String { String(Int((Double(bytes) / 1000).rounded())) }
+
+@Test func theSizeOnThePagesIsRounded() {
+    #expect(kilobytes(844_641) == "845")
+    #expect(kilobytes(1_059_046) == "1059")
 }
 
 /// The line for the plugin on the install page is the one the app prints.
@@ -705,8 +713,12 @@ private func newestReleaseSection(of text: String,
 /// It reads the page and not the app, so a new file or socket has to be added here by hand.
 @Test func thePrivacyPageNamesEveryPlaceTheAppListensAndWrites() throws {
     let page = try surfaceText("site/privacy.html")
+    let port = try #require(try matches("defaultCodexPort: Int \\{ (\\d+) \\}", in: surfaceText(
+        "Sources/CoffeeBarPower/SettingsStore.swift")).first)[1]
     for name in ["ingest.sock", "metrics.sock", "127.0.0.1", "tokens.json", "quit-apps.json",
-                 "demotion-journal.json", "for \(TokenLedger.daysKept) days"] {
+                 "demotion-journal.json", "for \(TokenLedger.daysKept) days",
+                 "~/Library/LaunchAgents/com.coffeebar.loginitem.plist",
+                 "Port \(port) on 127.0.0.1, or the one you choose"] {
         #expect(page.contains(name), "site/privacy.html does not name \(name)")
     }
 }

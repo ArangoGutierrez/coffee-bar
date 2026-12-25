@@ -159,12 +159,15 @@ policy.</p>
 
 <h3>Off</h3>
 <p>Off never holds. It is absolute, and neither an active session nor a request from an agent overrides it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
+<p>One thing goes on under Off: an armed <a href="#lid">lid-closed mode</a>. The helper
+holds that and not the app, so it lasts until its time is up or you remove the helper.</p>
 
 <h3>Auto</h3>
 <p>Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs.</p>
-<p>This is what the product is for. The sessions that hold the Mac are the ones the
-panel counts as working, so that line and the hold itself cannot disagree. A session
-that only opened holds nothing until somebody sends a prompt.</p>
+<p>This is what the product is for. The panel counts the sessions that work, and each of
+them holds the Mac. A session at a permission prompt holds it too, for a while, and is
+listed under Waiting on you instead. A session that only opened holds nothing until
+somebody sends a prompt.</p>
 
 <p>An agent that crashes does not say so, and under Auto silence therefore ends a hold too. How
 much silence is allowed depends on what the session said last:</p>
@@ -184,6 +187,10 @@ much silence is allowed depends on what the session said last:</p>
 </table>
 </div>
 
+<p>When two rows apply, the longer time does. A prompt therefore holds for longer than 15
+minutes when somebody used this Mac after it opened, because the call may run by then,
+and when an earlier turn left work running.</p>
+
 <p>Every event starts the time again, and time the Mac spends asleep does not count.
 When a session has been silent for more than 15 minutes, the panel says why it still
 holds and until when. With the plugin or <code>coffeebar hook</code>, the end of the
@@ -197,8 +204,8 @@ a quiet session list, so a hold you asked for does not end the moment the last
 session goes idle. The battery floor below still applies to it.</p>
 
 <p>For an app that has no hooks, <strong>Hold for 30 minutes</strong> in the panel does
-the same for a while and then goes back to the position before it. Off and Auto are
-remembered when coffee-bar restarts.</p>
+the same for a while and then goes back to Off or Auto, whichever you chose last. Those
+two are also what coffee-bar remembers when it restarts.</p>
 
 <h2 class="eyebrow">The Display control</h2>
 
@@ -237,7 +244,8 @@ there. After 5 minutes without a key press or a pointer move it shows a 60-secon
 countdown, and then it asks macOS to sleep, even if another app keeps the Mac awake.
 A key press or a pointer move cancels that, and a button in the window puts it off for
 15 minutes. This applies in Off, Auto and On. macOS can refuse, and then the panel says
-so.</p>
+so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
+helper is installed.</p>
 
 <p>At or below is exact. The decision suppresses the hold when the charge is
 less than or equal to the floor, so at the floor itself coffee-bar does not
@@ -272,7 +280,7 @@ your Mac awake:</p>
 settings. Releasing an assertion restores your normal behaviour exactly. The one other
 request is sleep, when the battery is low and nobody is there.</p>
 
-<h2 class="eyebrow">Lid-closed mode</h2>
+<h2 class="eyebrow" id="lid">Lid-closed mode</h2>
 
 <p>Everything above keeps the Mac awake with the lid open. Closing the lid still
 puts it to sleep, because an assertion does not survive that — the lid is a
@@ -294,8 +302,9 @@ yourself.</p>
 
 <p>On a build signed by coffee-bar's developer — the notarised disk image — the
 Preferences window carries an <strong>Arm lid-closed mode</strong> button under
-Power, beside the hold length. Clicking it asks macOS to register the helper.
-That is the whole flow, and there is no command to type.</p>
+Power, beside the hold length. The first click asks macOS to register the helper
+and arms nothing yet. You approve the helper, and then you click again. There is
+no command to type.</p>
 
 <p><strong>Nothing appears on screen asking you to approve it.</strong> macOS
 files the helper away switched off, and the switch is one you have to go and
@@ -305,7 +314,8 @@ not at the click, not at the approval, not afterwards. A window waiting for a
 prompt is waiting for one nothing will send, and until that switch is on the
 helper is installed and inert.</p>
 
-<p>Once it is on, the helper does what the command route does: it records what it
+<p>Once it is on, <strong>click the button again</strong>: the switch alone arms
+nothing. The helper then does what the command route does: it records what it
 is about to change, holds the setting, and puts it back when the time is up. The
 window reports the hold the <em>helper</em> recorded rather than the number the
 slider showed, so what you are told is what was actually taken.</p>
@@ -329,15 +339,12 @@ force. So even a signed build with its own helper running cannot poll it. The
 app is told the hold at the moment it is granted, and nothing after that reports
 a change.</p>
 
-<p>So the answer at any later moment — after a restart, or on a Mac you did not
-arm yourself — comes from
-<code>sudo /Library/PrivilegedHelperTools/coffee-bar-probe report</code>, which
-prints what is armed, since when, and until when.</p>
-
 <p>What coffee-bar can read is the effect. <code>coffeebar status</code> and the tool
 <code>power_status</code> say whether closing the lid would put the Mac to sleep right
 now. That is true whoever changed the setting, and it says nothing about when the change
-ends.</p>
+ends. If you took the command route below,
+<code>sudo /Library/PrivilegedHelperTools/coffee-bar-probe report</code> prints what is
+armed, since when, and until when. The button puts no such command on your Mac.</p>
 
 <h3>Removing the helper</h3>
 
@@ -346,6 +353,10 @@ the hold first and unregisters second, and that order is the point: unregisterin
 a helper that is still holding a setting would leave the setting changed with
 nothing left to put it back. If the hold cannot be ended, the removal stops and
 says so rather than carrying on and hoping.</p>
+
+<p>Choosing Off does not end the hold, and neither does quitting coffee-bar. Before you
+put a closed Mac into a bag, remove the helper, or ask <code>coffeebar status</code>
+whether closing the lid puts it to sleep.</p>
 
 <h3>How long a hold lasts</h3>
 
@@ -358,11 +369,13 @@ and the time you ask for is what a machine you have walked away from will
 spend.</p>
 
 <p>That is deliberately long, and the reason is what actually ends a hold on a
-laptop. The watchdog checks the battery before it checks the clock: on battery
-the hold ends at 15% however much time is left, so a machine shut in a bag is
-bounded by charge rather than by the number above. On mains power there is
-nothing to protect, and a short hold there only ended the long unattended run
-this mode exists for.</p>
+laptop. The watchdog checks the heat and the battery before it checks the clock. A
+Mac that gets too hot loses the hold, on mains power too. On battery the hold ends
+at 15% however much time is left, so a machine shut in a bag is bounded by charge
+rather than by the number above. If you set a higher battery floor, coffee-bar asks
+its helper to end the hold there. The command route has no such helper, so there it
+is 15% whatever you set. On mains power there is no charge to protect, and a short
+hold there only ended the long unattended run this mode exists for.</p>
 
 <p>The display is forced off rather than left to sleep on its own. A closed lid
 over a lit panel is heat with nowhere to go, and it burns the battery this whole
@@ -373,8 +386,8 @@ feature exists to save.</p>
 <p>A build coffee-bar's developer did not sign cannot register a helper, and
 <strong>a Homebrew install is unsigned by design</strong> — the formula compiles
 the source on your own machine, so the bundle carries no team identifier and
-macOS has nothing to pin a helper to. On those builds the button is disabled,
-and the window says why and names the command instead.</p>
+macOS has nothing to pin a helper to. On those builds the button copies the
+command instead, and the window says why.</p>
 
 <p>That route is not deprecated, it is unchanged, and it arms the same mode.
 It is two commands, because <strong>you cannot arm the probe where it
@@ -419,7 +432,7 @@ sleep setting changed with nothing left to put it back.</p>
 
 <h2 class="eyebrow">Waiting on you</h2>
 
-<p>Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing, and an open permission prompt holds the Mac for 15 minutes at most.</p>
+<p>Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing unless it left work running, and a permission prompt holds the Mac for 15 minutes, or as long as a running tool call once somebody used this Mac after it opened.</p>
 
 <p>Two session states reach that heading: <code>awaitingPermission</code>, where
 the agent is asking you to approve a tool, and <code>awaitingInput</code>, where
@@ -430,8 +443,8 @@ you approved a prompt. If somebody used the keyboard or the pointer of this Mac 
 the prompt opened, coffee-bar takes the call as running. An approval from your phone
 leaves no such trace, so that call holds for the 15 minutes only.</p>
 
-<p>The panel carries a second line beside it, counting the sessions that are
-actually holding the Mac awake. The two lines answer different questions and are
+<p>The panel carries a second line beside it, counting the sessions that are at
+work. The two lines answer different questions and are
 true independently: a session whose turn ended while a build still runs is in both.</p>
 
 <h2 class="eyebrow" id="agents">What an agent can ask for</h2>
@@ -441,7 +454,7 @@ about a wait for another machine. For that an agent can ask, and it can read wha
 Mac has to give before it starts something large. It gets three tools:</p>
 
 <ul class="does">
-<li><code>keep_awake</code> holds the Mac for up to 4 hours, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work.</li>
+<li><code>keep_awake</code> holds the Mac for up to 4 hours, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work. The request also ends when the agent's program quits, unless it named the process of the work, as it should for a build that goes on alone.</li>
 <li><code>release</code> ends such a request as soon as the work is done.</li>
 <li><code>power_status</code> says what holds the Mac and why, how much battery is left, whether closing the lid puts the Mac to sleep, and whether there is room for heavy work or the Mac is already busy, hot or short of memory.</li>
 </ul>
@@ -479,8 +492,8 @@ states no price.
 <p>Under <strong>Focus</strong> in Preferences you can list the apps that you can do
 without while an agent works. The list is empty until you add one. When macOS says that
 memory is short while an agent works, the panel offers to quit those that you have not
-used for 10 minutes, and the cup gets a dot. When no agent has needed the Mac for 5
-minutes, it offers to open them again.</p>
+used for 10 minutes. When no agent has needed the Mac for 5 minutes, it offers to open
+them again. A dot on the cup says that one of the two offers waits.</p>
 
 <p>Nothing quits without a click. coffee-bar asks each app as its own Quit command does,
 so one with unsaved work asks you first, and none is forced. The app in front is not
@@ -504,13 +517,13 @@ ever reaches it.</p>
 
 <p>The payloads carry more than coffee-bar needs: your prompt, the last reply, command
 lines, error output and the path of the transcript. It keeps what kind of event it is,
-which session and tool call it belongs to, and the folder it runs in. Everything else is
-discarded where the payload is decoded and reaches no stored property, no log line and no
+which session and tool call it belongs to, the name of the tool, how many commands or
+subagents still run, and the folder. Everything else is discarded where the payload is decoded and reaches no stored property, no log line and no
 part of the screen. Tests hold that boundary against recorded payloads that really carry
 it.</p>
 
 <p>coffee-bar looks at one thing about you, which is how long ago the last key press or
-pointer move was, and at what else runs only if you list an app that can make room.
+pointer move was. It follows your other apps only once you list one that can make room.
 <a href="privacy.html">The privacy page</a> has all of it.</p>
 
 <div class="note">
@@ -547,7 +560,7 @@ two answers never merge into one.</p>
       "name": "What does waiting on you mean in the coffee-bar panel?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing, and an open permission prompt holds the Mac for 15 minutes at most."
+        "text": "Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing unless it left work running, and a permission prompt holds the Mac for 15 minutes, or as long as a running tool call once somebody used this Mac after it opened."
       }
     },
     {

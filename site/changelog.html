@@ -98,7 +98,7 @@
 <p class="eyebrow">Current release</p>
 <h2>0.4.0 – 2026-12-25</h2>
 
-<p>This release is for the agent as much as for the person beside it. Auto follows the work and no longer the last event, an agent can ask for the Mac and read what it has to give, and when memory runs low the panel offers to make room. The tokens that Claude Code and Codex use are counted on this Mac, if you want that.</p>
+<p>This release repairs Auto, counts tokens, and lets an agent ask for what it needs. Auto follows the work and no longer the last event. An agent can ask for the Mac and read what it has to give, and when memory runs low the panel offers to make room. The tokens that Claude Code and Codex use are counted on this Mac, if you want that.</p>
 
 <h3 class="eyebrow">Added</h3>
 
@@ -115,7 +115,7 @@
 <h3 class="eyebrow">Changed</h3>
 
 <ul class="does">
-  <li><strong>At the battery floor coffee-bar can put the Mac to sleep.</strong> It releases every hold at once, in every mode. If nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then asks macOS to sleep. A key press or a pointer move cancels it. Battery data that is missing or makes no sense ends the holds as well.</li>
+  <li><strong>At the battery floor coffee-bar can put the Mac to sleep.</strong> It releases what it holds at once, in every mode, and asks its helper to end a lid-closed hold. If nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then asks macOS to sleep. A key press or a pointer move cancels it. Battery data that is missing or makes no sense ends the holds as well.</li>
   <li><strong>Off and Auto survive a restart.</strong></li>
   <li><strong>Quiet everything else</strong> uses the list under <strong>Focus</strong>, so it no longer needs a <code>defaults</code> command. It slows an app down with its helpers, gives an app its speed back as soon as you go to it, and leaves an app alone that runs an agent. Names that were set with <code>defaults write</code> still count.</li>
   <li>The floor applies when you let go of the slider, and not at every value that it passes.</li>
@@ -125,7 +125,7 @@
 
 <ul class="does">
   <li><strong>Auto let the Mac sleep in the middle of the work.</strong> A tool call that said nothing for 15 minutes ended the hold, and so did the end of a turn that left a build or a subagent running. A denied call looked like a question to you, and a real permission prompt was not seen at all. Auto now holds from your prompt on, through a silent tool call and for work that outlives its turn. Every hold has a limit on silence, and the panel names one that has been silent for more than 15 minutes.</li>
-  <li><strong>The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.</strong> The helper is signed with the wrong identifier, so expect <strong>Arm lid-closed mode</strong> to be refused there. Use the <code>sudo</code> commands with those, or update. The build of an image now stops when that identifier is wrong.</li>
+  <li><strong>The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.</strong> The helper is signed with the wrong identifier, so expect <strong>Arm lid-closed mode</strong> to be refused there. Use the <code>sudo</code> commands with those, or update. If you approved that helper, it goes on running after the update: choose <strong>Remove the helper</strong> once, and then arm again. The build of an image now stops when that identifier is wrong.</li>
   <li>A second copy of coffee-bar can no longer take the socket from one that is only busy.</li>
   <li>When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record and the watchdog until sleep is really restored, and says so while it is not.</li>
   <li>A probe that an earlier version left behind gives one short line in the panel. (#146)</li>
@@ -133,7 +133,7 @@
 
 <h3 class="eyebrow">After the update</h3>
 
-<p>If you pasted the hooks by hand, add six entries. The panel names what is missing, and <strong>Copy hook snippet</strong> in Preferences has all of them. <code>Interrupt</code> needs Claude Code 2.1.335, so leave it out before that. Or take the pasted hooks out and install the plugin.</p>
+<p>If you pasted the hooks by hand, add six entries. <strong>Copy hook snippet</strong> in Preferences has all of them. The panel names five of them if they are missing. <code>Interrupt</code> needs Claude Code 2.1.335, so leave it out before that, and only Preferences mentions it. Or take the pasted hooks out and install the plugin.</p>
 
 <p>If you use CoffeeBarCore as a library, rebuild: public cases and signatures changed. The release notes list them.</p>
 
@@ -146,7 +146,7 @@
   <tbody>
     <tr><th scope="row">File</th><td><code>coffee-bar-0.4.0.dmg</code></td></tr>
     <tr><th scope="row">Size</th><td>SET-AT-RELEASE</td></tr>
-    <tr><th scope="row">SHA-256</th><td>SET-AT-RELEASE</td></tr>
+    <tr><th scope="row">SHA-256</th><td><code>SET-AT-RELEASE</code></td></tr>
     <tr><th scope="row">Architecture</th><td>Apple silicon (<code>arm64</code>) only</td></tr>
     <tr><th scope="row">Minimum macOS</th><td>14.0</td></tr>
     <tr><th scope="row">Signature</th><td>Developer ID Application, team <code>85FN4Z37V8</code></td></tr>
