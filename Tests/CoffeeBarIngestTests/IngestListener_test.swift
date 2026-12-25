@@ -742,6 +742,9 @@ private func waitUntilNothingAnswers(at path: String) {
 private func leaveAnOlderVersionsSocket(at path: String) throws {
     let older = try #require(ForeignListener(takingOver: path), "could not bind the older socket")
     older.close()
+    // Another check may be starting `curl`, and a process being spawned holds a
+    // copy of every descriptor for a moment.
+    waitUntilNothingAnswers(at: path)
     #expect(FileManager.default.fileExists(atPath: path),
             "no node was left behind, so there is nothing to take over")
     #expect(RawClient(path: path) == nil, "the node still answers, so it is not stale")
