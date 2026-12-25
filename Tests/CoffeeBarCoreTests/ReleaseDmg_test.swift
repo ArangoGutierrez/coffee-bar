@@ -181,77 +181,68 @@ private func makeFixtureApp(at root: URL) throws {
     """.write(to: root.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
 }
 
-/// Serialises the `hdiutil` cycle in `withProducedImage`.
-///
-/// Named bug: CI failed with `hdiutil: create failed - Resource busy`. Every
-/// other issue in that run cascaded from it — no image was written, so `attach`
-/// failed, so the mount was empty, so `Applications` and the layout assertions
-/// had nothing to read.
-///
-/// This file declares no `@Suite`, so its tests run concurrently, and THREE of
-/// them call `withProducedImage`. Measured on this branch immediately before
-/// this lock was added, by timestamping the region: all three of 3 pairs
-/// overlapped, and all three were inside the cycle simultaneously for 30.95 s
-/// of a 38.69 s window. They have been racing since the file was written and
-/// mostly winning; CI load is what finally tipped one over.
-///
-/// A lock rather than `@Suite(.serialized)` because the contended resource is
-/// the create/attach/detach cycle rather than the test functions. It states the
-/// invariant — at most one cycle in flight — where the cycle actually is, and
-/// leaves this file's five text-only guards parallel. The isolation is the same
-/// either way, and no wider: exactly like `.serialized` (the caveat is recorded
-/// in `ProbeRun_test.swift` "orders a suite's own tests, not other suites") this
-/// orders THIS file's cycles and nothing else. Measured: no other test in the
-/// package shells out to `hdiutil`. One
-/// added elsewhere would have to take this same lock.
-private let imageCycleLock = NSLock()
+/// What one run of the script made from the fixture, with the volume mounted.
+private struct ProducedImage: Sendable {
+    let dmg: URL
+    let mount: URL
+    /// Everything the script printed. Whether its report claims a step that this
+    /// run skipped can only be read off the run itself.
+    let output: String
 
-/// Builds a DMG from a fixture and hands the caller the mounted volume, plus
-/// everything the script printed.
-///
-/// The script's own output is a third parameter because the report block is a
-/// PRODUCT of the run, not text in a file: whether it claims a step that this
-/// run skipped can only be read off the run itself.
-private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws {
-    // Registered FIRST, so it runs LAST: `defer` is LIFO, which puts the unlock
-    // after the detach registered below. The whole cycle — produce, attach,
-    // body, detach — is inside the critical section, not just the create.
-    imageCycleLock.lock()
-    defer { imageCycleLock.unlock() }
+    @TaskLocal static var current: ProducedImage?
 
-    let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appending(path: "cb-releasedmg-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tmp) }
-
-    let app = tmp.appending(path: "CoffeeBar.app")
-    try makeFixtureApp(at: app)
-
-    let out = tmp.appending(path: "dist")
-    let r = try run([releaseDmgScript().path],
-                    env: ["SIGN_IDENTITY": "-",
-                          "NOTARIZE": "0",
-                          "APP_SRC": app.path,
-                          "OUT_DIR": out.path,
-                          "VERSION": "9.9.9"])
-    #expect(r.rc == 0, "release-dmg.sh exited \(r.rc):\n\(r.out)")
-
-    let dmg = out.appending(path: "coffee-bar-9.9.9.dmg")
-    #expect(FileManager.default.fileExists(atPath: dmg.path),
-            "release-dmg.sh exited 0 but wrote no coffee-bar-9.9.9.dmg:\n\(r.out)")
-
-    let mount = tmp.appending(path: "mnt")
-    try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
-    let attach = try run(["hdiutil", "attach", dmg.path, "-readonly", "-nobrowse",
-                          "-mountpoint", mount.path])
-    #expect(attach.rc == 0, "cannot attach the produced image:\n\(attach.out)")
-    defer { _ = try? run(["hdiutil", "detach", mount.path, "-force"]) }
-
-    try body(dmg, mount, r.out)
+    static func required() throws -> ProducedImage {
+        try #require(current, "this test is outside the suite that makes the image")
+    }
 }
 
-@Test func theImageCarriesTheLayoutThatShipped() throws {
-    try withProducedImage { dmg, mount, _ in
+/// Makes the image once for the whole suite, and removes it after the last test.
+///
+/// The tests only read it, and a run of the script takes most of a minute on a
+/// busy machine. It also keeps one `hdiutil` cycle in flight: several at once
+/// failed in CI with `hdiutil: create failed - Resource busy`. No other test in
+/// the package shells out to `hdiutil`, and one that does belongs in this suite.
+private struct WithProducedImage: SuiteTrait, TestScoping {
+    func provideScope(for test: Test, testCase: Test.Case?,
+                      performing function: @Sendable () async throws -> Void) async throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appending(path: "cb-releasedmg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let app = tmp.appending(path: "CoffeeBar.app")
+        try makeFixtureApp(at: app)
+
+        let out = tmp.appending(path: "dist")
+        let made = try run([releaseDmgScript().path],
+                           env: ["SIGN_IDENTITY": "-",
+                                 "NOTARIZE": "0",
+                                 "APP_SRC": app.path,
+                                 "OUT_DIR": out.path,
+                                 "VERSION": "9.9.9"])
+        try #require(made.rc == 0, "release-dmg.sh exited \(made.rc):\n\(made.out)")
+
+        let dmg = out.appending(path: "coffee-bar-9.9.9.dmg")
+        try #require(FileManager.default.fileExists(atPath: dmg.path),
+                     "release-dmg.sh exited 0 but wrote no coffee-bar-9.9.9.dmg:\n\(made.out)")
+
+        let mount = tmp.appending(path: "mnt")
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        let attach = try run(["hdiutil", "attach", dmg.path, "-readonly", "-nobrowse",
+                              "-mountpoint", mount.path])
+        try #require(attach.rc == 0, "cannot attach the produced image:\n\(attach.out)")
+        defer { _ = try? run(["hdiutil", "detach", mount.path, "-force"]) }
+
+        try await ProducedImage.$current.withValue(
+            ProducedImage(dmg: dmg, mount: mount, output: made.out)) { try await function() }
+    }
+}
+
+@Suite(WithProducedImage()) struct ProducedImageTests {
+
+    @Test func theImageCarriesTheLayoutThatShipped() throws {
+        let image = try ProducedImage.required()
+        let (dmg, mount) = (image.dmg, image.mount)
         // Named bug: `hdiutil create -srcfolder` drops the custom-icon bit, so a
         // one-shot build ships a generic-icon disk image while exiting 0. The
         // source folder having the flag is NOT enough; only the produced volume
@@ -276,10 +267,9 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
         let verify = try run(["hdiutil", "verify", dmg.path])
         #expect(verify.rc == 0, "hdiutil verify failed:\n\(verify.out)")
     }
-}
 
-@Test func theNestedBinaryIsSignedBeforeTheBundle() throws {
-    try withProducedImage { _, mount, _ in
+    @Test func theNestedBinaryIsSignedBeforeTheBundle() throws {
+        let mount = try ProducedImage.required().mount
         // Named bug: the bundle is signed before the nested probe. codesign then
         // SEALS an unsigned Mach-O, and notarisation rejects the whole bundle
         // before Gatekeeper ever sees it. Measured: with the nested signature
@@ -294,6 +284,48 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
         #expect(signature.rc == 0, "\(signature.out)")
         #expect(signature.out.split(separator: "\n").contains("Identifier=com.coffeebar.probehelper"),
                 "\(signature.out)")
+    }
+
+    /// The report cannot claim a step this run did not perform.
+    ///
+    /// **This test EXECUTES the script**, on the `NOTARIZE=0` path, and reads the
+    /// report it actually printed. A text guard cannot catch this: the Notarisation
+    /// and Staple strings are present in the file either way, and the whole question
+    /// is whether the RUN emits them when it never notarised or stapled.
+    @Test func theReportRefusesToClaimTheStepsItSkipped() throws {
+        let out = try ProducedImage.required().output
+        // Named bug: `| Staple | `xcrun stapler validate` passes |` printed as a
+        // constant by a run that never stapled. That row is then pasted into
+        // CHANGELOG.md, whose header requires every claim be true of the shipped
+        // build, and the document now asserts a validation nobody ran.
+        #expect(out.contains("| Staple |") == false,
+                "the NOTARIZE=0 run printed a Staple row; it never stapled anything:\n\(out)")
+        #expect(out.contains("| Notarisation |") == false,
+                "the NOTARIZE=0 run printed a Notarisation row; it never notarised anything:\n\(out)")
+
+        // Named bug: the rows are dropped and nothing says why, so the maintainer
+        // pastes a six-row table and only the site-mirror guard notices.
+        //
+        // A sentence unique to the REPORT block, not the bare string "NOTARIZE=0".
+        // The bare string was the first form of this guard and it was theater:
+        // step 6 already echoes "==> NOTARIZE=0: skipping notarisation…", so
+        // deleting the report's paragraph entirely left the guard GREEN.
+        // Measured, then rewritten.
+        #expect(out.contains("rows are omitted rather than asserted"),
+                "the run skipped notarisation and stapling but the report never says so:\n\(out)")
+
+        // The six rows that DO NOT depend on notarisation must still be printed.
+        for fact in ["File", "Size", "SHA-256", "Architecture",
+                     "Minimum macOS", "Signature"] {
+            #expect(out.contains("| \(fact) |"),
+                    "the report omits the \(fact) row, which does not depend on notarisation:\n\(out)")
+        }
+
+        // Named bug: the floor is parsed out of Package.swift and the parse
+        // silently yields an empty string, printing `| Minimum macOS |  |`.
+        // 14.0 is the independent literal: Package.swift declares `.macOS(.v14)`.
+        #expect(out.contains("| Minimum macOS | 14.0 |"),
+                "the Minimum macOS row does not read 14.0, the floor Package.swift declares:\n\(out)")
     }
 }
 
@@ -368,49 +400,6 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
     // rewritten. Only a line that USES the file as an argument matches this.
     #expect(s.contains("${REPO_ROOT}/Package.swift"),
             "Minimum macOS is not read from Package.swift, so it can drift from the real platform floor")
-}
-
-/// The report cannot claim a step this run did not perform.
-///
-/// **This test EXECUTES the script**, on the `NOTARIZE=0` path, and reads the
-/// report it actually printed. A text guard cannot catch this: the Notarisation
-/// and Staple strings are present in the file either way, and the whole question
-/// is whether the RUN emits them when it never notarised or stapled.
-@Test func theReportRefusesToClaimTheStepsItSkipped() throws {
-    try withProducedImage { _, _, out in
-        // Named bug: `| Staple | `xcrun stapler validate` passes |` printed as a
-        // constant by a run that never stapled. That row is then pasted into
-        // CHANGELOG.md, whose header requires every claim be true of the shipped
-        // build, and the document now asserts a validation nobody ran.
-        #expect(out.contains("| Staple |") == false,
-                "the NOTARIZE=0 run printed a Staple row; it never stapled anything:\n\(out)")
-        #expect(out.contains("| Notarisation |") == false,
-                "the NOTARIZE=0 run printed a Notarisation row; it never notarised anything:\n\(out)")
-
-        // Named bug: the rows are dropped and nothing says why, so the maintainer
-        // pastes a six-row table and only the site-mirror guard notices.
-        //
-        // A sentence unique to the REPORT block, not the bare string "NOTARIZE=0".
-        // The bare string was the first form of this guard and it was theater:
-        // step 6 already echoes "==> NOTARIZE=0: skipping notarisation…", so
-        // deleting the report's paragraph entirely left the guard GREEN.
-        // Measured, then rewritten.
-        #expect(out.contains("rows are omitted rather than asserted"),
-                "the run skipped notarisation and stapling but the report never says so:\n\(out)")
-
-        // The six rows that DO NOT depend on notarisation must still be printed.
-        for fact in ["File", "Size", "SHA-256", "Architecture",
-                     "Minimum macOS", "Signature"] {
-            #expect(out.contains("| \(fact) |"),
-                    "the report omits the \(fact) row, which does not depend on notarisation:\n\(out)")
-        }
-
-        // Named bug: the floor is parsed out of Package.swift and the parse
-        // silently yields an empty string, printing `| Minimum macOS |  |`.
-        // 14.0 is the independent literal — Package.swift declares `.macOS(.v14)`.
-        #expect(out.contains("| Minimum macOS | 14.0 |"),
-                "the Minimum macOS row does not read 14.0, the floor Package.swift declares:\n\(out)")
-    }
 }
 
 /// The app inside the image must carry its own ticket.
