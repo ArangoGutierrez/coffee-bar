@@ -227,6 +227,8 @@ public enum HookHealth {
         guard let required = requiredEvents(for: tool) else { return nil }
         guard let data, let root = decodeObject(data) else { return .unreadable }
 
+        if tool == .claudeCode, hasPlugin(root) { return .wired }
+
         // A readable hook file with no `hooks` key simply has no entries. That
         // is MISSING, not unreadable: the user can fix it by pasting, and
         // telling them the file is broken would send them somewhere else.
@@ -248,9 +250,19 @@ public enum HookHealth {
     /// entry: a file is both for a moment while another program rewrites it.
     public static func reportsInterrupts(inSettings data: Data?) -> Bool? {
         guard let data, let root = decodeObject(data) else { return nil }
+        if hasPlugin(root) { return true }
         guard let hooks = root["hooks"] as? [String: Any] else { return false }
         let event = HookEventKind.interrupt.rawValue
         return isWired(hooks[event], event: event, nesting: nesting(of: .claudeCode))
+    }
+
+    /// Whether these Claude Code settings have our plugin on. It wires every event,
+    /// from a file of its own.
+    ///
+    /// Only an install for the user is in this file. One for a single project is in
+    /// that project's settings, where this app does not look.
+    private static func hasPlugin(_ settings: [String: Any]) -> Bool {
+        (settings["enabledPlugins"] as? [String: Any])?[ControlSnippet.pluginID] as? Bool == true
     }
 
     /// The parsed top level, or `nil` when the bytes are not a JSON object.

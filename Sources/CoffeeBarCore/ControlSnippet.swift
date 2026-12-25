@@ -34,10 +34,18 @@ public enum ControlSnippet {
         ["\(home)/Applications", "/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar"]
     }
 
+    /// The line that installs the plugin, for an app whose command is at `path`.
+    /// `nil` where the plugin would not find it.
+    public static func pluginLine(command path: String, home: String) -> String? {
+        guard pluginPlaces(home: home).contains(where: { "\($0)/CoffeeBar.app/Contents/MacOS/\(commandName)" == path })
+        else { return nil }
+        return "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar"
+    }
+
     /// Where the lines of this tool go.
     public static func place(for tool: AgentTool) -> String? {
         switch tool {
-        case .claudeCode: return "Claude Code: run this in a terminal."
+        case .claudeCode: return "Claude Code, the tools only: run this in a terminal."
         case .codex: return "Codex: add this to ~/.codex/config.toml."
         case .cursor: return "Cursor: merge this into ~/.cursor/mcp.json."
         case .activityBridge: return nil
