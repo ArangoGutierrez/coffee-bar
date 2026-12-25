@@ -52,7 +52,7 @@ private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .cursor) -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// Applies a recorded Cursor payload through the same path the listener uses.
@@ -392,7 +392,7 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
 
 @Test func theSessionACursorEventProducesCarriesNoContent() throws {
     // The boundary that matters to the user: what reaches the panel. A field
-    // dropped at decode but rebuilt into `lastMessage` would leak just the same.
+    // dropped at decode but rebuilt on the session would leak just the same.
     for name in try cursorNames() {
         let out = try applyCursor(name, to: [], now: t0)
         let rendered = String(describing: out)
@@ -402,8 +402,6 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
             #expect(!rendered.contains(recorded),
                     "the AgentSession from \(name) renders the `\(key)`")
         }
-        #expect(out.first?.lastMessage == nil,
-                "\(name) produced a lastMessage; no recorded Cursor event carries text fit to render")
     }
 }
 

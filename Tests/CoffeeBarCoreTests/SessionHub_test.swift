@@ -53,11 +53,10 @@ private func stateAfter(_ fixture: String,
 private func session(_ state: SessionState,
                      id: String = "s1",
                      tool: AgentTool = .claudeCode,
-                     lastMessage: String? = nil,
                      lastEventAt: Date = t0) -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: t0,
-                 lastEventAt: lastEventAt, lastMessage: lastMessage,
+                 lastEventAt: lastEventAt,
                  attentionSince: nil, turnCount: 0)
 }
 
@@ -71,37 +70,41 @@ private func recordedSessionID() throws -> String {
 // MARK: - The corpus these transitions rest on
 
 @Test func everyTransitionRestsOnARecordedPayload() throws {
-    // Design §9: the fixtures come first. This is the guard that the six
-    // transitions below are each driven by real recorded bytes.
+    // Design §9: the fixtures come first. This is the guard that every
+    // transition is driven by real recorded bytes.
     //
     // Named bug this catches: a fixture deleted or renamed while the transition
     // tests keep passing against something else. `contentsOfDirectory` on an
     // empty or wrong directory returns an empty list, and every `for` loop over
     // it then passes vacuously — so the count is asserted before anything else.
     let names = try fixtureFileNames()
-    #expect(names.count >= 6,
-            "read \(names.count) fixtures at \(fixturesDir.path); this suite drives six")
+    #expect(names.count >= 13,
+            "read \(names.count) fixtures at \(fixturesDir.path); the transitions rest on 13")
 
-    var recordedKinds: [HookEventKind: String] = [:]
+    var recordedKinds: [HookEventKind: Set<String>] = [:]
     for name in names {
         let event = try recorded(name)
         let kind = try #require(event.kind,
                                 "\(name) decodes to no kind; SessionHub would ignore it")
-        recordedKinds[kind] = name
+        recordedKinds[kind, default: []].insert(name)
     }
 
-    let driven: [(HookEventKind, String)] = [
-        (.sessionStart, "session-start.json"),
-        (.preToolUse, "pre-tool-use.json"),
-        (.postToolUse, "post-tool-use.json"),
-        (.permissionDenied, "permission-denied.json"),
-        (.stop, "stop.json"),
-        (.sessionEnd, "session-end.json"),
+    let driven: [HookEventKind: Set<String>] = [
+        .sessionStart: ["session-start.json"],
+        .userPromptSubmit: ["user-prompt-submit.json"],
+        .preToolUse: ["pre-tool-use.json"],
+        .postToolUse: ["post-tool-use.json"],
+        .postToolUseFailure: ["post-tool-use-failure.json"],
+        .permissionDenied: ["permission-denied.json"],
+        .notification: ["notification-idle-prompt.json", "notification-permission-prompt.json"],
+        .stop: ["stop-background-task.json", "stop.json"],
+        .stopFailure: ["stop-failure.json"],
+        .interrupt: ["interrupt.json"],
+        .sessionEnd: ["session-end.json"],
     ]
-    for (kind, file) in driven {
-        #expect(recordedKinds[kind] == file,
-                "no recorded \(kind.rawValue) payload at \(file); its transition has no evidence")
-    }
+    #expect(recordedKinds == driven)
+    #expect(Set(HookEventKind.allCases).subtracting(driven.keys) == [.preCompact],
+            "an event with no recorded payload behind it drives a transition")
 }
 
 // MARK: - The mapping in design §3.1, driven by recorded payloads
@@ -126,16 +129,9 @@ private func recordedSessionID() throws -> String {
                            from: [session(.awaitingInput, id: try recordedSessionID())]) == .working)
 }
 
-@Test func permissionDeniedMovesToAwaitingPermission() throws {
-    #expect(try stateAfter("permission-denied.json",
-                           from: [session(.working, id: try recordedSessionID())]) == .awaitingPermission)
-}
-
 @Test func stopMovesToAwaitingInput() throws {
     // The behaviour the product exists for. The agent has finished its turn and
-    // the human is the bottleneck, so with `holdAwakeWhileBlocked` at its
-    // default of false the assertion drops and the machine sleeps while it
-    // waits.
+    // the human is the bottleneck, so the machine may sleep while it waits.
     #expect(try stateAfter("stop.json",
                            from: [session(.working, id: try recordedSessionID())]) == .awaitingInput)
 }
@@ -153,11 +149,6 @@ private func recordedSessionID() throws -> String {
                                now: t0.addingTimeInterval(60))
     #expect(out.first?.state == .done)
     #expect(out.first?.attentionSince == nil)
-
-    // The reason this transition is worth having: `.done` releases the machine.
-    // Named bug this catches: `.done` added to the wake set, which would make a
-    // finished session hold the machine awake until the stale timeout.
-    #expect(!PowerBroker.activeStates(holdAwakeWhileBlocked: true).contains(.done))
 }
 
 @Test func preCompactChangesNothing() {
@@ -165,8 +156,7 @@ private func recordedSessionID() throws -> String {
     // `lastEventAt`: a compaction that outlives the stale timeout releases the
     // assertion, and releasing is the SAFE direction to fail in.
     //
-    // NO PreCompact payload was captured — the corpus has six fixtures and
-    // seven `HookEventKind` cases. The wire name below comes from design §3,
+    // NO PreCompact payload was captured. The wire name below comes from design §3,
     // not from measurement, so this test pins only "no transition"; it makes no
     // claim about the payload's shape. It still discriminates: a mutant that
     // maps `.preCompact` to a state turns it red.
@@ -244,7 +234,7 @@ private func recordedSessionID() throws -> String {
     // while the agent is still running.
     let later = t0.addingTimeInterval(120)
     let names = try fixtureFileNames()
-    #expect(names.count >= 6, "read \(names.count) fixtures; this loop would pass vacuously")
+    #expect(names.count >= 13, "read \(names.count) fixtures; this loop would pass vacuously")
 
     for name in names {
         let out = SessionHub.apply(from: .claudeCode, try recorded(name),
@@ -312,131 +302,6 @@ private func recordedSessionID() throws -> String {
     #expect(sessions.first?.turnCount == 2)
 }
 
-// MARK: - The untrusted text
-
-@Test func lastMessageIsCappedAt140Characters() throws {
-    // Design §7: `lastMessage` is attacker-influenced text the panel renders.
-    // 140 is compared against a literal the implementation does not compute,
-    // and the input is the recorded denial rather than a made-up string.
-    let reason = try #require(try recorded("permission-denied.json").reason)
-    #expect(reason.count > 140,
-            "the recorded reason is \(reason.count) characters; it can no longer prove a cap")
-
-    let out = SessionHub.apply(from: .claudeCode, try recorded("permission-denied.json"),
-                               to: [session(.working, id: try recordedSessionID())],
-                               now: t0)
-    #expect(out.first?.lastMessage?.count == 140)
-    #expect(out.first?.lastMessage == String(reason.prefix(140)))
-}
-
-@Test func aShortMessageIsNotPadded() {
-    // The other side of the cap. Named bug this catches: a truncation written
-    // against a fixed range, or padding out to the cap.
-    //
-    // The reason text is synthesized because no recorded PermissionDenied
-    // carries a short one. The event's SHAPE is still the measured one: design
-    // §3 claimed `message`, and the capture showed `reason`.
-    let out = SessionHub.apply(from: .claudeCode, 
-        HookEvent(hookEventName: "PermissionDenied", sessionID: "s1", reason: "no"),
-        to: [session(.working)], now: t0)
-    #expect(out.first?.lastMessage == "no")
-}
-
-@Test func aMessageOfOversizedGraphemeClustersIsBoundedInBytes() throws {
-    // The audit's input. `String.prefix` counts Characters — Swift grapheme
-    // clusters — and one cluster is a base letter plus ANY number of combining
-    // marks. A "140-character" cap therefore let 42,140 bytes through onto a
-    // session and into the menu-bar panel.
-    //
-    // Named bug this catches: a cap that bounds anything except bytes on the
-    // way out. Every assertion here is a byte count, because `.count` is the
-    // view that cannot see this defect.
-    let hostile = String(repeating: "a" + String(repeating: "\u{0301}", count: 150),
-                         count: 140)
-    #expect(hostile.count == 140,
-            "precondition: the input is \(hostile.count) Characters, so it no longer sits exactly at the character cap")
-    #expect(hostile.utf8.count == 42_140,
-            "precondition: the input is \(hostile.utf8.count) bytes; the audit measurement this test rests on has moved")
-
-    let out = SessionHub.apply(from: .claudeCode, 
-        HookEvent(hookEventName: "PermissionDenied", sessionID: "s1", reason: hostile),
-        to: [session(.working)], now: t0)
-    let message = try #require(out.first?.lastMessage)
-
-    // The property that matters, then the exact result. One cluster is 301
-    // bytes, so three of them are 903 and a fourth would reach 1204 — derived
-    // by hand, never by repeating the implementation's arithmetic here.
-    #expect(message.utf8.count <= 1024,
-            "the message the panel renders is \(message.utf8.count) bytes")
-    #expect(message.count == 3)
-    #expect(message.utf8.count == 903)
-}
-
-@Test func truncationAtTheByteCapKeepsEveryGraphemeClusterWhole() throws {
-    // A cluster that straddles the byte boundary. The four-person family emoji
-    // is ONE Character built from seven scalars — 25 UTF-8 bytes — so 40 of
-    // them are 1000 bytes and a 41st would end at 1025. The cut lands inside a
-    // cluster unless the truncation walks Characters.
-    //
-    // Named bug this catches: truncating the UTF-8 view instead, as in
-    // `String(decoding: reason.utf8.prefix(1024), as: UTF8.self)`. That returns
-    // 1024 bytes ending in a severed sequence — half a scalar, or a trailing
-    // ZWJ with nothing after it — which the panel renders as a broken glyph.
-    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
-    #expect(family.count == 1,
-            "precondition: the family emoji is \(family.count) Characters; it can no longer straddle a boundary")
-    #expect(family.utf8.count == 25,
-            "precondition: the family emoji is \(family.utf8.count) bytes, so the numbers below no longer hold")
-
-    let out = SessionHub.apply(from: .claudeCode, 
-        HookEvent(hookEventName: "PermissionDenied", sessionID: "s1",
-                  reason: String(repeating: family, count: 140)),
-        to: [session(.working)], now: t0)
-    let message = try #require(out.first?.lastMessage)
-
-    #expect(message == String(repeating: family, count: 40))
-    #expect(message.count == 40)
-    #expect(message.utf8.count == 1000)
-}
-
-@Test func aDenseScriptKeepsItsFullCharacterAllowance() throws {
-    // The mirror of the fix. A byte cap tight enough to bite ordinary text is
-    // the same defect pointing the other way, and it is invisible in a suite
-    // whose only untrusted input is ASCII.
-    //
-    // Named bug this catches: a byte cap at or below 420, or a truncation that
-    // counts bytes first. U+6F22 is 3 UTF-8 bytes and one Character, so 140 of
-    // them are 420 bytes and a correct cap hands back every one.
-    let out = SessionHub.apply(from: .claudeCode, 
-        HookEvent(hookEventName: "PermissionDenied", sessionID: "s1",
-                  reason: String(repeating: "\u{6F22}", count: 200)),
-        to: [session(.working)], now: t0)
-    let message = try #require(out.first?.lastMessage)
-
-    #expect(message.count == 140)
-    #expect(message.utf8.count == 420)
-}
-
-@Test func aSessionEndReasonIsNotRenderedAsAMessage() throws {
-    // `reason` is carried by TWO recorded events with unrelated meanings: the
-    // PermissionDenied explanation the panel shows the human, and SessionEnd's
-    // terminator code, which the corpus records as the bare word "other".
-    //
-    // Named bug this catches: one `reason` field read for both, so closing a
-    // session overwrites "Claude needs permission to run …" with "other" —
-    // exactly at the moment the user looks to see what happened.
-    let denial = try recorded("permission-denied.json")
-    let denied = SessionHub.apply(from: .claudeCode, denial, to: [session(.working, id: try recordedSessionID())],
-                                  now: t0)
-    let ended = SessionHub.apply(from: .claudeCode, try recorded("session-end.json"), to: denied, now: t0)
-
-    #expect(try rawPayload("session-end.json")["reason"] as? String == "other",
-            "the recorded SessionEnd lost its reason; this test no longer discriminates")
-    #expect(ended.first?.state == .done)
-    #expect(ended.first?.lastMessage == denied.first?.lastMessage)
-    #expect(ended.first?.lastMessage != "other")
-}
-
 // MARK: - The repository the panel names
 
 @Test func repoNameIsTheLastComponentOfTheCwd() throws {
@@ -458,7 +323,7 @@ private func recordedSessionID() throws -> String {
 }
 
 @Test func anEventWithNoCwdKeepsTheOneAlreadyKnown() throws {
-    // Every one of the six recorded payloads carries `cwd`, so this pins the
+    // Every recorded payload carries `cwd`, so this pins the
     // optional path the decoder allows rather than an observed payload: a Stop
     // that arrives without one must not blank the repository name out of the
     // attention list.
@@ -469,21 +334,6 @@ private func recordedSessionID() throws -> String {
     #expect(stopped.first?.state == .awaitingInput)
     #expect(stopped.first?.repoName == "coffee-bar")
     #expect(stopped.first?.cwd == start.first?.cwd)
-}
-
-// MARK: - The drift guard between two independent definitions
-
-@Test func theAttentionStatesAreExactlyWhatTheKnobAddsToTheWakeSet() {
-    // Two definitions written independently — `PowerBroker.activeStates` and
-    // `SessionState.attentionStates` — compared against each other rather than
-    // against a literal either one computes.
-    //
-    // Named bug this catches: `holdAwakeWhileBlocked` gaining a third state
-    // while the attention list keeps showing two, so a session holds the
-    // machine awake and never appears in the list that explains why.
-    let added = PowerBroker.activeStates(holdAwakeWhileBlocked: true)
-        .subtracting(PowerBroker.activeStates(holdAwakeWhileBlocked: false))
-    #expect(SessionState.attentionStates == added)
 }
 
 @Test func theSameEventYieldsTheSameSessionWhetherTheDirectoryExistsOrNot() throws {

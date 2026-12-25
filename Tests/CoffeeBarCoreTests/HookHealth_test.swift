@@ -144,21 +144,21 @@ private func settings(_ name: String) throws -> Data {
 /// It now runs once per tool that has an advisory, because the two tools sharing
 /// this vocabulary do NOT need the same entries wired.
 private let toolExclusions: [AgentTool: Set<String>] = [
-    // PreCompact — `SessionHub.state(for:)` maps it to nil. It drives nothing.
+    // PreCompact — `SessionHub` maps it to no transition. It drives nothing.
     // SessionEnd — optional. It retires a session as soon as it ends; the
     //              staleness timeout is the fallback when it is absent.
     //              Design §10.4.
-    // UserPromptSubmit — Claude Code sends it, but NO Claude Code payload for it
-    //              was ever captured. The transition rests on the Codex capture,
-    //              so a Claude Code user is not asked to wire an event this
-    //              project has never seen that tool send.
-    .claudeCode: ["PreCompact", "SessionEnd", "UserPromptSubmit"],
+    // The rest — the hub acts on them and the snippet does not ask for them yet.
+    .claudeCode: ["PreCompact", "SessionEnd", "UserPromptSubmit", "Notification",
+                  "PostToolUseFailure", "StopFailure", "Interrupt"],
 
     // PermissionDenied — no Codex payload carries one, and
     //              `noCodexPayloadCarriesAPermissionDenial` re-checks that every
     //              build. Requiring an entry the tool may never send would leave
     //              the advisory permanently red with nothing the user could do.
-    .codex: ["PreCompact", "SessionEnd", "PermissionDenied"],
+    //              The same goes for the last four.
+    .codex: ["PreCompact", "SessionEnd", "PermissionDenied", "Notification",
+             "PostToolUseFailure", "StopFailure", "Interrupt"],
 
     // sessionEnd — the same optional terminator as the other two tools'.
     //              Cursor's four events with no recorded payload are not listed
@@ -235,7 +235,7 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
     let names = try FileManager.default
         .contentsOfDirectory(atPath: directory.path)
         .filter { $0.hasSuffix(".json") }
-    #expect(names.count == 6,
+    #expect(names.count >= 6,
             "read \(names.count) fixtures at \(directory.path); the checks below would be vacuous")
 
     var recorded: Set<String> = []

@@ -17,31 +17,53 @@ import Foundation
 /// bridge accepts this vocabulary as a caller contract; it does not claim native
 /// app support.
 ///
-/// Seven of the eight have recorded payloads: six in
-/// `Tests/Fixtures/claude-hooks/` and `userPromptSubmit` in
-/// `Tests/Fixtures/codex-hooks/`. The generic activity bridge uses this
+/// Every one but `preCompact` has a payload captured from Claude Code in
+/// `Tests/Fixtures/claude-hooks/`. The generic activity bridge uses this
 /// vocabulary as a caller contract; its events are not native captures.
 public enum HookEventKind: String, Sendable, CaseIterable {
     case sessionStart = "SessionStart"
 
     /// The human has handed a prompt back to the agent.
-    ///
-    /// Added for Codex CLI, which sends it and whose capture recorded it. Claude
-    /// Code sends this event too, but no Claude Code payload for it was ever
-    /// captured, so `HookHealth` does not ask a Claude Code user to wire it. The
-    /// transition is the same for both, because nothing measured distinguishes
-    /// the two tools on this event.
     case userPromptSubmit = "UserPromptSubmit"
 
     case preToolUse = "PreToolUse"
     case postToolUse = "PostToolUse"
+
+    /// A call that ended in an error. It replaces `postToolUse` for that call.
+    case postToolUseFailure = "PostToolUseFailure"
+
+    /// The auto mode classifier refused a call. Nobody was asked and the agent
+    /// carries on, so this is not a wait. A real prompt is a `notification`.
     case permissionDenied = "PermissionDenied"
+
+    /// Several meanings under one name: see `NotificationKind`.
+    case notification = "Notification"
+
     case stop = "Stop"
+
+    /// The turn ended in an API error. It replaces `stop` for that turn.
+    case stopFailure = "StopFailure"
+
+    /// The user stopped the turn, or declined a permission prompt. It replaces
+    /// `stop`, and an open call never reports its end.
+    case interrupt = "Interrupt"
+
     case preCompact = "PreCompact"
     case sessionEnd = "SessionEnd"
 }
 
-/// One Claude Code hook payload, reduced to the fields M2 acts on.
+/// The two notifications that say something about who has to act next.
+///
+/// Claude Code sends others, for a finished sign-in for example. Those decode to
+/// no kind and drive nothing.
+public enum NotificationKind: String, Sendable, CaseIterable {
+    /// A tool call waits for the person to allow it.
+    case permissionPrompt = "permission_prompt"
+    /// The agent finished some time ago and waits for the next prompt.
+    case idlePrompt = "idle_prompt"
+}
+
+/// One Claude Code hook payload, reduced to the fields the hub acts on.
 ///
 /// **Two fields of the real payload are absent on purpose**, because design §7
 /// forbids reading conversation content:
@@ -49,6 +71,10 @@ public enum HookEventKind: String, Sendable, CaseIterable {
 /// - the path to the transcript, which every payload carries;
 /// - the last assistant message, which the `Stop` payload carries directly.
 ///   Design §7.1 measured 2747 characters of reply text in the first sample.
+///
+/// Neither the text of a notification, nor why a call was denied, nor what a
+/// background task runs is here either. The first two are prose and the third is
+/// a command line, and no decision needs them.
 ///
 /// A property that does not exist cannot be read, logged or rendered, and
 /// `Decodable` drops unknown keys, so both are discarded here and neither
@@ -62,7 +88,7 @@ public enum HookEventKind: String, Sendable, CaseIterable {
 /// `hookEventName` is a `String`, not a `HookEventKind`. Decoding straight into
 /// the enum would make an unrecognised event fail the whole payload, and Claude
 /// Code adds events over time. An unknown name decodes and classifies as `nil`.
-public struct HookEvent: Codable, Equatable, Sendable {
+public struct HookEvent: Decodable, Equatable, Sendable {
     public let hookEventName: String
     public let sessionID: String
     public let cwd: String?
@@ -77,11 +103,15 @@ public struct HookEvent: Codable, Equatable, Sendable {
 
     public let toolName: String?
 
-    /// Why the permission was denied, on `PermissionDenied`.
-    ///
-    /// Design §3 says that event carries `message`. The recorded payload
-    /// carries `reason` and no `message` at all, so this follows the payload.
-    public let reason: String?
+    /// Pairs the end of a tool call with its start. `nil` for a sender that has
+    /// no such id.
+    public let toolUseID: String?
+
+    /// What a `notification` is about, or `nil` for one this version ignores.
+    public let notification: NotificationKind?
+
+    /// How many background tasks still use this Mac at the end of a turn.
+    public let runningBackgroundTasks: Int
 
     private enum CodingKeys: String, CodingKey {
         case hookEventName = "hook_event_name"
@@ -89,7 +119,9 @@ public struct HookEvent: Codable, Equatable, Sendable {
         case cwd
         case source
         case toolName = "tool_name"
-        case reason
+        case toolUseID = "tool_use_id"
+        case notificationType = "notification_type"
+        case backgroundTasks = "background_tasks"
     }
 
     /// `nil` for an event this version does not act on.
@@ -97,13 +129,57 @@ public struct HookEvent: Codable, Equatable, Sendable {
 
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, toolName: String? = nil,
-                reason: String? = nil) {
+                toolUseID: String? = nil, notification: NotificationKind? = nil,
+                runningBackgroundTasks: Int = 0) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
         self.source = source
         self.toolName = toolName
-        self.reason = reason
+        self.toolUseID = toolUseID
+        self.notification = notification
+        self.runningBackgroundTasks = runningBackgroundTasks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        hookEventName = try fields.decode(String.self, forKey: .hookEventName)
+        sessionID = try fields.decode(String.self, forKey: .sessionID)
+        cwd = try fields.decodeIfPresent(String.self, forKey: .cwd)
+        source = try fields.decodeIfPresent(String.self, forKey: .source)
+        toolName = try fields.decodeIfPresent(String.self, forKey: .toolName)
+
+        // `try?` on the last three. An agent release that changes one of them
+        // must cost that one fact and not the event: a `Stop` that fails to
+        // decode is a turn that never ends.
+        toolUseID = try? fields.decode(String.self, forKey: .toolUseID)
+        notification = (try? fields.decode(String.self, forKey: .notificationType))
+            .flatMap(NotificationKind.init(rawValue:))
+        let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []
+        runningBackgroundTasks = tasks.count(where: \.usesThisMac)
+    }
+
+    /// The two words read off a background task. It also carries its command
+    /// line and a description of it, and neither has a property here.
+    private struct BackgroundTask: Decodable {
+        let type: String?
+        let status: String?
+
+        /// A `cloud session` runs on another machine. A `monitor` waits for
+        /// something to happen, and an agent that needs the Mac awake for a wait
+        /// asks for that.
+        var usesThisMac: Bool {
+            status == "running" && type != "cloud session" && type != "monitor"
+        }
+
+        private enum CodingKeys: String, CodingKey { case type, status }
+
+        /// Never throws, so one odd entry does not hide the ones beside it.
+        init(from decoder: any Decoder) {
+            let fields = try? decoder.container(keyedBy: CodingKeys.self)
+            type = try? fields?.decode(String.self, forKey: .type)
+            status = try? fields?.decode(String.self, forKey: .status)
+        }
     }
 }
 

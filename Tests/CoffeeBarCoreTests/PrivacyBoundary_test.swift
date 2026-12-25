@@ -19,8 +19,8 @@ import Foundation
 // Each field gets three independent guards, because each catches a leak the
 // others miss:
 //
-//   1. the wire key is absent from the re-encoded payload — catches a property
-//      that carries the field under its own name;
+//   1. no stored property carries the field's name — catches a property that
+//      carries the field under its own name;
 //   2. the field's VALUE reaches no stored property and no rendered string —
 //      catches a property that carries the field under a DIFFERENT name, which
 //      guard 1 cannot see;
@@ -85,23 +85,21 @@ private func storedProperties(of event: HookEvent) -> [(name: String, rendered: 
 
 /// Proves `HookEvent` discards `key` from the recorded payload `fixture`.
 ///
-/// Runs guards 1 and 2 from the header: the wire key survives no round trip,
-/// and the recorded VALUE reaches no stored property and no rendered string.
+/// Runs guards 1 and 2 from the header: no stored property has the name, and the
+/// recorded VALUE reaches no stored property and no rendered string.
 private func expectHookEventDrops(_ key: String, named keys: [String],
                                   from fixture: String, describedAs subject: String) throws {
     let recorded = try recordedValue(key, in: fixture)
     let event = try JSONDecoder().decode(HookEvent.self, from: try fixtureData(fixture))
 
-    // Guard 1 — the wire key survives no round trip.
-    let encoded = try JSONEncoder().encode(event)
-    let reencoded = try #require(String(data: encoded, encoding: .utf8))
-    for name in keys {
-        #expect(!reencoded.contains(name),
-                Comment(rawValue: "HookEvent round-tripped \(name); design §7 forbids carrying \(subject)"))
+    // Guard 1 — no stored property has the name.
+    let properties = storedProperties(of: event)
+    for property in properties {
+        #expect(!keys.contains(property.name),
+                Comment(rawValue: "HookEvent declares \(property.name); design §7 forbids carrying \(subject)"))
     }
 
     // Guard 2a — no stored property holds the value, whatever it is named.
-    let properties = storedProperties(of: event)
     #expect(properties.count >= 2,
             Comment(rawValue: "reflected \(properties.count) properties of HookEvent; the scan would be vacuous"))
     for property in properties {
@@ -166,6 +164,33 @@ private func everySwiftSourceFile() throws -> [URL] {
     try expectHookEventDrops("last_assistant_message", named: forbiddenMessage,
                              from: "stop.json",
                              describedAs: "the assistant reply text")
+}
+
+// MARK: - Every other text a payload carries
+
+@Test func noPayloadTextReachesAnEventOrASession() throws {
+    // The scrubber blanks each value that holds a person's or an agent's words:
+    // a prompt, a message, a command, an error, a denial reason. So a decoded
+    // event that still shows the blank has kept a field it must not read, under
+    // whatever name.
+    let blanks = ["REDACTED", "SYNTHETIC-FIXTURE-REASON"]
+    let names = try fixtureNames()
+    let carrying = try names.filter { name in
+        let text = try fixtureText(name)
+        return blanks.contains(where: text.contains)
+    }
+    #expect(carrying.count >= 10,
+            "only \(carrying.count) of \(names.count) fixtures carry blanked text; this proves little")
+
+    for name in names {
+        let event = try JSONDecoder().decode(HookEvent.self, from: try fixtureData(name))
+        let sessions = SessionHub.apply(from: .claudeCode, event, to: [], now: Date())
+        for rendered in [String(reflecting: event), String(reflecting: sessions)] {
+            for blank in blanks {
+                #expect(!rendered.contains(blank), "\(name) puts its text in \(rendered.prefix(200))")
+            }
+        }
+    }
 }
 
 // MARK: - The source scan

@@ -108,7 +108,7 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 private func workingSession() -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
                  pid: nil, state: .working, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// Every row the site publishes is what `PowerBroker.decide` actually returns.

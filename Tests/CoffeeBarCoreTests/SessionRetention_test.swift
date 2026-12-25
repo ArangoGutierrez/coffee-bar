@@ -14,7 +14,7 @@ private func retentionSession(_ id: String,
                               lastEventAt: Date) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: enteredAt,
-                 lastEventAt: lastEventAt, lastMessage: nil,
+                 lastEventAt: lastEventAt, 
                  attentionSince: nil, turnCount: 0)
 }
 
@@ -38,7 +38,6 @@ private func retentionSession(_ id: String,
             == (744..<1_000).map { "done-\($0)" })
     #expect(sessions.dropFirst().map(\.stateEnteredAt)
             == (744..<1_000).map { retentionBase.addingTimeInterval(Double($0 + 1)) })
-    #expect(sessions.dropFirst().allSatisfy { $0.lastMessage == nil })
 }
 
 @Test func expirationKeepsActiveSessionsAndTheNewestStaleEntries() {

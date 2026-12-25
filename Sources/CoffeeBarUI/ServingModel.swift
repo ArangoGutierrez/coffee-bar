@@ -2729,7 +2729,7 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
-        sessions = SessionHub.apply(from: tool, event, to: sessions, now: now())
+        sessions = SessionHub.apply(from: tool, event, to: sessions, at: Moment(date: now(), awake: monotonicNow()))
         refresh(forceAdvisory: false)
     }
 

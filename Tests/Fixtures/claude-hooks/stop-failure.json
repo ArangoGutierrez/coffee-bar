@@ -1,0 +1,16 @@
+{
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "cwd": "/private/tmp/claude-UID/s/SESSION/scratchpad/capture5/proj",
+  "effort": {
+    "level": "medium"
+  },
+  "error": "REDACTED",
+  "hook_event_name": "StopFailure",
+  "last_assistant_message": "REDACTED",
+  "model": "claude-haiku-5-5",
+  "prompt_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "session_id": "11111111-2222-3333-4444-555555555555",
+  "transcript_path": "/Users/USER/.claude/projects/-private-tmp-claude-UID-s-SESSION-scratchpad-capture5-proj/11111111-2222-3333-4444-555555555555.jsonl"
+}

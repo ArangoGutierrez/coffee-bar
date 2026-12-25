@@ -531,14 +531,13 @@ private func makeModel(listener: any IngestListening,
 
     #expect(model.attention.isEmpty)
 
-    listener.deliver(HookEvent(hookEventName: "PermissionDenied", sessionID: "s1",
+    listener.deliver(HookEvent(hookEventName: "Notification", sessionID: "s1",
                                cwd: "/Users/example/src/coffee-bar",
-                               reason: "Bash needs approval"))
+                               notification: .permissionPrompt))
 
     #expect(model.attention.map(\.sessionID) == ["s1"])
     #expect(model.attention.first?.state == .awaitingPermission)
     #expect(model.attention.first?.repoName == "coffee-bar")
-    #expect(model.attention.first?.lastMessage == "Bash needs approval")
 }
 
 @MainActor

@@ -10,7 +10,7 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 private func session(_ state: SessionState) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 @Test func aFreshControllerIsOnAutoAndHoldsNothingYet() {

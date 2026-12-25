@@ -87,24 +87,65 @@ private func rawPayload(_ name: String) throws -> [String: Any] {
     #expect(event.toolName == "Bash")
 }
 
-@Test func permissionDeniedCarriesItsReason() throws {
-    // The captured `PermissionDenied` payload carries `reason`. Design §3 says
-    // it carries `message`; the fixture disagrees and the fixture wins.
-    //
-    // Named bug this catches: keying the blocked-on-a-human explanation to a
-    // field Claude Code does not send, which decodes to nil and leaves the
-    // panel with nothing to show at the one moment the human is the bottleneck.
-    let event = try decode("permission-denied.json")
-    let raw = try rawPayload("permission-denied.json")
-    #expect(event.kind == .permissionDenied)
-    #expect(raw["message"] == nil, "the corpus grew a `message` field; design §3 may be right after all")
-    #expect(event.reason == raw["reason"] as? String)
-    // The marker moved: the recorded prose was live session content and was
-    // replaced with synthetic text. FixtureRedaction_test owns that contract.
-    #expect(event.reason?.contains("SYNTHETIC-FIXTURE-REASON-1f4a9c") == true)
+@Test func aToolEventCarriesTheIDOfItsCall() throws {
+    // The id is the only thing that pairs the end of a call with its start when
+    // several calls run at once.
+    for name in ["pre-tool-use.json", "post-tool-use.json", "post-tool-use-failure.json",
+                 "permission-denied.json"] {
+        let id = try #require(try rawPayload(name)["tool_use_id"] as? String, "\(name)")
+        #expect(try decode(name).toolUseID == id, "\(name)")
+    }
+    #expect(try decode("stop.json").toolUseID == nil)
 }
 
-@Test func onlySessionStartCarriesASource() throws {
+@Test func theTwoPromptsAreToldApart() throws {
+    #expect(try decode("notification-permission-prompt.json").kind == .notification)
+    #expect(try decode("notification-permission-prompt.json").notification == .permissionPrompt)
+    #expect(try decode("notification-idle-prompt.json").notification == .idlePrompt)
+    #expect(try decode("stop.json").notification == nil)
+}
+
+@Test func anotherNotificationTypeDecodesAsNone() throws {
+    for value in [#""auth_success""#, "7", "null"] {
+        let raw = Data(#"{"hook_event_name":"Notification","session_id":"s","notification_type":\#(value)}"#.utf8)
+        #expect(try JSONDecoder().decode(HookEvent.self, from: raw).notification == nil, "\(value)")
+    }
+}
+
+private func runningTasks(_ json: String) throws -> Int {
+    let raw = Data(#"{"hook_event_name":"Stop","session_id":"s","background_tasks":\#(json)}"#.utf8)
+    return try JSONDecoder().decode(HookEvent.self, from: raw).runningBackgroundTasks
+}
+
+@Test func theEndOfATurnCountsTheTasksStillRunning() throws {
+    #expect(try decode("stop-background-task.json").runningBackgroundTasks == 1)
+    #expect(try decode("stop.json").runningBackgroundTasks == 0)
+    #expect(try decode("pre-tool-use.json").runningBackgroundTasks == 0)
+    #expect(try runningTasks(#"[{"type":"shell","status":"running"},{"type":"subagent","status":"running"}]"#) == 2)
+}
+
+@Test func aTaskThatNeedsThisMacForNothingDoesNotCount() throws {
+    // The first runs on another machine. The second waits for something.
+    #expect(try runningTasks(#"[{"type":"cloud session","status":"running"}]"#) == 0)
+    #expect(try runningTasks(#"[{"type":"monitor","status":"running"}]"#) == 0)
+    for status in ["completed", "failed", "killed"] {
+        #expect(try runningTasks(#"[{"type":"shell","status":"\#(status)"}]"#) == 0, "\(status)")
+    }
+    // A task of a kind this build has never seen is work until shown otherwise.
+    #expect(try runningTasks(#"[{"type":"something new","status":"running"}]"#) == 1)
+}
+
+@Test func aTaskListOfAnotherShapeCostsOnlyTheCount() throws {
+    // Named bug this catches: one changed field in a payload that ends a turn
+    // failing the whole payload, so the turn never ends.
+    for shape in ["3", "null", #""none""#, "{}", "[]", "[1]", #"[{"status":7}]"#] {
+        #expect(try runningTasks(shape) == 0, "\(shape)")
+    }
+    // One odd entry does not hide the one beside it.
+    #expect(try runningTasks(#"[1,{"type":"shell","status":"running"}]"#) == 1)
+}
+
+@Test func onlyAStartAndAnInterruptCarryASource() throws {
     // This replaces `aCapturedPayloadCarriesNoSourceBecauseSessionStartWasNotCaptured`,
     // whose comment predicted exactly this: "if a SessionStart fixture lands,
     // this test goes red and whoever adds it must assert source for real." One
@@ -112,14 +153,16 @@ private func rawPayload(_ name: String) throws -> [String: Any] {
     // session boundary — so here is the real assertion.
     //
     // Named bug this catches: `source` decoded from the wrong key, or applied
-    // to every event. It is a SessionStart-only field, and `SessionHub` uses it
-    // to tell a fresh start from a resume.
+    // to every event. `Interrupt` uses the same key for who interrupted, and
+    // nothing here reads either value.
     let starts = try fixtureNames().filter { $0 == "session-start.json" }
     #expect(starts.count == 1, "the SessionStart fixture is missing; this test cannot discriminate")
 
     #expect(try decode("session-start.json").source == "startup")
 
-    for name in try fixtureNames() where name != "session-start.json" {
+    #expect(try decode("interrupt.json").source == "user")
+
+    for name in try fixtureNames() where !["session-start.json", "interrupt.json"].contains(name) {
         #expect(try decode(name).source == nil, "\(name) carries `source`; only SessionStart should")
     }
 }

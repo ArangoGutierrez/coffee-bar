@@ -44,7 +44,7 @@ private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .codex) -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 private func codexSessionID() throws -> String {
@@ -196,10 +196,6 @@ private func codexSessionID() throws -> String {
     #expect(out.first?.state == .working)
     #expect(out.first?.attentionSince == nil,
             "the human is no longer the bottleneck, so the session must leave the attention list")
-
-    // The state it moves to must be one that holds the machine awake, or the
-    // transition buys nothing.
-    #expect(PowerBroker.activeStates(holdAwakeWhileBlocked: false).contains(.working))
 }
 
 @Test func everyCodexEventRefreshesLastEventAt() throws {

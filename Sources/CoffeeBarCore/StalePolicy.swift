@@ -85,18 +85,11 @@ extension SessionHub {
                   now.timeIntervalSince(session.lastEventAt) >= timeout
             else { return session }
 
-            return AgentSession(
-                tool: session.tool,
-                sessionID: session.sessionID,
-                cwd: session.cwd,
-                repoName: session.repoName,
-                pid: session.pid,
-                state: .stale,
-                stateEnteredAt: now,
-                lastEventAt: session.lastEventAt,
-                lastMessage: session.lastMessage,
-                attentionSince: nil,
-                turnCount: session.turnCount)
+            var retired = session
+            retired.state = .stale
+            retired.stateEnteredAt = now
+            retired.attentionSince = nil
+            return retired
         }
         return compacted(updated)
     }

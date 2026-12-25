@@ -12,7 +12,7 @@ private func session(tool: AgentTool = .claudeCode,
                      state: SessionState = .working) -> AgentSession {
     AgentSession(tool: tool, sessionID: sessionID, cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// A session with every optional populated, expressed as bytes rather than as
@@ -28,7 +28,10 @@ private let wireFixture = """
   "state": "awaitingPermission",
   "stateEnteredAt": 800000000,
   "lastEventAt": 800000060,
-  "lastMessage": "May I run git push?",
+  "lastEventAwake": 5120.5,
+  "openCalls": ["toolu_01"],
+  "backgroundTasks": 2,
+  "promptedAwake": 5100,
   "attentionSince": 800000030,
   "turnCount": 7
 }
@@ -46,7 +49,9 @@ private func wireFixture(state: String) -> Data {
       "state": "\(state)",
       "stateEnteredAt": 800000000,
       "lastEventAt": 800000060,
-      "lastMessage": "May I run git push?",
+      "lastEventAwake": 5120.5,
+      "openCalls": [],
+      "backgroundTasks": 0,
       "attentionSince": 800000030,
       "turnCount": 7
     }
@@ -80,7 +85,10 @@ private func wireFixture(state: String) -> Data {
         state: .awaitingPermission,
         stateEnteredAt: Date(timeIntervalSinceReferenceDate: 800_000_000),
         lastEventAt: Date(timeIntervalSinceReferenceDate: 800_000_060),
-        lastMessage: "May I run git push?",
+        lastEventAwake: 5120.5,
+        openCalls: ["toolu_01"],
+        backgroundTasks: 2,
+        promptedAwake: 5100,
         attentionSince: Date(timeIntervalSinceReferenceDate: 800_000_030),
         turnCount: 7)
 

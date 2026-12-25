@@ -10,11 +10,10 @@ import CoffeeBarCore
 /// decides both, so the rule tests with no SwiftUI and the view cannot quietly
 /// disagree with it. This draws what it is handed.
 ///
-/// `Text(verbatim:)` for every session-derived string, deliberately. Design §7
-/// calls that text attacker-influenced — the name a row draws is derived from a
-/// `cwd` on the wire and `lastMessage` comes off a permission `reason` — and
-/// `verbatim` renders it as characters rather than letting `Text` interpret it
-/// as markdown.
+/// `Text(verbatim:)` for every session-derived string, deliberately. The name a
+/// row draws is derived from a `cwd` on the wire, so somebody else may have
+/// chosen it, and `verbatim` renders it as characters rather than letting `Text`
+/// interpret it as markdown.
 struct AttentionListView: View {
     let sessions: [AgentSession]
 
@@ -55,49 +54,37 @@ struct AttentionListView: View {
     /// which is the defect this fixes; it bounds sooner.
     nonisolated static let captionLineHeight: CGFloat = 13
 
-    /// The tallest one waiting row draws.
+    /// The tallest one waiting row draws: the name, the state, and the gap
+    /// between them. 2 * 13 + 2 = 28pt.
     ///
-    /// A row is at most four lines of caption text — the repository name, the
-    /// state, and the two lines of the last message that `lineLimit(2)` caps —
-    /// and the two `lineSpacing` gaps between those three views:
-    /// 4 * 13 + 2 * 2 = 56pt. A row whose session carries no message draws two
-    /// lines, 28pt.
-    ///
-    /// `aWaitingRowIsFourCaptionLinesTall` pins this against the measurement.
+    /// `aWaitingRowIsTwoCaptionLinesTall` pins this against the measurement.
     nonisolated static let maximumRowHeight: CGFloat =
-        4 * captionLineHeight + 2 * lineSpacing
+        2 * captionLineHeight + lineSpacing
 
     /// How many rows the list shows before it scrolls.
     ///
-    /// THREE, and the number is a judgement with a stated reason rather than a
-    /// round one. Three worst-case rows are 184pt (see `maximumListHeight`),
-    /// which already makes this list the tallest single element in a panel that
-    /// is 260pt wide and carries four controls, four advisories, a battery
-    /// reading, a version line, a legal link and a Quit button. A fourth row
-    /// costs another 64pt, and the panel's footer is what the defect took away.
-    ///
-    /// Three is the WORST case, not the usual one. Most rows carry no message
-    /// and draw 28pt, so the same 184pt holds five of them
-    /// (5 * 28 + 4 * 8 = 172pt) before anything scrolls.
+    /// FIVE rows are 172pt (see `maximumListHeight`), which already makes this
+    /// list the tallest single element in a panel that is 260pt wide and carries
+    /// four controls, four advisories, a battery reading, a version line, a
+    /// legal link and a Quit button. A sixth costs another 36pt, and the panel's
+    /// footer is what the defect took away.
     ///
     /// No claim is made here about how tall a screen is. The list is bounded
     /// because an unbounded one has no reachable bottom on ANY screen, which is
-    /// the defect that was observed: twelve waiting sessions are up to
-    /// 12 * 56 + 11 * 8 = 760pt of list, drawn under everything else the panel
-    /// already carries.
-    nonisolated static let visibleRowCount = 3
+    /// the defect that was observed with twelve waiting sessions.
+    nonisolated static let visibleRowCount = 5
 
     /// The tallest the waiting list may draw. The whole fix, as one value.
     ///
     /// `visibleRowCount` rows plus the gaps BETWEEN them, which is one gap fewer
-    /// than the row count: 3 * 56 + 2 * 8 = 184pt.
+    /// than the row count: 5 * 28 + 4 * 8 = 172pt.
     ///
     /// A value on the type rather than a number inside `body`, for the reason
     /// every other line in this package gives: M1 design §5.4 forbids asserting
     /// on rendered AppKit text, and the same limit covers rendered geometry, so
     /// a bound written into the view is a bound no check reads.
-    /// `theWaitingListShowsThreeFullRowsAndThenScrolls` asserts it as a range
-    /// that excludes both a clipped third row and a fourth one.
+    /// `theWaitingListShowsFiveFullRowsAndThenScrolls` asserts it as a range
+    /// that excludes both a clipped fifth row and a sixth one.
     nonisolated static let maximumListHeight: CGFloat =
         CGFloat(visibleRowCount) * maximumRowHeight
         + CGFloat(visibleRowCount - 1) * rowSpacing
@@ -121,7 +108,7 @@ struct AttentionListView: View {
         // the proposal through to the content and clamps the answer, so one
         // waiting session draws at the height it drew before this change — no
         // dead space under it — and only a list past `maximumListHeight` scrolls.
-        // A `frame(height:)` here would pad every short list out to 184pt.
+        // A `frame(height:)` here would pad every short list out to 172pt.
         //
         // `scrollBounceBehavior(.basedOnSize)` for the same reason: without it a
         // one-row list rubber-bands under the trackpad, which is a scroll
@@ -152,13 +139,6 @@ struct AttentionListView: View {
                                  ? "waiting for permission" : "waiting for you")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-
-                            if let message = session.lastMessage {
-                                Text(verbatim: message)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
                         }
                     }
                 }

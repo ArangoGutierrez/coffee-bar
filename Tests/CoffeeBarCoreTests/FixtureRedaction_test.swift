@@ -71,7 +71,7 @@ private let syntheticReasonSentinel = "SYNTHETIC-FIXTURE-REASON-1f4a9c"
 
     // The count guard comes first and is not decoration. A scan over an empty
     // or misresolved directory finds zero matches and reads as success.
-    #expect(names.count >= 6,
+    #expect(names.count >= 13,
             "scanned \(names.count) fixtures at \(fixtureDirectory.path); the corpus shrank and this scan is weaker than it looks")
 
     for name in names {
@@ -85,23 +85,13 @@ private let syntheticReasonSentinel = "SYNTHETIC-FIXTURE-REASON-1f4a9c"
     }
 }
 
-@Test func theDenialReasonIsSyntheticAndStillProvesTheCap() throws {
-    // Two properties in one place, because they trade off against each other.
-    //
-    // Named bug this catches: replacing the leaked prose with a short string.
-    // That closes the leak and silently guts `lastMessageIsCappedAt140Characters`
-    // in SessionHub_test, whose input is this very field. Under 141 characters
-    // the cap test truncates nothing and proves nothing.
+@Test func theDenialReasonIsSynthetic() throws {
+    // The one free-text value in the corpus that is not "REDACTED". It stands in
+    // for prose that once leaked, and `PrivacyBoundary_test` uses it to prove
+    // that a denial's text reaches nothing.
     let text = try fixtureText("permission-denied.json")
     #expect(text.contains(syntheticReasonSentinel),
             "permission-denied.json lost its synthetic marker; its reason may be recaptured prose")
-
-    let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
-    let payload = try #require(object as? [String: Any])
-    let reason = try #require(payload["reason"] as? String,
-                              "permission-denied.json carries no reason; the cap test has no input")
-    #expect(reason.count > 140,
-            "the fixture reason is \(reason.count) characters; SessionHub's 140-character cap can no longer be proved")
 }
 
 /// `git ls-files` did not run, so the tracked-file scan has no corpus.

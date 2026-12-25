@@ -41,7 +41,7 @@ private func session(_ tool: AgentTool = .claudeCode,
         // rendering nil and failing for the wrong reason.
         repoName: url?.lastPathComponent,
         pid: nil, state: .awaitingInput, stateEnteredAt: t0, lastEventAt: t0,
-        lastMessage: nil, attentionSince: t0, turnCount: 1)
+        attentionSince: t0, turnCount: 1)
 }
 
 // MARK: - Naming the repository from a path alone

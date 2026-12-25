@@ -16,7 +16,7 @@ private func session(_ state: SessionState,
                      stateEnteredAt: Date = t0) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: stateEnteredAt,
-                 lastEventAt: lastEventAt, lastMessage: nil,
+                 lastEventAt: lastEventAt, 
                  attentionSince: nil, turnCount: 0)
 }
 
@@ -153,7 +153,7 @@ private func stateAfterExpiry(_ state: SessionState,
         tool: .claudeCode, sessionID: "s1",
         cwd: URL(fileURLWithPath: "/tmp/repo", isDirectory: true),
         repoName: "repo", pid: 4242, state: .working,
-        stateEnteredAt: t0, lastEventAt: t0, lastMessage: "why it stopped",
+        stateEnteredAt: t0, lastEventAt: t0, 
         attentionSince: t0, turnCount: 7)
     let now = t0.addingTimeInterval(100)
     let after = try #require(SessionHub.expiring([before], now: now, policy: policy).first)
@@ -172,7 +172,6 @@ private func stateAfterExpiry(_ state: SessionState,
     #expect(after.repoName == "repo")
     #expect(after.pid == 4242)
     #expect(after.lastEventAt == t0)
-    #expect(after.lastMessage == "why it stopped")
     #expect(after.turnCount == 7)
 }
 

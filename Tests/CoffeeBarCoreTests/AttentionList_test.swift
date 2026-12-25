@@ -30,7 +30,7 @@ private func session(_ state: SessionState,
                      attentionSince: Date? = nil) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
                  pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: attentionSince, turnCount: 0)
+                 attentionSince: attentionSince, turnCount: 0)
 }
 
 /// One session per state, so a filter that lets an extra state through is
