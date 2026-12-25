@@ -36,19 +36,30 @@ private final class CoffeeBarHookShimAnchor: NSObject {}
 /// the product silently stops every wired hook being recognised as coffee-bar's.
 private let shimProductName = "coffeebar-hook"
 
-private func shimBinaryPath() throws -> String {
+/// The two names of one hook. Both have to keep its contract.
+private enum HookSpelling: String, CaseIterable {
+    case shim = "coffeebar-hook"
+    case command = "coffeebar hook"
+
+    /// The product, and what comes before the hook's own arguments.
+    var words: [String] { rawValue.components(separatedBy: " ") }
+}
+
+func builtProduct(_ name: String) throws -> String {
     let path = Bundle(for: CoffeeBarHookShimAnchor.self).bundleURL
         .deletingLastPathComponent()
-        .appendingPathComponent(shimProductName)
+        .appendingPathComponent(name)
         .path
     try #require(FileManager.default.isExecutableFile(atPath: path),
                  """
-                 no \(shimProductName) at \(path). Every assertion in this file \
+                 no \(name) at \(path). Every assertion in this file \
                  would be vacuous, so this stops here rather than reporting the \
                  consequence.
                  """)
     return path
 }
+
+private func shimBinaryPath() throws -> String { try builtProduct(shimProductName) }
 
 // MARK: - A socket this test owns
 
@@ -199,9 +210,9 @@ private func shimEnvironment(totalTimeout: TimeInterval?,
 /// a compile error cannot be skipped, ignored, or left red. The cost is that the
 /// thirteen runs that want the shipped default say `totalTimeout: nil`, which
 /// reads as a choice rather than an omission — which is the entire point.
-private func runShim(_ arguments: [String], stdin: Data,
-                     totalTimeout: TimeInterval?) throws -> ShimRun {
-    let binary = try shimBinaryPath()
+private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInterval?,
+                     as spelling: HookSpelling = .shim) throws -> ShimRun {
+    let binary = try builtProduct(spelling.words[0])
 
     let inputFile = FileManager.default.temporaryDirectory
         .appending(path: "cb-shim-stdin-\(UUID().uuidString)")
@@ -227,7 +238,7 @@ private func runShim(_ arguments: [String], stdin: Data,
 
     let process = Process()
     process.executableURL = URL(fileURLWithPath: binary)
-    process.arguments = arguments
+    process.arguments = spelling.words.dropFirst() + arguments
     process.standardInput = input
     process.standardOutput = outPipe
     process.standardError = errPipe
@@ -458,7 +469,8 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
 
 // MARK: - Delivery, end to end
 
-@Test func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent() throws {
+@Test(arguments: HookSpelling.allCases)
+private func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent(_ spelling: HookSpelling) throws {
     // THE test this task exists for. Real binary, real socket, real payload.
     let sandbox = ShimSocketSandbox()
     defer { sandbox.remove() }
@@ -466,7 +478,7 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     defer { listener.stop() }
 
     let payload = try fixture("pre-tool-use.json")
-    let run = try runShim(["--socket=\(sandbox.path)"], stdin: payload, totalTimeout: nil)
+    let run = try runShim(["--socket=\(sandbox.path)"], stdin: payload, totalTimeout: nil, as: spelling)
     expectHookModeContract(run)
 
     shimPump(until: { !collected.all.isEmpty })
@@ -576,7 +588,8 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
     #expect(delivered.event.hookEventName == recorded)
 }
 
-@Test func aCursorFlagPostsToTheCursorEndpointAndTheShimSurvivesTheRefusal() throws {
+@Test(arguments: HookSpelling.allCases)
+private func aCursorFlagPostsToTheCursorEndpointAndTheShimSurvivesTheRefusal(_ spelling: HookSpelling) throws {
     // The brief calls this the 404 path. It is not: `/event/cursor` IS a
     // recognised endpoint, so `AgentTool.declared(byEndpoint:)` resolves it and
     // the 404 branch is never reached. A Claude-shaped body posted there fails
@@ -601,7 +614,7 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
     // refusal is REPORTED, and the shim can only report a status it received.
     // See `shimRefusalBudget` and issue #90.
     let run = try runShim(["--tool=cursor", "--socket=\(sandbox.path)"], stdin: body,
-                          totalTimeout: shimRefusalBudget)
+                          totalTimeout: shimRefusalBudget, as: spelling)
     expectHookModeContract(run)
 
     #expect(run.errorText.contains("400"),
@@ -625,7 +638,8 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
 
 // MARK: - The app is not running
 
-@Test func anAbsentSocketIsSilentAndCostsNothing() throws {
+@Test(arguments: HookSpelling.allCases)
+private func anAbsentSocketIsSilentAndCostsNothing(_ spelling: HookSpelling) throws {
     // The commonest state of all: coffee-bar is not running. Every tool call
     // still fires a hook, so this path must be silent, fast and successful.
     let sandbox = ShimSocketSandbox()
@@ -635,7 +649,7 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
             "the premise is wrong: something is at the socket path")
 
     let run = try runShim(["--socket=\(sandbox.path)"], stdin: try fixture("stop.json"),
-                          totalTimeout: nil)
+                          totalTimeout: nil, as: spelling)
     expectHookModeContract(run)
     #expect(run.standardError.isEmpty,
             Comment(rawValue: "a not-running app is normal and must be silent: \(run.errorText)"))
@@ -794,18 +808,19 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
             Comment(rawValue: "the diagnostic does not name the rejected flag: \(run.errorText)"))
 }
 
-@Test func helpIsWrittenToStandardErrorAndNeverToStandardOutput() throws {
+@Test(arguments: HookSpelling.allCases)
+private func helpIsWrittenToStandardErrorAndNeverToStandardOutput(_ spelling: HookSpelling) throws {
     // `--help` is the one run a human starts, and it still may not write to
     // standard output: the same binary is wired into an agent, and a user who
     // runs it by hand must not learn a habit the hook path forbids.
     // `coffee-bar-probe` writes its usage to standard error for the same reason.
-    let run = try runShim(["--help"], stdin: Data(), totalTimeout: nil)
+    let run = try runShim(["--help"], stdin: Data(), totalTimeout: nil, as: spelling)
     #expect(!run.wasKilled)
     #expect(run.reason == .exit)
     #expect(run.status == 0, "asking for help is not an error")
     #expect(run.standardOutput.isEmpty,
             "usage went to stdout, which the agent reads as a decision")
-    #expect(run.errorText.contains(shimProductName))
+    #expect(run.errorText.contains("usage: \(spelling.rawValue) "))
     #expect(run.errorText.contains("--tool="))
     for tool in AgentTool.hookTools {
         #expect(run.errorText.contains(tool.shimName),

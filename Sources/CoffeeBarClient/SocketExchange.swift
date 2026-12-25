@@ -18,6 +18,8 @@ public enum SocketExchange {
         case answered(Data)
         /// Nothing listens there. coffee-bar not running is the normal state.
         case nobodyThere
+        /// This process may not connect. That is what a sandbox looks like.
+        case blocked
         /// Somebody listens and said nothing in time. The request may well have
         /// been taken: only the confirmation is missing.
         case noAnswer
@@ -102,6 +104,7 @@ public enum SocketExchange {
             }
         }
         if connected == 0 { return nil }
+        if errno == EPERM || errno == EACCES { return .blocked }
         if errno != EINPROGRESS { return .nobodyThere }
         guard ready(descriptor, Int16(POLLOUT), until: limit) else { return .noAnswer }
 

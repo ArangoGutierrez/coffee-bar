@@ -29,12 +29,12 @@ import CoffeeBarCore
 public enum HookCommand {
 
     /// The ONLY way anything leaves this process. `stdout` is never touched.
-    private static func warn(_ message: String) {
-        FileHandle.standardError.write(Data("coffeebar-hook: \(message)\n".utf8))
+    private static func warn(_ message: String, as name: String) {
+        FileHandle.standardError.write(Data("\(name): \(message)\n".utf8))
     }
 
-    private static let usage = """
-        usage: coffeebar-hook [--tool=<name>] [--socket=<path>]
+    private static func usage(for name: String) -> String { """
+        usage: \(name) [--tool=<name>] [--socket=<path>]
 
         Reads one hook payload on standard input and posts it to a running
         coffee-bar. Wire it as the command of an agent hook.
@@ -58,7 +58,7 @@ public enum HookCommand {
         reads a hook's stdout as a decision, and a failing hook holds up the agent.
         When coffee-bar is not running the payload is dropped in silence.
 
-        """
+        """ }
 
     /// Leaves without posting anything.
     ///
@@ -66,38 +66,39 @@ public enum HookCommand {
     /// `coffee-bar-probe`. Being run from a terminal is not hook mode, and a
     /// person who mistyped a flag deserves to be told. An agent gets 0
     /// regardless.
-    private static func giveUp(_ message: String) -> Never {
-        warn(message)
+    private static func giveUp(_ message: String, as name: String) -> Never {
+        warn(message, as: name)
         if isatty(FileHandle.standardInput.fileDescriptor) == 1 {
-            FileHandle.standardError.write(Data(usage.utf8))
+            FileHandle.standardError.write(Data(usage(for: name).utf8))
             exit(64)
         }
         exit(0)
     }
 
-    /// Posts the payload on standard input, and ends the process.
-    public static func run(_ arguments: [String]) -> Never {
+    /// Posts the payload on standard input, and ends the process. `name` is how
+    /// the user called it: `coffeebar-hook`, or `coffeebar hook`.
+    public static func run(_ arguments: [String], as name: String = HookHealth.shimCommandName) -> Never {
         var tool = HookShim.defaultTool
         var socketPath = HookShim.socketPath(inHome: FileManager.default.homeDirectoryForCurrentUser)
 
-        for argument in arguments {
+        for argument in joined(arguments) {
             switch argument {
             case "--help", "-h":
-                FileHandle.standardError.write(Data(usage.utf8))
+                FileHandle.standardError.write(Data(usage(for: name).utf8))
                 exit(0)
 
             case let value where value.hasPrefix("--tool="):
-                let name = String(value.dropFirst("--tool=".count))
+                let wanted = String(value.dropFirst("--tool=".count))
                 // Refused, never defaulted: see
                 // `AgentTool.declared(byEndpoint:)`. A near miss filed under the
                 // wrong tool drives the wrong state machine with nothing to show
                 // for it.
-                guard let declared = AgentTool.declared(byShimName: name) else {
+                guard let declared = AgentTool.declared(byShimName: wanted) else {
                     giveUp("""
-                        unknown --tool value "\(name)". Use one of \
+                        unknown --tool value "\(wanted)". Use one of \
                         \(AgentTool.allCases.map(\.shimName).joined(separator: ", ")). \
                         Nothing was posted.
-                        """)
+                        """, as: name)
                 }
                 tool = declared
 
@@ -105,7 +106,7 @@ public enum HookCommand {
                 socketPath = String(value.dropFirst("--socket=".count))
 
             default:
-                giveUp("unknown argument \"\(argument)\". Nothing was posted.")
+                giveUp("unknown argument \"\(argument)\". Nothing was posted.", as: name)
             }
         }
 
@@ -115,12 +116,12 @@ public enum HookCommand {
         let deadline = DispatchTime.now()
             + HookShim.resolvedTotalTimeout(from: ProcessInfo.processInfo.environment)
 
-        guard let body = payload(until: deadline), !body.isEmpty else { exit(0) }
+        guard let body = payload(until: deadline, as: name), !body.isEmpty else { exit(0) }
 
         // The listener applies its limit to headers and body together.
         let request = HookShim.request(posting: body, as: tool, process: ProcessAncestry.agent())
         guard request.count <= HookShim.maximumRequestBytes else {
-            warn("event exceeds the size limit: 413")
+            warn("event exceeds the size limit: 413", as: name)
             exit(0)
         }
 
@@ -138,14 +139,27 @@ public enum HookCommand {
             // The STATUS, never the payload. This diagnostic lands in the agent's
             // own log, which is the one place the listener's dropping cannot
             // reach.
-            warn("coffee-bar refused the event: \(code.map(String.init) ?? "no HTTP answer")")
+            warn("coffee-bar refused the event: \(code.map(String.init) ?? "no HTTP answer")", as: name)
         }
         exit(0)
     }
 
+    /// `--tool NAME` as `--tool=NAME`, and the same for the socket.
+    private static func joined(_ arguments: [String]) -> [String] {
+        var joined: [String] = []
+        for argument in arguments {
+            if let last = joined.last, last == "--tool" || last == "--socket" {
+                joined[joined.count - 1] = "\(last)=\(argument)"
+            } else {
+                joined.append(argument)
+            }
+        }
+        return joined
+    }
+
     /// Reads the whole body within the same budget. An over-cap body is dropped,
     /// never posted in part. Its contents are never included in diagnostics.
-    private static func payload(until deadline: DispatchTime) -> Data? {
+    private static func payload(until deadline: DispatchTime, as name: String) -> Data? {
         let input = FileHandle.standardInput.fileDescriptor
         let flags = fcntl(input, F_GETFL, 0)
         guard flags >= 0, fcntl(input, F_SETFL, flags | O_NONBLOCK) == 0 else { return nil }
@@ -160,7 +174,7 @@ public enum HookCommand {
                 return nil
             }
             if count > HookShim.maximumRequestBytes - body.count {
-                warn("event exceeds the size limit: 413")
+                warn("event exceeds the size limit: 413", as: name)
                 return nil
             }
             body.append(contentsOf: buffer[0..<count])

@@ -18,6 +18,9 @@ import Foundation
 /// key set. The one text in it that comes from an agent is the reason of a
 /// request to stay awake, which the agent wrote to be shown.
 public struct IngestStatus: Codable, Equatable, Sendable {
+    /// Where the listener answers with it.
+    public static let endpoint = "/status"
+
     /// The shape a reader is holding.
     ///
     /// A reader that outlives this build has no other way to know whether a

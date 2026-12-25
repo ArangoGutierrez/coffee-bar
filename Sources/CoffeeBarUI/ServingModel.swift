@@ -1429,7 +1429,7 @@ public final class ServingModel {
         let names = SessionLabel.rowNames(for: quiet.map(\.session))
         var lines = quiet.prefix(3).map { hold in
             let name = names[hold.session.id] ?? hold.session.sessionID
-            let end = clockTime(date.addingTimeInterval(hold.remaining))
+            let end = ClockTime.text(date.addingTimeInterval(hold.remaining))
             return "\(name): \(words(for: hold.reason)), held until \(end)"
         }
         if quiet.count > lines.count { lines.append("and \(quiet.count - lines.count) more") }
@@ -1443,13 +1443,6 @@ public final class ServingModel {
         case .backgroundWork: return "background work"
         case .permissionPrompt: return "permission prompt"
         }
-    }
-
-    /// A time as the user's own clock writes it.
-    nonisolated static func clockTime(_ date: Date, locale: Locale = .current,
-                                      timeZone: TimeZone = .current) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened,
-                                        locale: locale, timeZone: timeZone))
     }
 
     /// What the ingest socket's read route answers with (issue #9).
@@ -1553,7 +1546,7 @@ public final class ServingModel {
     }
 
     private func timeOfDay(at end: TimeInterval) -> String {
-        Self.clockTime(now().addingTimeInterval(end - monotonicNow()))
+        ClockTime.text(now().addingTimeInterval(end - monotonicNow()))
     }
 
     /// The requests in force, in the order in which they came.

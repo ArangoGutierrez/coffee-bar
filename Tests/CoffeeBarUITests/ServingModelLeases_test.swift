@@ -309,7 +309,7 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
     let bench = Bench()
     _ = bench.model.answer(try ask("a", for: 600))
     _ = bench.model.answer(try ask("b", for: 7_200, because: "tests"))
-    let ends = [10_600, 17_200].map { ServingModel.clockTime(Date(timeIntervalSince1970: $0)) }
+    let ends = [10_600, 17_200].map { ClockTime.text(Date(timeIntervalSince1970: $0)) }
     #expect(bench.model.leaseRows == [
         LeaseRow(id: "a", what: "Codex: release build", until: "until \(ends[0])"),
         LeaseRow(id: "b", what: "Codex: tests", until: "until \(ends[1])"),
@@ -324,7 +324,7 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
 
     bench.model.revokeLease("a")
     #expect(bench.model.leaseRows.map(\.id) == ["b"])
-    let end = ServingModel.clockTime(Date(timeIntervalSince1970: 13_600))
+    let end = ClockTime.text(Date(timeIntervalSince1970: 13_600))
     #expect(bench.model.requestsPaused == "Agent requests paused until \(end)")
     bench.clock.now += 60
     #expect(bench.model.answer(try ask("c")) == .refused(.paused, seconds: 3_540))

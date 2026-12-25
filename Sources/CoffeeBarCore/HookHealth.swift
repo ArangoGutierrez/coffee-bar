@@ -180,16 +180,20 @@ public enum HookHealth {
     /// do to clear it.
     public static let shimCommandName = "coffeebar-hook"
 
+    /// `coffeebar hook`, which does the same. The path in front of it may be
+    /// quoted, and then the quote ends between the two words.
+    private static let commandHook = ["", "\"", "'"].map { "coffeebar\($0) hook" }
+
     /// Every string that identifies an installed command as coffee-bar's.
     ///
-    /// Two routes to one socket, so two markers. Both are SPECIFIC: one carries
-    /// a directory as well as a file name, the other is a binary name this
-    /// project owns. A marker widened to `curl`, to `--unix-socket`, to `hook`
+    /// Three routes to one socket. Each marker is SPECIFIC: one carries a
+    /// directory as well as a file name, the others are names this project
+    /// owns. A marker widened to `curl`, to `--unix-socket`, to `hook`
     /// or to `coffee` would match another tool's command, and three checks
     /// refuse exactly that — `anEntryPointingSomewhereElseDoesNotCount`,
     /// `anotherToolsFlatCursorEntryDoesNotCount` and
     /// `noMarkerIsLooseEnoughToMatchAnotherToolsCommand`.
-    public static let commandMarkers = [commandMarker, shimCommandName]
+    public static let commandMarkers = [commandMarker, shimCommandName] + commandHook
 
     /// Reads a Claude Code settings file's bytes, or `nil` when there were none.
     ///

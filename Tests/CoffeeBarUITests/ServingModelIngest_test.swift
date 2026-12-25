@@ -617,7 +617,7 @@ private func makeModel(listener: any IngestListening,
     clock.advance(1)
     model.refresh()
     // Four hours after the event, not after the refresh.
-    let end = ServingModel.clockTime(t0.addingTimeInterval(4 * 3600))
+    let end = ClockTime.text(t0.addingTimeInterval(4 * 3600))
     #expect(model.longHolds == ["claude · coffee-bar: background work, held until \(end)"])
 
     listener.deliver(HookEvent(hookEventName: "SessionEnd", sessionID: "s1"))
@@ -698,7 +698,7 @@ private func makeModel(listener: any IngestListening,
                                toolName: "Bash", toolUseID: "build"))
     clock.advance(901)
     model.refresh()
-    let end = ServingModel.clockTime(t0.addingTimeInterval(3600))
+    let end = ClockTime.text(t0.addingTimeInterval(3600))
     #expect(model.longHolds == ["claude · coffee-bar: tool call, held until \(end)"])
 }
 
@@ -727,9 +727,9 @@ private func makeModel(listener: any IngestListening,
 @Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {
     let evening = Date(timeIntervalSince1970: 1_766_688_000)    // 2025-12-25 18:40 UTC
     let utc = try #require(TimeZone(identifier: "UTC"))
-    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_GB"), timeZone: utc)
+    #expect(ClockTime.text(evening, locale: Locale(identifier: "en_GB"), timeZone: utc)
             == "18:40")
-    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_US"), timeZone: utc)
+    #expect(ClockTime.text(evening, locale: Locale(identifier: "en_US"), timeZone: utc)
             .hasPrefix("6:40"))
 }
 

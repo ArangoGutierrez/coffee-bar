@@ -139,7 +139,7 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
     /// `aReadRequestThatDeclaresNoLengthIsRefusedLikeAnyOther` pins that, and
     /// pins why serving this route out of the framer's `.malformed` outcome —
     /// which is what "make a bare curl work" comes to — is refused.
-    public static let readEndpoint = "/status"
+    public static let readEndpoint = IngestStatus.endpoint
 
     private let idleTimeout: TimeInterval
     private let lock = NSLock()
