@@ -315,11 +315,13 @@ That is measured on the wire rather than argued from the source, by
 
 **The read channel answers only when asked.** `GET /status` on the same socket
 returns coffee-bar's own state as JSON: a schema version, the version string the
-panel shows, the control position you chose, whether an assertion is held right
-now, how many sessions are working, how many are waiting on you, one word for
-hook health, and whether this process is answering on the socket. An agent can
-poll it to find out what coffee-bar is doing. Nothing reaches an agent that did
-not go and read it.
+panel shows, the control position you chose and the one that applies when On
+ends, whether an assertion is held right now and why, how many sessions are
+working, how many are waiting on you, the power source, the charge and the
+battery floor, how short macOS says memory is, the requests to stay awake with
+the time each has left, one word for the hook health of each tool, and whether
+this process is answering on the socket. An agent can poll it to find out what
+coffee-bar is doing. Nothing reaches an agent that did not go and read it.
 
 The command is
 
@@ -329,32 +331,55 @@ curl --fail-with-body --unix-socket ~/Library/Application\ Support/coffee-bar/in
 ```
 
 and the `Content-Length` header is required rather than polite: one framer
-serves both channels and it declines any request that declares no length, so a
+serves every channel and it declines any request that declares no length, so a
 read is refused on the same terms a malformed post is.
 
-Four commitments bound that channel, and each one is a property of the code
+**The control channel lets an agent ask for one thing: time awake.**
+`POST /hold` asks coffee-bar to keep the Mac awake, and `POST /release` ends such
+a request. Until v0.4.0 nothing could be changed through the socket. This is what
+bounds it now:
+
+- **A request says who asks, what for and for how long**, from 60 seconds to 4
+  hours. The panel shows each one with its reason and a **Revoke** button. There
+  can be 16 at once.
+- **Off is absolute, and so is the battery floor.** Each refuses new requests and
+  ends the ones there are. No request can change the position of the control, the
+  floor or any other setting, start the lid hold, or put the Mac to sleep.
+- **Revoke** ends one request and refuses every new one for an hour, whatever name
+  it comes under. **Allow** in the panel ends that early.
+- **What an agent writes is text and stays text.** The holder and the reason are cut
+  to one printable line of 64 and 140 characters. They are kept in memory, shown
+  in the panel and in `/status`, and written to no file and no log. An agent can
+  put anything there, so read a reason as a claim and not as a fact.
+- A request can name a process, and then it ends when that process does.
+  coffee-bar looks up when the process started and does nothing else with it.
+
+Four commitments bound both channels, and each one is a property of the code
 rather than of how it is currently called:
 
-- **It is read-only.** There is no write route and no control route. Every verb
-  but `GET` draws a refusal, and the refusal happens before the state is read.
-- **It publishes counts, never sessions.** The payload type has nowhere to put a
-  session identity, a working directory, a transcript path or any message text,
-  and hook health crosses it as a single word rather than as the list of events
-  you have left unwired. `theReadPayloadCarriesASchemaVersionAndNothingUnlisted`
-  pins the whole key set, so a field added later has to be read against the
-  transcript commitment above before it can ship.
-- **It adds no access control, and that is deliberate.** There is no token and
+- **The read route changes nothing.** Every verb but `GET` draws a refusal there,
+  and the refusal happens before the state is read. The two control routes take
+  `POST` and nothing else.
+- **The status publishes counts, never sessions.** The payload type has nowhere to
+  put a session identity, a working directory, a transcript path or any message
+  text, and hook health crosses it as a single word per tool rather than as the
+  list of events you have left unwired.
+  `theReadPayloadCarriesASchemaVersionAndNothingUnlisted` pins the whole key set,
+  so a field added later has to be read against the transcript commitment above
+  before it can ship.
+- **They add no access control, and that is deliberate.** There is no token and
   no port. The socket is mode `0600` inside a mode `0700` directory, and the
-  filesystem is the boundary — the same boundary the hook channel has always
-  had. A token would be a second mechanism to leak, and it would not narrow who
-  can already reach the socket: as §4.1 of the design says, any process running
-  as you can post to it, and any process running as you can read from it.
-- **It opens nothing new.** Same socket, same bind, no second endpoint. The
-  commitment above is untouched: this channel is the unix socket, and the one
-  outbound request named there is the update check and nothing else.
+  filesystem is the boundary, the same boundary the hook channel has always had. A
+  token would be a second mechanism to leak, and it would not narrow who can
+  already reach the socket: as §4.1 of the design says, any process running as you
+  can post to it, and any process running as you can read from it. Such a process
+  can also run `caffeinate` and keep the Mac awake without a trace in the panel.
+- **They open nothing new.** Same socket, same bind. The commitment above is
+  untouched: these channels are the unix socket, and the one outbound request
+  named there is the update check and nothing else.
 
-If a future release lets an agent change anything through this socket, that is a
-new commitment and it is written here first.
+If a future release lets an agent change anything else through this socket, that
+is a new commitment and it is written here first.
 
 ### It never elevates its own privilege
 

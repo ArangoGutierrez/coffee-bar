@@ -1468,13 +1468,31 @@ public final class ServingModel {
     /// `versionLine(from: Bundle.main.infoDictionary)` uses for the panel. See
     /// `startMonitoring`.
     func ingestStatus(version: String) -> IngestStatus {
-        IngestStatus(version: version,
-                     intent: intent,
-                     holding: isServing,
-                     working: working.count,
-                     attention: attention.count,
-                     hookHealth: hookHealth,
-                     listening: ingestListening)
+        // Somebody can ask before the first tick, and nothing is known then.
+        if !hasAdvisorySnapshot { refresh() }
+        return IngestStatus(
+            version: version, intent: intent, standing: controller.standingIntent,
+            holding: isServing, because: cause, working: working.count, attention: attention.count,
+            power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
+            memoryPressure: .unknown, leases: [], requestsPausedFor: nil,
+            hookHealth: hookHealth, hooks: hookHealths,
+            // Asked and not remembered: `ingestListening` is as old as the last tick.
+            listening: listener.isReady)
+    }
+
+    /// Why the Mac is held, or why it is not, from the newest decision.
+    private var cause: IngestStatus.Cause {
+        if isServing {
+            if intent == .serve { return .on }
+            return holds.isEmpty ? .requests : .sessions
+        }
+        switch desired?.suppression {
+        case .batteryFloor: return .floor
+        case .unknownPower: return .unknownPower
+        case nil: break
+        }
+        if intent == .stop { return .off }
+        return desired?.idleSleepAssertion == true ? .notHeld : .nothingToDo
     }
 
     /// The listener default is the REAL one, deliberately.

@@ -65,6 +65,12 @@ public protocol IngestListening: Sendable {
     /// can call the route, so whatever this closure does, it does at a rate
     /// somebody else chooses, on the main thread of a menu-bar app.
     func serveStatus(_ answer: @escaping @Sendable () -> IngestStatus?)
+
+    /// Installs what decides about a request to hold or to release.
+    ///
+    /// Called ON THE MAIN THREAD, for the reason `serveStatus` gives. `nil` means
+    /// that nobody is there to decide, and is answered with a 503.
+    func serveControl(_ answer: @escaping @Sendable (ControlRequest) -> ControlAnswer?)
 }
 
 extension IngestListening {
@@ -79,88 +85,9 @@ extension IngestListening {
     /// forces six test doubles across three files to grow a method that answers
     /// nothing, which is the same silence written six more times.
     public func serveStatus(_ answer: @escaping @Sendable () -> IngestStatus?) {}
-}
 
-// MARK: - What the read route publishes
-
-/// Everything coffee-bar will tell a reader about itself, and the whole of it.
-///
-/// **This is a SEPARATE channel from the hook one, and the difference is who
-/// asked.** A hook reply is something an agent tool draws on your behalf and
-/// you never see, so it carries no body at all — see `response(_:allow:)`. This
-/// is answered only to a caller that chose to ask for it, over the same
-/// filesystem socket, and it describes coffee-bar rather than your work.
-///
-/// **What it deliberately cannot carry.** Design §7 keeps conversation content
-/// out of this product: no session identity, no working directory, no
-/// transcript path, no message text. That is a property of the TYPE and not of
-/// the code that fills it — there is no field to put any of them in — and
-/// `theReadPayloadCarriesASchemaVersionAndNothingUnlisted` pins the key set so
-/// a later field has to be read against §7 before it can ship.
-///
-/// **`hookHealth` is a word, not a `HookHealthStatus`.** That enum carries the
-/// names of the events a user has left unwired, and this channel publishes the
-/// state and not the list.
-public struct IngestStatus: Codable, Equatable, Sendable {
-    /// The shape a reader is holding, as the hook payloads and the on-disk
-    /// records do — `JournalRecord.currentSchemaVersion` is the precedent.
-    ///
-    /// A reader that outlives this build has no other way to know whether a
-    /// missing key means "this build does not publish it" or "this build is
-    /// older than the key".
-    public static let currentSchemaVersion = 1
-
-    /// How healthy the hook channel is, as one word.
-    public enum HookChannel: String, Codable, Sendable {
-        case wired
-        case missing
-        case unreadable
-    }
-
-    public let schemaVersion: Int
-    /// What `AppVersion.display(from:)` renders, `unknown` included. Whoever
-    /// builds this reads the bundle; this type never guesses.
-    public let version: String
-    /// The control position the user chose, not what the machine is doing.
-    public let intent: UserIntent
-    /// Whether a power assertion is held RIGHT NOW. What actually happened,
-    /// never what was asked for — `intent` above is the asking.
-    public let holding: Bool
-    /// How many agent sessions are working. A COUNT, never the sessions.
-    public let working: Int
-    /// How many agent sessions are blocked on the human. A count, as above.
-    public let attention: Int
-    public let hookHealth: HookChannel
-    /// Whether this process is answering on the ingest socket. A reader that
-    /// got this far knows it is, so the honest use of the field is a second
-    /// process asking about the first.
-    public let listening: Bool
-
-    /// The schema version is set here and is never a parameter: a caller that
-    /// could choose it could publish a shape it does not produce.
-    public init(version: String,
-                intent: UserIntent,
-                holding: Bool,
-                working: Int,
-                attention: Int,
-                hookHealth: HookHealthStatus,
-                listening: Bool) {
-        self.schemaVersion = Self.currentSchemaVersion
-        self.version = version
-        self.intent = intent
-        self.holding = holding
-        self.working = working
-        self.attention = attention
-        // Written as a switch rather than a default, so a fourth
-        // `HookHealthStatus` case stops the build here instead of quietly
-        // reporting one of the three that exist today.
-        switch hookHealth {
-        case .wired: self.hookHealth = .wired
-        case .missing: self.hookHealth = .missing
-        case .unreadable: self.hookHealth = .unreadable
-        }
-        self.listening = listening
-    }
+    /// The same, for the same reason.
+    public func serveControl(_ answer: @escaping @Sendable (ControlRequest) -> ControlAnswer?) {}
 }
 
 /// An HTTP-over-unix-socket ingest endpoint.
@@ -227,6 +154,9 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
     /// model's work inside it.
     private var statusAnswer: (@Sendable () -> IngestStatus?)?
 
+    /// What decides about a request. Guarded and read like `statusAnswer`.
+    private var controlAnswer: (@Sendable (ControlRequest) -> ControlAnswer?)?
+
     /// Lifetime census for the per-connection state. See `ConnectionCensus`.
     ///
     /// Internal, so a test can prove those objects are RELEASED. Nothing on the
@@ -256,6 +186,12 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
     public func serveStatus(_ answer: @escaping @Sendable () -> IngestStatus?) {
         lock.lock(); defer { lock.unlock() }
         statusAnswer = answer
+    }
+
+    /// Installs what decides about a request. See `IngestListening`.
+    public func serveControl(_ answer: @escaping @Sendable (ControlRequest) -> ControlAnswer?) {
+        lock.lock(); defer { lock.unlock() }
+        controlAnswer = answer
     }
 
     /// How many connections are being served right now.
@@ -450,16 +386,23 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
                     return
 
                 case .body(let body):
-                    // THE ROUTING LINE BETWEEN THE TWO CHANNELS, and it comes
-                    // first so that everything below it is the hook channel and
-                    // nothing else. `readEndpoint` resolves to no `AgentTool`,
-                    // so a read can never fall through into the path that mints
-                    // sessions, and a hook post can never reach the one builder
-                    // in this file that can carry a body.
+                    // THE ROUTING LINES BETWEEN THE CHANNELS, and they come
+                    // first so that everything below them is the hook channel
+                    // and nothing else. Neither `readEndpoint` nor a control
+                    // endpoint resolves to an `AgentTool`, so neither can fall
+                    // through into the path that mints sessions, and a hook post
+                    // can never reach the one builder in this file that can
+                    // carry a body.
                     if state.framer.requestTarget == Self.readEndpoint {
                         self.answerRead(connection,
                                         method: state.framer.requestMethod,
                                         state: state)
+                        return
+                    }
+                    if let target = state.framer.requestTarget,
+                       ControlRequest.endpoints.contains(target) {
+                        self.answerControl(connection, method: state.framer.requestMethod,
+                                           endpoint: target, body: body, state: state)
                         return
                     }
 
@@ -544,17 +487,15 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
 
     /// Answers the read route, and refuses everything that is not a read.
     ///
-    /// Issue #9 answer 1: READ-ONLY. There is no write route and no control
-    /// route, so every other verb is refused HERE, before the answer is asked
-    /// for — a refusal that had already read the state would be a channel
-    /// answering to a verb nobody documented.
+    /// This route changes nothing, so every other verb is refused HERE, before
+    /// the answer is asked for: a refusal that had already read the state would
+    /// be a channel answering to a verb nobody documented. What an agent can
+    /// change has routes of its own, in `answerControl`.
     ///
     /// Compared EXACTLY, for the reason the hook channel's method check gives:
     /// RFC 9110 §9.1 makes methods case-sensitive, so `get` is not `GET`.
     ///
     /// Every refusal below goes through `respond`, which cannot carry a body.
-    /// The only thing in this file that can is one line down from here, and
-    /// this method is its only caller.
     private func answerRead(_ connection: NWConnection, method: String?,
                             state: ConnectionState) {
         guard method == "GET" else {
@@ -580,34 +521,62 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
             return
         }
 
+        respond(connection, status: "200 OK", with: status, state: state)
+    }
+
+    /// Hands a request to whoever decides, and sends the decision back.
+    ///
+    /// 200 means that the request was understood, and the answer says what
+    /// became of it. 404 with no body, which is what a build without these routes
+    /// gives, is how a newer command recognises an older app.
+    private func answerControl(_ connection: NWConnection, method: String?, endpoint: String,
+                               body: Data, state: ConnectionState) {
+        guard method == "POST" else {
+            respond(connection, status: "405 Method Not Allowed", allow: "POST", state: state)
+            return
+        }
+        let request: ControlRequest
+        do {
+            request = try ControlRequest(endpoint: endpoint, body: body)
+        } catch {
+            respond(connection, status: "400 Bad Request",
+                    with: ControlAnswer.invalid(error.words), state: state)
+            return
+        }
+
+        lock.lock()
+        let decide = controlAnswer
+        lock.unlock()
+        guard let answer = decide?(request) else {
+            respond(connection, status: "503 Service Unavailable", state: state)
+            return
+        }
+        respond(connection, status: answer.result == .invalid ? "400 Bad Request" : "200 OK",
+                with: answer, state: state)
+    }
+
+    /// The ONE response path in this file that carries a body. It serves the
+    /// read route and the control routes, whose callers asked for an answer.
+    ///
+    /// **Read `response(_:allow:)` below before adding a caller.** The hook
+    /// channel answers with a zero-length body on every code path, because
+    /// Claude Code executes hooks and can act on what they print: a body there
+    /// is coffee-bar talking into an agent nobody asked it to talk to.
+    /// `everyAnswerTheEventPathGivesCarriesNoBody` and
+    /// `aConnectionRefusedOverTheCapAlsoCarriesNoBody` measure that on the wire.
+    private func respond(_ connection: NWConnection, status: String,
+                         with answer: some Encodable, state: ConnectionState) {
         // `.sortedKeys`, so two reads of the same state are the same bytes and
         // a reader diffing them sees only what changed.
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        guard let json = try? encoder.encode(status) else {
+        guard let json = try? encoder.encode(answer) else {
             // Unreachable for a payload of counts, words and flags, and handled
             // anyway: the alternative is a `try!` that takes the menu-bar app
             // down, and this app holds the power assertion.
             respond(connection, status: "500 Internal Server Error", state: state)
             return
         }
-
-        respond(connection, status: "200 OK", json: json, state: state)
-    }
-
-    /// The ONE response path in this file that carries a body, and it serves
-    /// `readEndpoint` alone.
-    ///
-    /// **Read `response(_:allow:)` below before adding a second caller.** The
-    /// hook channel answers with a zero-length body on every code path, because
-    /// Claude Code executes hooks and can act on what they print: a body there
-    /// is coffee-bar talking into an agent nobody asked it to talk to.
-    /// `everyAnswerTheEventPathGivesCarriesNoBody` and
-    /// `aConnectionRefusedOverTheCapAlsoCarriesNoBody` measure that on the
-    /// wire, and they are what stands in for the structural guarantee this
-    /// method removed.
-    private func respond(_ connection: NWConnection, status: String,
-                         json: Data, state: ConnectionState) {
         connection.send(content: Self.response(status, json: json),
                         completion: .contentProcessed { [weak self] _ in
                             guard let self else { connection.cancel(); return }
@@ -632,7 +601,7 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
         return Data("HTTP/1.1 \(status)\r\n\(allowed)Content-Length: 0\r\nConnection: close\r\n\r\n".utf8)
     }
 
-    /// The read route's answer, headers and body.
+    /// An answer to somebody who asked, headers and body.
     ///
     /// Kept apart from `response(_:allow:)` rather than folded into it behind a
     /// defaulted `body` parameter, and that separation is the point. The hook

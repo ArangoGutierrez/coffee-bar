@@ -1805,14 +1805,14 @@ private let stopPayload = #"{"hook_event_name":"Stop","session_id":"s1"}"#
 ///
 /// Split on the FIRST `\r\n\r\n`. A body may contain that sequence itself, and
 /// a reader that took the last one would parse body bytes as headers.
-private func headerBlock(of response: String) -> String {
+func headerBlock(of response: String) -> String {
     guard let separator = response.range(of: "\r\n\r\n") else { return response }
     return String(response[..<separator.lowerBound])
 }
 
 /// The bytes after the header block, as text. `nil` for a response with no
 /// header terminator at all, which is not the same as an empty body.
-private func bodyText(of response: String) -> String? {
+func bodyText(of response: String) -> String? {
     guard let separator = response.range(of: "\r\n\r\n") else { return nil }
     return String(response[separator.upperBound...])
 }
@@ -1839,8 +1839,8 @@ private func declaredContentLength(of response: String) -> Int? {
 /// BOTH halves are asserted, and neither is redundant. A builder that sent
 /// bytes and left `Content-Length: 0` standing would be caught only by the
 /// second; one that declared a length and sent nothing yet, only by the first.
-private func expectCarriesNoBody(_ response: String, _ what: String,
-                                 sourceLocation: SourceLocation = #_sourceLocation) {
+func expectCarriesNoBody(_ response: String, _ what: String,
+                         sourceLocation: SourceLocation = #_sourceLocation) {
     #expect(declaredContentLength(of: response) == 0, """
         \(what) declared Content-Length \
         \(declaredContentLength(of: response).map(String.init) ?? "nothing"). \
@@ -1860,7 +1860,7 @@ private func expectCarriesNoBody(_ response: String, _ what: String,
 /// Raw rather than `curl`, because three of the paths below cannot be expressed
 /// through curl at all: a `Content-Length` curl would never write, a declared
 /// length with no bytes behind it, and a connection parked mid-request.
-private func rawExchange(_ request: String, to socketPath: String) throws -> String {
+func rawExchange(_ request: String, to socketPath: String) throws -> String {
     let client = try #require(RawClient(path: socketPath))
     defer { client.close() }
     client.transmit(request)
@@ -2049,13 +2049,14 @@ private func readRequest(method: String = "GET",
 /// not the list: a payload that re-encoded the associated value would put what
 /// a user has and has not wired onto a channel anything on this machine can
 /// read.
-private let readFixture = IngestStatus(version: "0.3.0-fixture",
-                                       intent: .serve,
-                                       holding: true,
-                                       working: 2,
-                                       attention: 1,
-                                       hookHealth: .missing(["Stop"]),
-                                       listening: true)
+private let readFixture = IngestStatus(
+    version: "0.3.0-fixture", intent: .serve, standing: .auto, holding: true, because: .on,
+    working: 2, attention: 1,
+    power: .init(source: .battery, charge: 64, floor: 15), memoryPressure: .warning,
+    leases: [.init(id: "7f3a", holder: "Codex", reason: "release build", secondsLeft: 540)],
+    requestsPausedFor: 1_200,
+    hookHealth: .missing(["Stop"]), hooks: [.claudeCode: .missing(["Stop"]), .codex: .wired],
+    listening: true)
 
 @Test func theReadRouteAnswersWithTheStateItWasGiven() throws {
     // Named bug this catches: a read route wired to nothing, or wired to a
@@ -2138,20 +2139,29 @@ private let readFixture = IngestStatus(version: "0.3.0-fixture",
         publishes \(IngestStatus.currentSchemaVersion)
         """)
 
-    #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "holding",
-                                 "working", "attention", "hookHealth", "listening"], """
+    #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "standing", "holding",
+                                 "because", "working", "attention", "power", "memoryPressure",
+                                 "leases", "requestsPausedFor", "hookHealth", "hooks",
+                                 "listening"], """
         the read payload publishes \(object.keys.sorted()). Every key on this \
         channel is readable by anything running as this user, so the set is \
         pinned: design §7 keeps session identities, working directories, \
         transcript paths and message text out of this product, and a new field \
         here is where they would come back.
         """)
+
+    let power = try #require(object["power"] as? [String: Any])
+    #expect(Set(power.keys) == ["source", "charge", "floor"])
+    // The words of the agent that asked, and nothing that says which session.
+    let lease = try #require((object["leases"] as? [[String: Any]])?.first)
+    #expect(Set(lease.keys) == ["id", "holder", "reason", "secondsLeft"])
+    #expect(object["hooks"] as? [String: String] == ["claude-code": "missing", "codex": "wired"])
 }
 
 @Test func theReadRouteRefusesEveryMethodButGet() throws {
-    // Design answer 1 for issue #9: read-only. There is no write channel and no
-    // control route, so every verb that could mean "change something" is
-    // refused before the state is even read.
+    // This route changes nothing. What an agent may change has routes of its own,
+    // so every verb that could mean "change something" is refused here before the
+    // state is even read.
     //
     // `timesAsked == 0` is the half a status-code check cannot do. A refusal
     // that had already called the provider would still be a channel — one that
