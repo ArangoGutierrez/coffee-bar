@@ -38,10 +38,16 @@ trap 'rm -rf "${WORK}"' EXIT
 
 # To a file and with its own exit code. Piped into shasum, a failed download would be
 # hashed as an empty image.
-if ! curl --fail --location --silent --retry 3 --max-time 300 --output "${WORK}/image" "${URL}" \
-    || [ ! -s "${WORK}/image" ]; then
+#
+# No image is one thing, and a download that fails is another, which says nothing about the
+# release. 404 is the answer for no image, and 37 is what curl returns for no file.
+FAILED=0
+ANSWER="$(curl --fail --location --silent --show-error --retry 3 --max-time 300 --write-out '%{http_code}' \
+    --output "${WORK}/image" "${URL}" 2>"${WORK}/reason")" || FAILED=$?
+if [ "${ANSWER}" = 404 ] || [ "${FAILED}" = 37 ] || { [ "${FAILED}" = 0 ] && [ ! -s "${WORK}/image" ]; }; then
     die "${IMAGE} is not published at ${URL}"
 fi
+[ "${FAILED}" = 0 ] || die "could not download ${URL}: $(tail -n 1 "${WORK}/reason")"
 
 FOUND="$(shasum -a 256 "${WORK}/image" | cut -d ' ' -f 1)"
 [ "${FOUND}" = "${STATED}" ] \

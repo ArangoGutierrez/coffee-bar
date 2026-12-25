@@ -15,7 +15,7 @@ struct PublishedReleaseTests {
 
     /// A checkout that announces 9.9.9, and a place that publishes `images`, name to content.
     private func check(latest: String = #"{"version": "9.9.9"}"#, stated: String? = digest,
-                       images: [String: String]) throws -> (run: ScriptRun, base: String) {
+                       images: [String: String] = [:], curl: String? = nil) throws -> (run: ScriptRun, base: String) {
         try withTemporaryFolder { folder in
             let site = folder.appending(path: "site")
             try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
@@ -45,7 +45,16 @@ struct PublishedReleaseTests {
             let base = "file://\(folder.path)/published"
             let temporary = folder.appending(path: "tmp")
             try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-            let run = try runScript("check-published-release.sh", [folder.path, base], temporary: temporary)
+            var tools: URL?
+            if let curl {
+                let made = folder.appending(path: "tools")
+                try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+                try Data("#!/bin/bash\n\(curl)\n".utf8).write(to: made.appending(path: "curl"))
+                try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                                      ofItemAtPath: made.appending(path: "curl").path)
+                tools = made
+            }
+            let run = try runScript("check-published-release.sh", [folder.path, base], temporary: temporary, tools: tools)
             #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.path) == [], "the image was left behind")
             return (run, base)
         }
@@ -67,6 +76,27 @@ struct PublishedReleaseTests {
     @Test func anEmptyAnswerIsNotAnImage() throws {
         let (run, base) = try check(images: ["v9.9.9/coffee-bar-9.9.9.dmg": ""])
         #expect(run.output == "error: coffee-bar-9.9.9.dmg is not published at \(base)/v9.9.9/coffee-bar-9.9.9.dmg\n")
+        #expect(run.status == 1)
+    }
+
+    /// What GitHub answers for a draft and for a release that is not there.
+    @Test func aPageThatDoesNotExistIsNotPublished() throws {
+        let (run, base) = try check(curl: "echo 'curl: (22) The requested URL returned error: 404' >&2; printf 404; exit 22")
+        #expect(run.output == "error: coffee-bar-9.9.9.dmg is not published at \(base)/v9.9.9/coffee-bar-9.9.9.dmg\n")
+        #expect(run.status == 1)
+    }
+
+    /// Whoever reads "not published" looks at the release, and nothing is wrong there.
+    @Test(arguments: [("503", 22, "curl: (22) The requested URL returned error: 503"),
+                      ("000", 6, "curl: (6) Could not resolve host: github.com"),
+                      ("200", 28, "curl: (28) Operation timed out")])
+    func aDownloadThatFailsSaysWhy(answer: String, status: Int, reason: String) throws {
+        // As the real one does, which says nothing under --silent alone.
+        let (run, base) = try check(curl: """
+            case " $* " in *" --show-error "*) echo '\(reason)' >&2 ;; esac
+            printf \(answer); exit \(status)
+            """)
+        #expect(run.output == "error: could not download \(base)/v9.9.9/coffee-bar-9.9.9.dmg: \(reason)\n")
         #expect(run.status == 1)
     }
 

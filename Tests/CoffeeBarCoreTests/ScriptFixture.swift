@@ -11,15 +11,18 @@ struct ScriptRun {
 
 /// Runs `scripts/<name>` as it is in this checkout.
 ///
-/// - Parameter temporary: where the script puts its temporary files.
-func runScript(_ name: String, _ arguments: [String] = [], temporary: URL? = nil) throws -> ScriptRun {
+/// - Parameters:
+///   - temporary: where the script puts its temporary files.
+///   - tools: a folder whose programs it finds before those of the system.
+func runScript(_ name: String, _ arguments: [String] = [], temporary: URL? = nil,
+               tools: URL? = nil) throws -> ScriptRun {
     let process = Process()
     process.executableURL = repoRoot().appending(path: "scripts/\(name)")
     process.arguments = arguments
-    if let temporary {
-        process.environment = ProcessInfo.processInfo.environment
-            .merging(["TMPDIR": temporary.path]) { $1 }
-    }
+    var environment = withoutRepository(ProcessInfo.processInfo.environment)
+    if let temporary { environment["TMPDIR"] = temporary.path }
+    if let tools { environment["PATH"] = "\(tools.path):/usr/bin:/bin" }
+    process.environment = environment
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
@@ -28,6 +31,14 @@ func runScript(_ name: String, _ arguments: [String] = [], temporary: URL? = nil
     let output = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     return ScriptRun(status: process.terminationStatus, output: String(decoding: output, as: UTF8.self))
+}
+
+/// `environment` without what names a repository to git.
+///
+/// Git sets such variables for its hooks, and they win over `git -C`. So a test that a hook
+/// starts would commit and tag in the repository of the hook, and not in its fixture.
+func withoutRepository(_ environment: [String: String]) -> [String: String] {
+    environment.filter { !$0.key.hasPrefix("GIT_") }
 }
 
 /// Gives `body` an empty folder and removes it afterwards.

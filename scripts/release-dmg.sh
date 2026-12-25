@@ -36,6 +36,10 @@ KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-coffeebar-app}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Git sets these for its hooks, and they win over `git -C`: every question below would be
+# answered about the repository of the hook.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
 # A timestamp needs a real certificate, so an ad-hoc identity cannot carry one.
 # Releases always sign with the Developer ID and therefore always timestamp.
 TS_FLAG="--timestamp"
@@ -49,27 +53,37 @@ VERSION="${VERSION#v}"
 #
 # The image is offered to everyone as this version, so what is in it has to be what the
 # tag shows. Everything below reads the working tree, so the tree has to be the tag's.
-# Asked before anything is built, signed or sent. A candidate for acceptance uses
+# Asked before anything is built, signed or sent, and again after the build, which takes
+# minutes and may have read what was saved meanwhile. A candidate for acceptance uses
 # NOTARIZE=0 and needs none of this.
-if [ "${NOTARIZE}" = "1" ]; then
-    [ -z "${APP_SRC:-}" ] || die "APP_SRC names an app built earlier; a release builds its own"
-
-    TAG="v${VERSION}"
+TAG="v${VERSION}"
+require_tagged_tree() {
     TAGGED="$(git -C "${REPO_ROOT}" rev-parse --quiet --verify "refs/tags/${TAG}^{commit}" || true)"
     [ -n "${TAGGED}" ] || die "there is no tag ${TAG}; a release is built from its own tag"
     [ "${TAGGED}" = "$(git -C "${REPO_ROOT}" rev-parse HEAD)" ] \
         || die "${TAG} names another commit than the one checked out"
 
     # Every change of a tracked file, and new files only where the build reads them: the
-    # compiler takes each file in Sources, and each manifest at the top.
-    CHANGED="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=no)
-$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all -- Sources assets scripts 'Package*.swift' \
-        | grep '^??' || true)"
+    # compiler takes each file in Sources, and each manifest at the top. It does not ask
+    # .gitignore, so an ignored file counts, except for what the Finder leaves.
+    #
+    # Each answer on its own: a git that fails prints nothing, as for a clean tree.
+    TRACKED="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=no)" \
+        || die "git cannot tell what differs from ${TAG}"
+    ADDED="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all --ignored \
+        -- Sources assets scripts 'Package*.swift')" \
+        || die "git cannot tell what is new since ${TAG}"
+    CHANGED="$(printf '%s\n' "${TRACKED}"
+        printf '%s\n' "${ADDED}" | grep -E '^(\?\?|!!)' | grep -vE '^!! (.*/)?\.DS_Store$' || true)"
     if [ -n "${CHANGED//[[:space:]]/}" ]; then
         echo "error: these files are not in ${TAG}, and the image would contain them:" >&2
         echo "${CHANGED}" | grep . >&2
         exit 1
     fi
+}
+if [ "${NOTARIZE}" = "1" ]; then
+    [ -z "${APP_SRC:-}" ] || die "APP_SRC names an app built earlier; a release builds its own"
+    require_tagged_tree
     echo "==> ${TAG}, commit ${TAGGED}"
 fi
 
@@ -100,6 +114,7 @@ if [ -n "${APP_SRC:-}" ]; then
 else
     echo "==> building the bundle"
     COFFEE_BAR_VERSION="${VERSION}" "${SCRIPT_DIR}/build-app.sh" || die "build-app.sh failed"
+    [ "${NOTARIZE}" != "1" ] || require_tagged_tree
     APP="${REPO_ROOT}/build/${APP_NAME}.app"
 fi
 [ -d "${APP}" ] || die "no bundle at ${APP}"
