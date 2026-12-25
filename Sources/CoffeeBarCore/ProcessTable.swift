@@ -28,6 +28,8 @@ public struct ProcessTable: Equatable, Sendable {
         self.children = Dictionary(grouping: entries, by: \.parent).mapValues { $0.map(\.pid) }
     }
 
+    public var pids: Set<Int32> { Set(entries.keys) }
+
     /// Everything that `pid` started, and everything that those started.
     public func descendants(of pid: Int32) -> Set<Int32> {
         var found: Set<Int32> = [], open = [pid]
@@ -56,9 +58,16 @@ public struct ProcessTable: Equatable, Sendable {
         return known.reduce(into: known) { $0.formUnion(descendants(of: $1).union(ancestors(of: $1))) }
     }
 
-    /// Whether a program is an agent, by the names of its file and folders. The
-    /// file of Claude Code can be called `2.1.358`, and that of Cursor `node`.
+    /// Whether a program is an agent, by the name of its file or by the folders
+    /// that an agent is installed in: the file of Claude Code can be called
+    /// `2.1.358`, and that of Cursor `node`. A folder with the name of an agent
+    /// is not enough, since a user or a project can have it too.
     private static func isAgent(_ path: String) -> Bool {
-        path.split(separator: "/").contains { ["claude", "codex", "codex-cli", "cursor-agent"].contains($0) }
+        let parts = path.split(separator: "/")
+        return ["claude", "codex", "codex-cli", "cursor-agent"].contains(parts.last)
+            || zip(parts, parts.dropFirst()).contains { folder, next in
+                [["claude", "versions"], ["cursor-agent", "versions"], ["codex-cli", "bin"], ["Caskroom", "codex"]]
+                    .contains([folder, next])
+            }
     }
 }

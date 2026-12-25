@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarCore
 import Foundation
 import Darwin
 
@@ -154,25 +155,17 @@ public struct ProcGovernor: Sendable {
     /// write waits for the disk, and a browser has dozens of processes.
     ///
     /// A process that is slow already is left as it is. When it was born slow,
-    /// as the child of one that this app slowed down, it gets an entry: it may
-    /// outlive its parent, and then nothing else leads to it.
+    /// it gets an entry.
     ///
+    /// - Parameter table: who started whom, when the caller has just read it.
     /// - Returns: the processes that macOS did not slow down, with the reason.
     @discardableResult
-    public func demote(all pids: Set<pid_t>) throws -> [pid_t: Int32] {
+    public func demote(all pids: Set<pid_t>, in table: ProcessTable? = nil) throws -> [pid_t: Int32] {
         let record = try journal.load()?.entries ?? []
-        let table = inspector.processTable()
-        var slow: [DemotionEntry] = [], born: [DemotionEntry] = []
-        for pid in pids.sorted() {
-            guard let snapshot = inspector.snapshot(of: pid) else { continue }
-            if !snapshot.isExternallyBackgrounded {
-                if let entry = try? entry(for: pid) { slow.append(entry) }
-            } else if let identity = inspector.identity(of: pid), !record.contains(where: { $0.identity == identity }) {
-                let above = table.ancestors(of: pid)
-                born += (record + born).filter { above.contains($0.identity.pid) }.lazy
-                    .compactMap { inherited(by: pid, from: $0) }.prefix(1)
-            }
+        let slow = pids.sorted().compactMap { pid in
+            inspector.snapshot(of: pid)?.isExternallyBackgrounded == false ? try? entry(for: pid) : nil
         }
+        let born = bornSlow(from: record, known: record, in: table ?? inspector.processTable())
         guard !slow.isEmpty || !born.isEmpty else { return [:] }
         let again = Set(slow.map(\.identity))
         try journal.replace(with: record.filter { !again.contains($0.identity) } + slow + born)
@@ -198,7 +191,8 @@ public struct ProcGovernor: Sendable {
         guard let identity = inspector.identity(of: pid) else {
             throw ProcGovernorError.unidentifiable(pid)
         }
-        return DemotionEntry(identity: identity, name: snapshot.name, priorFlags: snapshot.flags, demotedAt: now())
+        return DemotionEntry(identity: identity, name: snapshot.name, priorFlags: snapshot.flags, demotedAt: now(),
+                             coalition: inspector.coalition(of: pid))
     }
 
     private func slowDown(_ pid: pid_t) throws {
@@ -212,18 +206,31 @@ public struct ProcGovernor: Sendable {
         }
     }
 
-    /// The entry for a process that has the slow state from `parent`: macOS
-    /// copies it to every child. `nil` for one that is not slow, or that is
-    /// older than what this app did.
-    private func inherited(by pid: pid_t, from parent: DemotionEntry) -> DemotionEntry? {
-        guard parent.appliedByThisApp, let snapshot = inspector.snapshot(of: pid), snapshot.isExternallyBackgrounded,
-              let identity = inspector.identity(of: pid) else { return nil }
-        let started = Date(timeIntervalSince1970: Double(identity.startedAtSeconds)
-                           + Double(identity.startedAtMicroseconds) / 1_000_000)
-        guard started >= parent.demotedAt else { return nil }
-        return DemotionEntry(identity: identity, name: snapshot.name,
-                             priorFlags: snapshot.flags & ~ProcSnapshot.externalDarwinBackground,
-                             demotedAt: parent.demotedAt)
+    /// Entries for the processes that have the slow state from one in `parents`:
+    /// macOS copies it to every child, so they are slow and in no journal.
+    ///
+    /// A child is below its parent in `table`, or in the same coalition when
+    /// something in between has ended. It is left alone when it is older than
+    /// what this app did, since then somebody else slowed it down.
+    private func bornSlow(from parents: [DemotionEntry], known: [DemotionEntry],
+                          in table: ProcessTable) -> [DemotionEntry] {
+        let parents = parents.filter(\.appliedByThisApp), known = Set(known.map(\.identity))
+        guard !parents.isEmpty else { return [] }
+        return table.pids.sorted().compactMap { pid in
+            guard let snapshot = inspector.snapshot(of: pid), snapshot.isExternallyBackgrounded,
+                  let identity = inspector.identity(of: pid), !known.contains(identity) else { return nil }
+            let started = Date(timeIntervalSince1970: Double(identity.startedAtSeconds)
+                               + Double(identity.startedAtMicroseconds) / 1_000_000)
+            let above = table.ancestors(of: pid), coalition = inspector.coalition(of: pid)
+            return parents.first {
+                started >= $0.demotedAt
+                    && (above.contains($0.identity.pid) || (coalition != nil && $0.coalition == coalition))
+            }.map {
+                DemotionEntry(identity: identity, name: snapshot.name,
+                              priorFlags: snapshot.flags & ~ProcSnapshot.externalDarwinBackground,
+                              demotedAt: $0.demotedAt, coalition: coalition)
+            }
+        }
     }
 
     /// Undoes every demotion an earlier run recorded. Call it at start.
@@ -231,8 +238,10 @@ public struct ProcGovernor: Sendable {
     /// **Four conditions, and a restore needs all four.** Each one is a separate
     /// way of promoting a process nobody asked to promote:
     ///
-    /// 1. **The journal names it.** Nothing else is touched. `-B` on a process
-    ///    born background PROMOTES it, which handoff §5.6 warns about.
+    /// 1. **The journal names it**, or it was born slow from one that the
+    ///    journal names. Nothing else is touched. `-B` on a process that
+    ///    somebody else put into background PROMOTES it, which handoff §5.6
+    ///    warns about.
     /// 2. **It is still alive.** A process that exited needs nothing: the state
     ///    was an attribute of the task and died with it.
     /// 3. **It is still the SAME process.** A pid is not an identity, because
@@ -265,13 +274,25 @@ public struct ProcGovernor: Sendable {
     /// `aKeptEntryDisappearsOnceItsProcessDoes`.
     ///
     /// **Children too.** macOS copies the slow state to every child, so a process
-    /// that started since is slow and in no journal. It is looked for after its
-    /// parent is back at full speed: none can be born slow from then on.
+    /// that started since is slow and in no journal. Those are written down
+    /// first, and then each one is due or not like any other. An app that a slow
+    /// app started can be due when the one that started it is not.
     ///
-    /// - Parameter isDue: which entries to act on. The others stay as they are.
+    /// One of them can start another while this runs. So the children of what is
+    /// back at full speed are looked for until none is found: from then on none
+    /// can be born slow. A program that starts them without an end is given up
+    /// after a few rounds.
+    ///
+    /// - Parameters:
+    ///   - table: who started whom, when the caller has just read it.
+    ///   - isDue: which entries to act on. The others stay as they are.
     @discardableResult
-    public func recover(where isDue: (DemotionEntry) -> Bool = { _ in true }) throws -> RecoveryReport {
-        guard let record = try journal.load(), record.entries.contains(where: isDue) else { return RecoveryReport() }
+    public func recover(in table: ProcessTable? = nil,
+                        where isDue: (DemotionEntry) -> Bool = { _ in true }) throws -> RecoveryReport {
+        guard let record = try journal.load()?.entries, !record.isEmpty else { return RecoveryReport() }
+        let born = bornSlow(from: record, known: record, in: table ?? inspector.processTable())
+        let entries = record + born
+        guard !born.isEmpty || record.contains(where: isDue) else { return RecoveryReport() }
 
         var restored: [pid_t] = []
         var gone: [pid_t] = []
@@ -281,9 +302,9 @@ public struct ProcGovernor: Sendable {
         // The entries themselves rather than their pids: a pid can appear twice
         // in one journal with two different start times, and filtering by pid
         // afterwards would keep the wrong one.
-        var keep = record.entries.filter { !isDue($0) }
+        var keep = entries.filter { !isDue($0) }, fast: [DemotionEntry] = []
 
-        for entry in record.entries.filter(isDue) {
+        for entry in entries.filter(isDue) {
             let pid = entry.identity.pid
 
             guard inspector.snapshot(of: pid) != nil else {
@@ -303,27 +324,27 @@ public struct ProcGovernor: Sendable {
                 continue
             }
 
-            if setter.setBackground(false, for: pid) == 0 {
-                restored.append(pid)
+            giveBack(entry)
+        }
+
+        func giveBack(_ entry: DemotionEntry) {
+            if setter.setBackground(false, for: entry.identity.pid) == 0 {
+                restored.append(entry.identity.pid)
+                fast.append(entry)
             } else {
-                failed.append(pid)
+                failed.append(entry.identity.pid)
                 keep.append(entry)
             }
         }
 
-        if !restored.isEmpty {
-            let table = inspector.processTable(), named = Set(record.entries.map(\.identity.pid))
-            for parent in record.entries where restored.contains(parent.identity.pid) {
-                for child in table.descendants(of: parent.identity.pid).subtracting(named + restored).sorted() {
-                    guard let entry = inherited(by: child, from: parent) else { continue }
-                    if setter.setBackground(false, for: child) == 0 {
-                        restored.append(child)
-                    } else {
-                        failed.append(child)
-                        keep.append(entry)
-                    }
-                }
-            }
+        for _ in 0..<5 where !fast.isEmpty {
+            // Part of a coalition can stay slow on purpose. Then being in it does
+            // not say from whom a process has its state, and only its parents do.
+            let stillSlow = Set(keep.compactMap(\.coalition))
+            let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
+            let late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
+            if late.isEmpty { break }
+            late.forEach(giveBack)
         }
 
         try journal.replace(with: keep)

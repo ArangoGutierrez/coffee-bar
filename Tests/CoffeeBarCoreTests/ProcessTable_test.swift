@@ -60,6 +60,10 @@ private let mac = ProcessTable([
     ("/Applications/Claude.app/Contents/MacOS/Claude", false),
     ("/Applications/Claudette.app/Contents/MacOS/claudette", false),
     ("/opt/homebrew/bin/node", false),
+    // The name of a user, and of a folder with sources.
+    ("/Users/claude/Applications/Music.app/Contents/MacOS/Music", false),
+    ("/Users/me/src/codex/node_modules/esbuild/bin/esbuild", false),
+    ("/Users/me/src/claude/build/server", false),
     ("", false),
 ])
 func anAgentIsKnownByThePathOfItsProgram(path: String, isAgent: Bool) {

@@ -248,8 +248,9 @@ public struct ProcessGovernance: Sendable {
     public func applicationCameToFront(_ pid: pid_t) {
         attempt("restore the app in front") {
             guard try hasSlowProcesses() else { return }
-            let app = inspector.processTable().descendants(of: pid).union([pid])
-            try makeGovernor(slow: [], family: []).recover { app.contains($0.identity.pid) }
+            let table = inspector.processTable()
+            let app = table.descendants(of: pid).union([pid])
+            try makeGovernor(slow: [], family: []).recover(in: table) { app.contains($0.identity.pid) }
         }
     }
 
@@ -280,8 +281,8 @@ public struct ProcessGovernance: Sendable {
             let family = table.family(ofAgents: protectedAgentPIDs)
             let slow = processes(ofListed: listed, demotableNames: demotableNames, in: table, sparing: family)
             let governor = makeGovernor(slow: slow, family: family)
-            try governor.recover { !slow.contains($0.identity.pid) }
-            for (pid, code) in try governor.demote(all: slow) {
+            try governor.recover(in: table) { !slow.contains($0.identity.pid) }
+            for (pid, code) in try governor.demote(all: slow, in: table) {
                 NSLog("coffee-bar: could not quiet pid \(pid): error \(code)")
             }
         }

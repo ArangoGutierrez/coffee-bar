@@ -30,6 +30,9 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
     /// takes the same line for the sleep setting.
     public let priorFlags: UInt32
     public let demotedAt: Date
+    /// The group of the app, by which a process that outlived its parent is
+    /// known. `nil` in a journal of an older version.
+    public let coalition: UInt64?
 
     /// Whether the external background bit was this app's doing.
     ///
@@ -48,11 +51,17 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
         priorFlags & ProcSnapshot.externalDarwinBackground == 0
     }
 
-    public init(identity: ProcIdentity, name: String, priorFlags: UInt32, demotedAt: Date) {
+    public init(identity: ProcIdentity, name: String, priorFlags: UInt32, demotedAt: Date,
+                coalition: UInt64? = nil) {
         self.identity = identity
         self.name = name
         self.priorFlags = priorFlags
         self.demotedAt = demotedAt
+        self.coalition = coalition
+    }
+
+    var withoutCoalition: DemotionEntry {
+        DemotionEntry(identity: identity, name: name, priorFlags: priorFlags, demotedAt: demotedAt)
     }
 }
 
