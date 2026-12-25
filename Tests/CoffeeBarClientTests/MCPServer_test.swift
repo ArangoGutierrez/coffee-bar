@@ -67,7 +67,7 @@ private let state = IngestStatus(
     version: "t", intent: .auto, standing: .auto, holding: true, because: .sessions, working: 1, attention: 0,
     power: .init(source: .ac, charge: 80, floor: 15), memoryPressure: .normal,
     heavyWork: HeavyWork(memory: .normal, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true,
-    leases: [], requestsPausedFor: nil, hookHealth: .wired, hooks: [:], listening: true)
+    leases: [], requestsPausedFor: nil, refuses: nil, hookHealth: .wired, hooks: [:], listening: true)
 
 // MARK: - The recordings
 
@@ -140,24 +140,25 @@ func anOlderClientGetsItsRevisionOrTheNewestOldOne(_ asked: String, _ given: Str
 // MARK: - What it asks of the app
 
 @Test func aRequestNamesTheAgentAndEndsWithTheServer() throws {
-    let app = App(.answered(.granted(id: "made-up", seconds: 5_400, lidCausesSleep: true)))
+    let app = App(.answered(.granted(id: "made-up", seconds: 5_400, pid: 41, lidCausesSleep: true)))
     var server = started(app)
     let answered = try result(server.answer(call("keep_awake", #"{"minutes":90,"reason":"release build"}"#)))
     #expect(answered["isError"] as? Bool == false)
     #expect(try said(answered).hasPrefix("The Mac is held awake until "))
-    #expect(try said(answered).hasSuffix("Closing the lid still puts it to sleep. It ends with this session. "
-        + "For work that goes on after that, name its process with pid."))
+    #expect(try said(answered).contains(" It also ends when the program you run in quits, "))
+    // No process was named, and the app must not take the server for one that was.
     #expect(app.asked == [.hold(try LeaseRequest(id: "made-up", holder: "Codex", reason: "release build",
-                                                 seconds: 5_400, pid: 41))])
+                                                 seconds: 5_400, caller: 41))])
 }
 
 @Test func aRequestCanNameItsIDAndTheProcessItWaitsFor() throws {
-    let app = App(.answered(.granted(id: "b1", seconds: 60, lidCausesSleep: nil)))
+    let app = App(.answered(.granted(id: "b1", seconds: 60, pid: 977, lidCausesSleep: nil)))
     var server = started(app)
     let answered = try result(server.answer(call("keep_awake", #"{"minutes":1,"reason":"x","id":"b1","pid":977}"#)))
-    #expect(try said(answered).hasSuffix("The id is b1."), "this one outlives the session")
+    #expect(try said(answered).hasSuffix(" It also ends when process 977 does. The id is b1."))
     _ = server.answer(call("release", #"{"id":"b1"}"#))
-    #expect(app.asked == [.hold(try LeaseRequest(id: "b1", holder: "Codex", reason: "x", seconds: 60, pid: 977)),
+    #expect(app.asked == [.hold(try LeaseRequest(id: "b1", holder: "Codex", reason: "x", seconds: 60, pid: 977,
+                                                 caller: 41)),
                           .release(id: "b1")])
 }
 
@@ -219,9 +220,10 @@ func aWrongArgumentIsToldToTheAgentAndAsksNothing(_ tool: String, _ arguments: S
         return try CoffeeBarClientTests.said(answered)
     }
     #expect(try said(by: .answered(.refused(.off)))
-            == "Refused: the user has set coffee-bar to Off. Only the user can change that, in its menu.")
+            == Words.of(.refused(.off), at: Date()))
     #expect(try said(by: .answered(.unknown)) == "There is no request with that id. It may have ended by itself.")
     #expect(try said(by: .nothing(.notRunning)).hasPrefix("coffee-bar is not running"))
+    #expect(try said(by: .nothing(.noAnswer)).hasSuffix(" for the request made-up."))
 
     var server = started(App(status: .nothing(.otherVersion)))
     let answered = try result(server.answer(call("power_status", "{}")))
@@ -252,6 +254,9 @@ func aWrongArgumentIsToldToTheAgentAndAsksNothing(_ tool: String, _ arguments: S
         #expect(schema(index)["additionalProperties"] as? Bool == false)
         #expect((tools[index]["description"] as? String)?.isEmpty == false)
     }
+    // A session can end long before the program does.
+    #expect((tools[0]["description"] as? String)?.contains("without pid, when the program you run in quits") == true)
+    #expect((tools[2]["description"] as? String)?.contains("quoted from the programs that asked") == true)
     // Codex asks the user before a tool that may destroy or reach outside.
     let hints = tools.map { $0["annotations"] as? Object ?? [:] }
     #expect(hints.map { $0["readOnlyHint"] as? Bool } == [false, false, true])

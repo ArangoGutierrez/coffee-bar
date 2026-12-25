@@ -21,8 +21,10 @@ private final class Holder: AssertionHolding, @unchecked Sendable {
 
 private final class Listener: IngestListening, @unchecked Sendable {
     var isReady = false
+    /// A bind that takes a while: `start` returns before it is done.
+    var bindsLater = false
     private(set) var answer: (@Sendable (ControlRequest) -> ControlAnswer?)?
-    func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws { isReady = true }
+    func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws { isReady = !bindsLater }
     func stop() { isReady = false }
     func serveControl(_ answer: @escaping @Sendable (ControlRequest) -> ControlAnswer?) { self.answer = answer }
 }
@@ -47,7 +49,13 @@ private struct Hooks: HookHealthProviding {
 
 private final class Processes: ProcessInspecting, @unchecked Sendable {
     var running: [pid_t: ProcIdentity] = [:]
-    func snapshot(of pid: pid_t) -> ProcSnapshot? { nil }
+    /// Processes that run as somebody else. The kernel says that they are there
+    /// and not when they started.
+    var foreign: Set<pid_t> = []
+    func snapshot(of pid: pid_t) -> ProcSnapshot? {
+        guard foreign.contains(pid) || running[pid] != nil else { return nil }
+        return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)
+    }
     func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
 }
 
@@ -138,6 +146,47 @@ private func hook(_ name: String) -> HookEvent {
     #expect(bench.status.because == .nothingToDo)
 }
 
+@Test @MainActor func aPromptThatNobodyAnsweredIsNoWork() throws {
+    let bench = Bench()
+    bench.work()
+    let prompt = #"{"session_id":"s","hook_event_name":"Notification","notification_type":"permission_prompt"}"#
+    bench.model.ingest(from: .claudeCode, try JSONDecoder().decode(HookEvent.self, from: Data(prompt.utf8)))
+    #expect(bench.status.because == .sessions && bench.status.working == 0 && bench.status.attention == 1)
+    // What goes on after the prompt has timed out is the better reason.
+    _ = bench.model.answer(try ask())
+    #expect(bench.status.because == .requests)
+    bench.work()
+    #expect(bench.status.because == .sessions)
+}
+
+@Test @MainActor func theStatusSaysWhatANewRequestWouldBeTold() throws {
+    // An agent reads the status before a long job, also when nothing is held.
+    let bench = Bench()
+    #expect(bench.status.refuses == nil)
+    bench.reader.next = PowerReading(source: .battery, percent: 15)
+    bench.model.refresh()
+    #expect(bench.status.because == .nothingToDo)
+    #expect(bench.status.refuses == .floor)
+    bench.reader.next = PowerReading(source: .ac, percent: 15)
+    bench.model.refresh()
+    bench.model.intent = .stop
+    #expect(bench.status.refuses == .off)
+    bench.model.startManualHold(for: 600)
+    #expect(bench.status.because == .on)
+    #expect(bench.status.refuses == .off, "Off comes back when On ends")
+}
+
+@Test @MainActor func whetherSomebodyListensIsAskedAndNotRemembered() throws {
+    let bench = Bench()
+    bench.listener.bindsLater = true
+    try bench.model.startMonitoring(interval: 3_600, version: "test")
+    bench.model.refresh()
+    #expect(!bench.status.listening)
+    // Bound since then, and the next tick is half a minute away.
+    bench.listener.isReady = true
+    #expect(bench.status.listening, "a reader that got an answer was told that nobody listens")
+}
+
 @Test @MainActor func theStatusIsRightBeforeTheFirstTick() throws {
     let bench = Bench()
     try bench.model.startMonitoring(interval: 3_600, version: "test")
@@ -149,9 +198,9 @@ private func hook(_ name: String) -> HookEvent {
 
 private let alive = ProcIdentity(pid: 41, startedAtSeconds: 7, startedAtMicroseconds: 8)
 
-private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
+private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, caller: Int32? = nil,
                  because reason: String = "release build") throws -> ControlRequest {
-    .hold(try LeaseRequest(id: id, holder: "Codex", reason: reason, seconds: seconds, pid: pid))
+    .hold(try LeaseRequest(id: id, holder: "Codex", reason: reason, seconds: seconds, pid: pid, caller: caller))
 }
 
 @Test @MainActor func theModelIsWhatAnswersARequest() throws {
@@ -278,8 +327,41 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
     #expect(!bench.model.isServing)
 }
 
+@Test @MainActor func theAnswerNamesTheProcessThatTheRequestEndsWith() throws {
+    let bench = Bench()
+    let server = ProcIdentity(pid: 50, startedAtSeconds: 1, startedAtMicroseconds: 1)
+    bench.processes.running = [41: alive, 50: server]
+    #expect(bench.model.answer(try ask("a", pid: 41, caller: 50))
+            == .granted(id: "a", seconds: 600, pid: 41, lidCausesSleep: true))
+    #expect(bench.model.answer(try ask("b", caller: 50)) == .granted(id: "b", seconds: 600, pid: 50, lidCausesSleep: true))
+    // Asked again without the process, it still waits for the build.
+    #expect(bench.model.answer(try ask("a", caller: 50)) == .granted(id: "a", seconds: 600, pid: 41, lidCausesSleep: true))
+    #expect(bench.model.answer(try ask("a", pid: 50)) == .refused(.taken))
+
+    // The agent goes and the build goes on.
+    bench.processes.running = [41: alive]
+    bench.model.refresh()
+    #expect(bench.status.leases.map(\.id) == ["a"])
+}
+
+@Test @MainActor func aProcessThatBecameAnotherUsersIsStillThere() throws {
+    // A script asks for itself and then runs `exec sudo`. The number stays, and
+    // the kernel no longer says when it started.
+    let bench = Bench()
+    bench.processes.running = [41: alive]
+    _ = bench.model.answer(try ask(pid: 41))
+    bench.processes.running = [:]
+    bench.processes.foreign = [41]
+    bench.model.refresh()
+    #expect(bench.model.isServing)
+    bench.processes.foreign = []
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+}
+
 @Test @MainActor func aProcessThatIsNotThereMakesTheRequestInvalid() throws {
     let bench = Bench()
+    #expect(bench.model.answer(try ask(caller: 41)) == .invalid("There is no process 41 of yours."))
     #expect(bench.model.answer(try ask(pid: 41)) == .invalid("There is no process 41 of yours."))
     #expect(bench.status.leases.isEmpty)
 }
@@ -314,6 +396,8 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
         LeaseRow(id: "a", what: "Codex: release build", until: "until \(ends[0])"),
         LeaseRow(id: "b", what: "Codex: tests", until: "until \(ends[1])"),
     ])
+    // Room for three at two lines each, and not for sixteen.
+    #expect((120...260).contains(LeaseRowsView.maximumListHeight))
 }
 
 @Test @MainActor func revokeEndsOneAndSaysHowLongItRefuses() throws {

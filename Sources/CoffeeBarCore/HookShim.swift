@@ -168,9 +168,9 @@ public enum HookShim {
     /// timed-out read returns, and inventing a code there would turn every lost
     /// answer into a silent success.
     public static func statusCode(inResponse response: Data) -> Int? {
-        guard let text = String(data: response.prefix(256), encoding: .utf8),
-              let line = text.split(separator: "\r\n", maxSplits: 1,
-                                    omittingEmptySubsequences: false).first
+        // Up to the end of the line and no further: a body may follow, and a cut
+        // inside one of its characters would leave no text at all.
+        guard let line = String(data: response.prefix(256).prefix { $0 != UInt8(ascii: "\r") }, encoding: .utf8)
         else { return nil }
 
         let fields = line.split(separator: " ", maxSplits: 2)

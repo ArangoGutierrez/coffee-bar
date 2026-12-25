@@ -46,8 +46,8 @@ struct MCPServer {
         self.newID = newID
     }
 
-    /// Serves until standard input ends. That ends every request of this session
-    /// that names no other process.
+    /// Serves until standard input ends. That ends every request made here that
+    /// names no other process.
     static func run(with control: any ControlSending) -> Never {
         var server = MCPServer(version: AppVersion.display(from: Bundle.main.infoDictionary), control: control,
                                pid: getpid())
@@ -184,7 +184,6 @@ struct MCPServer {
 
     // MARK: - The tools
 
-    private static let bound = " It ends with this session. For work that goes on after that, name its process with pid."
     private static let tools = JSONValue.list(MCPTool.allCases.map(\.definition))
 
     private func call(_ parameters: JSONValue, for client: JSONValue?) throws(Refusal) -> [String: JSONValue] {
@@ -204,18 +203,15 @@ struct MCPServer {
         let names = [client?["title"]?.text, client?["name"]?.text].compactMap(\.self)
         let holder = names.first { !$0.isEmpty } ?? "An agent"
         do {
-            guard let request = try tool.request(from: arguments, holder: holder, pid: pid, newID: newID) else {
+            guard let request = try tool.request(from: arguments, holder: holder, caller: pid, newID: newID) else {
                 switch control.status() {
                 case .answered(let status, _): return (Words.of(status), false)
                 case .nothing(let silence): return (Words.of(silence), true)
                 }
             }
             switch control.send(request) {
-            case .answered(let answer):
-                // An agent took such a request for one that outlives it.
-                let isBound = tool == .keepAwake && answer.isYes && arguments["pid"] == nil
-                return (Words.of(answer, at: Date()) + (isBound ? Self.bound : ""), !answer.isYes)
-            case .nothing(let silence): return (Words.of(silence), true)
+            case .answered(let answer): return (Words.of(answer, at: Date(), askedBy: pid), !answer.isYes)
+            case .nothing(let silence): return (Words.of(silence, after: request), true)
             }
         } catch {
             return (error.words, true)

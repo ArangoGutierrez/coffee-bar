@@ -35,8 +35,9 @@ public protocol ControlSending: Sendable {
 
 /// Asks the coffee-bar that listens at a socket.
 public struct SocketControl: ControlSending {
-    /// The app answers on its main thread, which may be drawing.
-    private static let limit: TimeInterval = 3
+    /// The app answers on its main thread, which may be busy. Whoever gives up
+    /// too early does not learn that the request was granted.
+    private static let limit: TimeInterval = 8
 
     private let path: String
 

@@ -243,6 +243,10 @@ public enum SessionHub {
         if let process = event.process {
             session.processIsConfirmed = process == session.process
             session.process = process
+        } else if before.state.isOver {
+            // It came back in another process, and nothing says which.
+            session.process = nil
+            session.processIsConfirmed = false
         }
 
         // Every recorded payload carries `cwd`, but the decoder allows it to be

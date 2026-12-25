@@ -511,8 +511,13 @@ private func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent(_ spe
     shell.executableURL = URL(fileURLWithPath: "/bin/sh")
     shell.arguments = ["-c", #""$0" "$1" < "$2"; true"#, try shimBinaryPath(), "--socket=\(sandbox.path)",
                        fixtureDirectory.appending(path: "pre-tool-use.json").path]
+    shell.environment = shimEnvironment(totalTimeout: nil)
     try shell.run()
+    let watchdog = DispatchWorkItem { shell.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + shimWatchdogSeconds, execute: watchdog)
+    defer { watchdog.cancel() }
     shell.waitUntilExit()
+    #expect(shell.terminationReason == .exit, "the hook had not ended after \(shimWatchdogSeconds) s")
 
     shimPump(until: { !collected.all.isEmpty })
     let event = try #require(collected.all.first).event

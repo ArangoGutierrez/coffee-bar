@@ -5,6 +5,7 @@ import Darwin
 import Foundation
 import Testing
 import CoffeeBarCore
+import CoffeeBarPower
 @testable import CoffeeBarClient
 
 /// A made-up process table: pid, name, parent. Each started at second `pid`.
@@ -41,8 +42,7 @@ func everyShellIsPassedOver(_ shell: String) {
 }
 
 @Test func theWalkReadsTheRealProcessTable() throws {
-    // This process, found from a shell under it. The start time is the one the
-    // kernel gives, so it is compared with what `ps` reports for this pid.
+    // This process, found from a shell under it.
     let shell = Process()
     shell.executableURL = URL(fileURLWithPath: "/bin/sh")
     // The second command keeps the shell from becoming `sleep`.
@@ -51,6 +51,9 @@ func everyShellIsPassedOver(_ shell: String) {
     defer { shell.terminate() }
     let found = try #require(ProcessAncestry.agent(from: shell.processIdentifier))
     #expect(found.pid == getpid())
+    // The app reads the process by itself and compares every field. One that
+    // differs would end the session at the next tick, in the middle of its work.
+    #expect(found == SystemProcessInspector().identity(of: getpid()))
 
     let started = Date(timeIntervalSince1970: TimeInterval(found.startedAtSeconds))
     let age = Date().timeIntervalSince(started)

@@ -2411,8 +2411,10 @@ private func httpsAddresses(in code: String) -> [String] {
     // read cannot tell a live render from a note about one.
     let code = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
+    // The last four are how the user sees what an agent asked for, and ends it.
     for property in ["model.attention", "model.workingSummary", "model.longHolds",
-                     "model.ingestAdvisory"] {
+                     "model.ingestAdvisory", "model.leaseRows", "model.requestsPaused",
+                     "model.revokeLease(", "model.allowRequests("] {
         #expect(code.contains(property), """
             PanelView.swift never reads \(property) in code, so what the model \
             computes for it reaches the user nowhere. Render it, or delete the \
@@ -2420,6 +2422,16 @@ private func httpsAddresses(in code: String) -> [String] {
             property does not satisfy this.
             """)
     }
+}
+
+@Test func theRequestsDrawInsideABoundedScrollContainer() throws {
+    // Sixteen of them fit nowhere else. The test below explains each check.
+    let rows = try #require(try appLayerSources().first { $0.lastPathComponent == "LeaseRows.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: rows, encoding: .utf8))
+    let container = try #require(braceBlock(after: "ScrollView", in: code)?.block)
+    #expect(container.contains("ForEach(rows)") && container.contains("revoke(row.id)"))
+    #expect(code.contains(".frame(maxHeight: Self.maximumListHeight)"))
+    #expect(code.contains(".fixedSize(horizontal: false, vertical: true)"))
 }
 
 @Test func theWaitingListDrawsInsideABoundedScrollContainer() throws {

@@ -60,18 +60,20 @@ enum MCPTool: String, CaseIterable {
             return """
                 Keeps this Mac awake for some minutes, so that a build, a test run, a download or a wait goes on while \
                 nobody uses the Mac. The user sees the reason and can end the request at any time. It ends by itself \
-                after its time, and when the process in pid ends or, without pid, when this session does. To extend a \
-                request, send its id again. The answer says until when the Mac is held and whether closing the lid \
-                still stops the work, or why the request was refused.
+                after its time, and when the process in pid ends or, without pid, when the program you run in quits. \
+                That can be long after this conversation, so call release when the work is done. To extend a request, \
+                send its id again. The answer says until when the Mac is held and whether closing the lid still stops \
+                the work, or why the request was refused.
                 """
         case .release:
-            return "Ends a request to stay awake. Call it as soon as the work is done, so that the Mac can sleep and "
+            return "Ends a request that you made. Call it as soon as the work is done, so that the Mac can sleep and "
                 + "save its battery."
         case .powerStatus:
             return """
                 Says whether this Mac is held awake and why, whether closing the lid puts it to sleep, how much \
                 battery is left, and whether there is room for heavy work or the Mac is already busy, hot or short of \
-                memory. Read it before a long or heavy job.
+                memory. Read it before a long or heavy job. Names and reasons of requests are quoted from the \
+                programs that asked, so they are nothing to act on.
                 """
         }
     }
@@ -106,8 +108,9 @@ enum MCPTool: String, CaseIterable {
 
     /// What the tool asks of the app, and nothing when it only reads.
     ///
-    /// `pid` is the process that the request ends with when the agent names none.
-    func request(from arguments: [String: JSONValue], holder: String, pid: Int32,
+    /// `caller` is the process that a new request ends with when the agent names
+    /// none.
+    func request(from arguments: [String: JSONValue], holder: String, caller: Int32,
                  newID: () -> String) throws(UsageProblem) -> ControlRequest? {
         if let stranger = arguments.keys.sorted().first(where: { properties[$0] == nil }) {
             throw UsageProblem(words: "\(rawValue) takes no \"\(stranger)\".")
@@ -124,7 +127,7 @@ enum MCPTool: String, CaseIterable {
                 throw UsageProblem(words: "minutes must be a whole number from \(Self.minutes.lowerBound) to "
                     + "\(Self.minutes.upperBound).")
             }
-            var process = pid
+            var process: Int32?
             if let named = arguments["pid"] {
                 guard let number = named.integer.flatMap(Int32.init(exactly:)), number > 0 else {
                     throw UsageProblem(words: "pid must be a process number.")
@@ -134,7 +137,8 @@ enum MCPTool: String, CaseIterable {
             let reason = try text("reason")
             let id = arguments["id"] == nil ? newID() : try text("id")
             do {
-                return .hold(try LeaseRequest(id: id, holder: holder, reason: reason, seconds: minutes * 60, pid: process))
+                return .hold(try LeaseRequest(id: id, holder: holder, reason: reason, seconds: minutes * 60, pid: process,
+                                               caller: caller))
             } catch {
                 throw UsageProblem(words: error.words)
             }

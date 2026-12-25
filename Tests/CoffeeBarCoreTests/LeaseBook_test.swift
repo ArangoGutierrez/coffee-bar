@@ -16,6 +16,7 @@ private func conditions(_ standing: UserIntent = .auto, _ source: PowerSource = 
 }
 
 private let here = ProcIdentity(pid: 77, startedAtSeconds: 1_000, startedAtMicroseconds: 5)
+private let other = ProcIdentity(pid: 78, startedAtSeconds: 1_000, startedAtMicroseconds: 5)
 
 // MARK: - Asking
 
@@ -33,7 +34,7 @@ private let here = ProcIdentity(pid: 77, startedAtSeconds: 1_000, startedAtMicro
 
 @Test func askingAgainExtendsALeaseAndNeverShortensIt() throws {
     var book = LeaseBook()
-    _ = book.hold(try request(for: 600), process: nil, under: conditions(), at: 0)
+    _ = book.hold(try request(for: 600), process: here, under: conditions(), at: 0)
     _ = book.hold(try request(for: 900, because: "tests"), process: here, under: conditions(), at: 100)
     #expect(book.leases == [Lease(id: "a", holder: "Claude Code", reason: "tests",
                                   ends: 1_000, process: here)])
@@ -41,6 +42,56 @@ private let here = ProcIdentity(pid: 77, startedAtSeconds: 1_000, startedAtMicro
     // Somebody who asks for less has been told a later time already.
     _ = book.hold(try request(for: 60), process: nil, under: conditions(), at: 200)
     #expect(book.leases.map(\.ends) == [1_000])
+}
+
+@Test func anExtensionKeepsTheProcessThatTheLeaseEndsWith() throws {
+    // Whoever extends names the id and may leave out the rest. The build it was
+    // for is still what it waits for, and not the agent that asks again.
+    var book = LeaseBook()
+    _ = book.hold(try request(), process: here, under: conditions(), at: 0)
+    #expect(book.hold(try request(for: 900), process: nil, caller: other, under: conditions(), at: 1) == nil)
+    #expect(book.leases.map(\.process) == [here])
+    #expect(book.leases.map(\.ends) == [901])
+
+    // One that ends by time alone goes on doing so.
+    _ = book.hold(try request("free"), process: nil, under: conditions(), at: 0)
+    _ = book.hold(try request("free"), process: nil, caller: other, under: conditions(), at: 1)
+    #expect(book.leases.last?.process == nil)
+}
+
+@Test func anotherProcessCannotTakeALeaseOver() throws {
+    // Two scripts picked the id "build". The second is done after a minute, and
+    // the Mac must not go to sleep under the first.
+    var book = LeaseBook()
+    _ = book.hold(try request("build", for: 14_400), process: here, under: conditions(), at: 0)
+    let before = book
+    #expect(book.hold(try request("build", for: 60), process: other, under: conditions(), at: 1) == .taken)
+    #expect(book == before)
+    book.expire(at: 2, isGone: { $0 == other })
+    #expect(book.leases.map(\.id) == ["build"])
+
+    // Nor may one that was promised for a time be tied to a process.
+    _ = book.hold(try request("free"), process: nil, under: conditions(), at: 0)
+    #expect(book.hold(try request("free"), process: other, under: conditions(), at: 1) == .taken)
+}
+
+@Test func aNewLeaseEndsWithTheProcessItNamesOrElseWithTheOneThatAsks() throws {
+    var book = LeaseBook()
+    _ = book.hold(try request("both"), process: here, caller: other, under: conditions(), at: 0)
+    _ = book.hold(try request("caller"), process: nil, caller: other, under: conditions(), at: 0)
+    #expect(book.leases.map(\.process) == [here, other])
+}
+
+@Test func whatANewRequestWouldBeToldIsKnownBeforehand() throws {
+    var book = LeaseBook()
+    #expect(book.refusal(under: conditions(), at: 0) == nil)
+    #expect(book.refusal(under: conditions(.stop), at: 0) == .off)
+    #expect(book.refusal(under: conditions(percent: 15), at: 0) == .floor)
+    #expect(book.refusal(under: conditions(.auto, .unknown), at: 0) == .unknownPower)
+    for index in 0..<16 { _ = book.hold(try request("id\(index)"), process: nil, under: conditions(), at: 0) }
+    #expect(book.refusal(under: conditions(), at: 0) == .limit)
+    book.revoke("id3", at: 0)
+    #expect(book.refusal(under: conditions(), at: 1) == .paused)
 }
 
 @Test func offRefusesAndNothingElseIsLookedAt() throws {
@@ -72,7 +123,7 @@ private let here = ProcIdentity(pid: 77, startedAtSeconds: 1_000, startedAtMicro
     for index in 0..<16 {
         #expect(book.hold(try request("id\(index)"), process: nil, under: conditions(), at: 0) == nil)
     }
-    #expect(book.hold(try request("one more"), process: nil, under: conditions(), at: 0) == .limit)
+    #expect(book.hold(try request("one-more"), process: nil, under: conditions(), at: 0) == .limit)
     #expect(book.hold(try request("id3", for: 900), process: nil, under: conditions(), at: 0) == nil,
             "a full book must still extend what it has")
     #expect(book.leases.count == 16)
@@ -170,7 +221,11 @@ func aRequestIsForOneMinuteToFourHours(_ seconds: Int, _ fits: Bool) {
     #expect(throws: LeaseProblem.self) { try request("") }
     // Cutting an ID would answer about another lease than the one named.
     #expect(throws: LeaseProblem.self) { try request(String(repeating: "i", count: 65)) }
-    #expect(throws: LeaseProblem.self) { try request("a\nb") }
+    // It stands in a line that other agents read, so it is a word and no text.
+    for id in ["a\nb", "a b", "a\"b", "caf\u{E9}", "\u{65E5}", "b\u{301}"] {
+        #expect(throws: LeaseProblem.self, "\(id)") { try request(id) }
+    }
+    #expect((try? request("Nightly_build-2.1")) != nil)
     #expect((try? request(String(repeating: "i", count: 64))) != nil)
 }
 
@@ -178,8 +233,11 @@ func aRequestIsForOneMinuteToFourHours(_ seconds: Int, _ fits: Bool) {
     func decode(_ json: String) throws -> LeaseRequest {
         try JSONDecoder().decode(LeaseRequest.self, from: Data(json.utf8))
     }
-    let good = try decode(#"{"id":"a","holder":"Codex","reason":"tests\nnow","seconds":60,"pid":9}"#)
-    #expect(good == (try LeaseRequest(id: "a", holder: "Codex", reason: "tests now", seconds: 60, pid: 9)))
+    let good = try decode(#"{"id":"a","holder":"Codex","reason":"tests\nnow","seconds":60,"pid":9,"caller":8}"#)
+    #expect(good == (try LeaseRequest(id: "a", holder: "Codex", reason: "tests now", seconds: 60, pid: 9, caller: 8)))
+    #expect(throws: LeaseProblem.self) {
+        try decode(#"{"id":"a","holder":"Codex","reason":"tests","seconds":60,"caller":0}"#)
+    }
     #expect(throws: LeaseProblem.self) {
         try decode(#"{"id":"a","holder":"Codex","reason":"tests","seconds":20000}"#)
     }

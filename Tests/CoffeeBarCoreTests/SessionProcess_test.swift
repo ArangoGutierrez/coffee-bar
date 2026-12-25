@@ -78,6 +78,17 @@ func aHeaderThatNamesNoProcessIsNotRead(_ value: String) {
     #expect(after.processIsConfirmed)
 }
 
+@Test func aSessionThatComesBackWithoutAProcessForgetsTheOldOne() {
+    // `claude --resume` keeps the session id. The hooks may be the `curl` lines
+    // by then, and the process of the first run is gone for good.
+    let first = [event("UserPromptSubmit", from: agent), event("PreToolUse", from: agent),
+                 event("SessionEnd", from: agent)]
+    let back = sessions(after: first + [event("UserPromptSubmit", from: nil)])
+    #expect(back[0].process == nil)
+    #expect(!back[0].processIsConfirmed)
+    #expect(ending(back, alive: []).map(\.state) == [.working])
+}
+
 // MARK: - The end of the process
 
 @Test func aSessionEndsWithItsProcess() {

@@ -36,9 +36,12 @@ public struct LeaseBook: Equatable, Sendable {
 
     public init() {}
 
-    /// Grants or extends, or says why not.
-    public mutating func hold(_ request: LeaseRequest, process: ProcIdentity?,
-                              under conditions: LeaseConditions, at now: TimeInterval) -> LeaseRefusal? {
+    /// Why a new request would be refused now, or `nil` when it would not.
+    public func refusal(under conditions: LeaseConditions, at now: TimeInterval) -> LeaseRefusal? {
+        refusal(isNew: true, under: conditions, at: now)
+    }
+
+    private func refusal(isNew: Bool, under conditions: LeaseConditions, at now: TimeInterval) -> LeaseRefusal? {
         if conditions.standing == .stop { return .off }
         if let pausedUntil, now < pausedUntil { return .paused }
         switch conditions.source {
@@ -48,12 +51,24 @@ public struct LeaseBook: Equatable, Sendable {
             if percent <= conditions.floor { return .floor }
         case .ac: break
         }
+        return isNew && leases.count >= Self.limit ? .limit : nil
+    }
 
+    /// Grants or extends, or says why not.
+    ///
+    /// `process` is the one the request names, and `caller` the one that asks. An
+    /// extension gives more time and changes nothing else about when the lease
+    /// ends: somebody was told that, and ids are not secret.
+    public mutating func hold(_ request: LeaseRequest, process: ProcIdentity?, caller: ProcIdentity? = nil,
+                              under conditions: LeaseConditions, at now: TimeInterval) -> LeaseRefusal? {
         let index = leases.firstIndex { $0.id == request.id }
-        if index == nil, leases.count >= Self.limit { return .limit }
+        if let refusal = refusal(isNew: index == nil, under: conditions, at: now) { return refusal }
+        let earlier = index.map { leases[$0] }
+        if let earlier, let process, process != earlier.process { return .taken }
         let ends = now + TimeInterval(request.seconds)
         let lease = Lease(id: request.id, holder: request.holder, reason: request.reason,
-                          ends: max(ends, index.map { leases[$0].ends } ?? ends), process: process)
+                          ends: max(ends, earlier?.ends ?? ends),
+                          process: earlier == nil ? process ?? caller : earlier?.process)
         if let index { leases[index] = lease } else { leases.append(lease) }
         return nil
     }

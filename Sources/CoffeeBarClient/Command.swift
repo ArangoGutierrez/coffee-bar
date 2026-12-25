@@ -45,8 +45,10 @@ public enum Command: Equatable {
 
         --socket PATH, with any of them, talks to a coffee-bar that listens there.
 
-        Exits 0 when it is done, 3 when coffee-bar says no, 4 when there is no
-        coffee-bar to ask, and 64 for a mistake in the command. hook always exits 0.
+        Exits 0 when it is done, 3 when coffee-bar says no, 4 when no answer came
+        that can be used, and 64 for a mistake in the command. After a 4 the message
+        says whether the request may be in force all the same. Under an agent, hook
+        exits 0 whatever happens.
 
         """
 
@@ -67,12 +69,12 @@ public enum Command: Equatable {
         case .help:
             say(usage, to: .standardOutput)
             exit(EXIT_SUCCESS)
-        case .hold(let request): finish(control.send(.hold(request)))
-        case .release(let id): finish(control.send(.release(id: id)))
+        case .hold(let request): ask(.hold(request), of: control)
+        case .release(let id): ask(.release(id: id), of: control)
         case .mcp: MCPServer.run(with: control)
         case .status(let json):
             switch control.status() {
-            case .nothing(let silence): fail(silence)
+            case .nothing(let silence): fail(silence, after: nil)
             case .answered(let status, let raw):
                 say((json ? String(decoding: raw, as: UTF8.self) : Words.of(status)) + "\n", to: .standardOutput)
                 exit(EXIT_SUCCESS)
@@ -80,19 +82,19 @@ public enum Command: Equatable {
         }
     }
 
-    private static func finish(_ outcome: ControlOutcome) -> Never {
-        switch outcome {
-        case .nothing(let silence): fail(silence)
+    private static func ask(_ request: ControlRequest, of control: any ControlSending) -> Never {
+        switch control.send(request) {
+        case .nothing(let silence): fail(silence, after: request)
         case .answered(let answer):
             say(Words.of(answer, at: Date()) + "\n", to: answer.isYes ? .standardOutput : .standardError)
             exit(answer.isYes ? EXIT_SUCCESS : Exit.refused)
         }
     }
 
-    private static func fail(_ silence: Silence) -> Never {
+    private static func fail(_ silence: Silence, after request: ControlRequest?) -> Never {
         // Agents run commands in a sandbox, and their MCP servers outside of it.
         let hint = silence == .blocked ? " The keep_awake tool of the coffee-bar MCP server works from there." : ""
-        say(Words.of(silence) + hint + "\n", to: .standardError)
+        say(Words.of(silence, after: request) + hint + "\n", to: .standardError)
         exit(Exit.unreachable)
     }
 

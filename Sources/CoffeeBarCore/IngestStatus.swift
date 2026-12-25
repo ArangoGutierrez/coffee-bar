@@ -50,7 +50,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public enum Cause: String, Codable, CaseIterable, Sendable {
         /// The control is at On.
         case on
-        /// An agent works.
+        /// An agent works, or waits for the user in the middle of its work.
         case sessions
         /// An agent asked.
         case requests
@@ -60,7 +60,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         case floor
         /// Nobody can tell how much charge there is.
         case unknownPower
-        /// No agent works and none has asked.
+        /// No agent works and no request is in force.
         case nothingToDo
         /// Something should hold it, and macOS did not take the hold.
         case notHeld
@@ -120,6 +120,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public let leases: [Request]
     /// Left out unless the user has paused the requests.
     public let requestsPausedFor: Int?
+    /// Why a new request would be refused now. Left out when it would not.
+    public let refuses: LeaseRefusal?
     public let hookHealth: HookChannel
     /// The same for each tool the user runs, under the name `--tool` takes.
     public let hooks: [String: HookChannel]
@@ -132,7 +134,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// could choose it could publish a shape it does not produce.
     public init(version: String, intent: UserIntent, standing: UserIntent, holding: Bool,
                 because: Cause, working: Int, attention: Int, power: Power,
-                memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?, leases: [Request], requestsPausedFor: Int?,
+                memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?,
+                leases: [Request], requestsPausedFor: Int?, refuses: LeaseRefusal?,
                 hookHealth: HookHealthStatus, hooks: [AgentTool: HookHealthStatus],
                 listening: Bool) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -149,6 +152,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         self.lidCausesSleep = lidCausesSleep
         self.leases = leases
         self.requestsPausedFor = requestsPausedFor
+        self.refuses = refuses
         self.hookHealth = HookChannel(hookHealth)
         self.hooks = Dictionary(uniqueKeysWithValues: hooks.map { ($0.key.shimName, HookChannel($0.value)) })
         self.listening = listening

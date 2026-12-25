@@ -15,7 +15,7 @@ private struct Ran: Equatable {
     let error: String
 }
 
-/// Runs the command and ends it after ten seconds: it must answer by itself.
+/// Runs the command and ends it after twenty seconds: it must answer by itself.
 private func coffeebar(_ arguments: [String], socket: String? = nil, underProfile profile: String? = nil,
                        input: FileHandle = .nullDevice) throws -> Ran {
     let process = Process(), output = Pipe(), error = Pipe()
@@ -30,7 +30,7 @@ private func coffeebar(_ arguments: [String], socket: String? = nil, underProfil
     try process.run()
     let pid = process.processIdentifier
     let watchdog = DispatchWorkItem { kill(pid, SIGKILL) }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: watchdog)
     defer { watchdog.cancel() }
     let said = [output, error].map { String(decoding: $0.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
     process.waitUntilExit()
@@ -71,14 +71,14 @@ private let state = IngestStatus(
     power: .init(source: .ac, charge: 80, floor: 15), memoryPressure: .normal,
     heavyWork: HeavyWork(memory: .normal, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true,
     leases: [.init(id: "b1", holder: "Codex", reason: "release build", secondsLeft: 540)],
-    requestsPausedFor: nil, hookHealth: .wired, hooks: [:], listening: true)
+    requestsPausedFor: nil, refuses: nil, hookHealth: .wired, hooks: [:], listening: true)
 
 @Test func theCommandAsksTheAppAndSaysWhatItAnswered() throws {
     try serving(.granted(id: "b1", seconds: 5_400, lidCausesSleep: true)) { path, asked in
         let ran = try coffeebar(["hold", "--for", "90m", "--reason", "release build", "--id", "b1"], socket: path)
         #expect(ran.status == 0 && ran.error == "", "\(ran)")
         #expect(ran.output.hasPrefix("The Mac is held awake until "), "\(ran)")
-        #expect(ran.output.hasSuffix(" The id is b1. Closing the lid still puts it to sleep.\n"), "\(ran)")
+        #expect(ran.output.hasSuffix(" The id is b1. Closing the lid still puts the Mac to sleep.\n"), "\(ran)")
         #expect(asked.requests == [.hold(try LeaseRequest(id: "b1", holder: "Command line", reason: "release build",
                                                           seconds: 5_400))])
     }
@@ -98,7 +98,8 @@ private let state = IngestStatus(
 @Test func aRefusalAndAnInvalidRequestExitThree() throws {
     try serving(.refused(.off)) { path, _ in
         try expect(["hold", "--for=1h", "--reason=x"], socket: path, 3,
-                   error: "Refused: the user has set coffee-bar to Off. Only the user can change that, in its menu.\n")
+                   error: "Refused: the user has set coffee-bar to Off, which also counts while it is On for a while. "
+                       + "Only the user can change that, in its menu.\n")
     }
     // The app answers 400 and says in the body what is wrong.
     try serving(.invalid("There is no process 41.")) { path, _ in
@@ -112,7 +113,7 @@ private let state = IngestStatus(
         let words = try coffeebar(["status"], socket: path)
         #expect(words.status == 0 && words.error == "", "\(words)")
         #expect(words.output.hasPrefix("The Mac is held awake: "), "\(words)")
-        #expect(words.output.hasSuffix("\nRequest b1 by Codex: release build, 9 min left.\n"), "\(words)")
+        #expect(words.output.hasSuffix("\n- b1, 9 min left: \"Codex\" for \"release build\"\n"), "\(words)")
 
         let json = try coffeebar(["status", "--json"], socket: path)
         #expect(json.status == 0 && json.error == "", "\(json)")
@@ -182,6 +183,9 @@ private final class ScriptedApp: @unchecked Sendable {
             while true {
                 let peer = accept(opened, nil, nil)
                 guard peer >= 0 else { break }
+                // The command may have given up. That must not end the test run.
+                var on: Int32 = 1
+                setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                 var bytes = [UInt8](repeating: 0, count: 4_096)
                 let count = max(0, Darwin.read(peer, &bytes, bytes.count))
                 let line = String(decoding: bytes[..<count], as: UTF8.self).prefix { $0 != "\r\n" }
@@ -248,6 +252,30 @@ func anAppThatDoesNotAnswerIsNotTakenForAYes(_ reply: String) throws {
 }
 
 // MARK: - The tools
+
+@Test func theServerAnswersEachLineBeforeTheNextOneComes() throws {
+    // A client keeps the pipe open and waits. The file in the test below ends.
+    let process = Process(), input = Pipe(), output = Pipe()
+    process.executableURL = URL(fileURLWithPath: try builtProduct("coffeebar"))
+    process.arguments = ["mcp", "--socket", "/nobody/listens"]
+    process.standardInput = input
+    process.standardOutput = output
+    let writer = input.fileHandleForWriting
+    _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+    defer { try? output.fileHandleForReading.close() }
+    try process.run()
+    let watchdog = DispatchWorkItem { process.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: watchdog)
+    defer { watchdog.cancel() }
+    for id in 1...2 {
+        try writer.write(contentsOf: Data((#"{"jsonrpc":"2.0","id":\#(id),"method":"nothing"}"# + "\n").utf8))
+        let answer = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        #expect(answer.contains(#""id":\#(id)"#), "line \(id) was not answered while the pipe was open")
+    }
+    try writer.close()
+    process.waitUntilExit()
+    #expect(process.terminationReason == .exit && process.terminationStatus == 0)
+}
 
 @Test func theServerAnswersOverItsInputUntilThatEnds() throws {
     // What Claude Code sent, then a line no client should send, then one more.

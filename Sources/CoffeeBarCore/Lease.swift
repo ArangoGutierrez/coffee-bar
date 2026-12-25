@@ -24,12 +24,18 @@ public struct LeaseRequest: Codable, Equatable, Sendable {
     public let seconds: Int
     /// The request ends when this process does.
     public let pid: Int32?
+    /// Whoever asks. A new request that names no `pid` ends with this one.
+    public let caller: Int32?
 
     public init(id: String, holder: String, reason: String, seconds: Int,
-                pid: Int32? = nil) throws(LeaseProblem) {
-        // Refused and not cut: a shorter ID would be another lease's.
-        guard !id.isEmpty, PrintableName.cut(id) == id else {
-            throw LeaseProblem(words: "The id must be 1 to \(PrintableName.longest) printable characters.")
+                pid: Int32? = nil, caller: Int32? = nil) throws(LeaseProblem) {
+        // Refused and not cut: a shorter ID would be another lease's. A word and
+        // no text, because the status gives it to every agent that reads it.
+        guard (1...PrintableName.longest).contains(id.unicodeScalars.count), id.unicodeScalars.allSatisfy({
+            $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil || "._-".unicodeScalars.contains($0))
+        }) else {
+            throw LeaseProblem(words: "The id must be 1 to \(PrintableName.longest) letters, digits, dots, dashes "
+                + "or underscores.")
         }
         guard let holder = PrintableName.line(holder, longest: PrintableName.longest) else {
             throw LeaseProblem(words: "The holder must say which tool asks.")
@@ -40,7 +46,7 @@ public struct LeaseRequest: Codable, Equatable, Sendable {
         guard Self.seconds.contains(seconds) else {
             throw LeaseProblem(words: "The time must be \(Self.seconds.lowerBound) to \(Self.seconds.upperBound) seconds.")
         }
-        guard pid.map({ $0 > 0 }) != false else {
+        guard [pid, caller].allSatisfy({ $0 ?? 1 > 0 }) else {
             throw LeaseProblem(words: "The pid must be a process number.")
         }
         self.id = id
@@ -48,6 +54,7 @@ public struct LeaseRequest: Codable, Equatable, Sendable {
         self.reason = reason
         self.seconds = seconds
         self.pid = pid
+        self.caller = caller
     }
 
     public init(from decoder: any Decoder) throws {
@@ -56,7 +63,8 @@ public struct LeaseRequest: Codable, Equatable, Sendable {
                       holder: values.decode(String.self, forKey: .holder),
                       reason: values.decode(String.self, forKey: .reason),
                       seconds: values.decode(Int.self, forKey: .seconds),
-                      pid: values.decodeIfPresent(Int32.self, forKey: .pid))
+                      pid: values.decodeIfPresent(Int32.self, forKey: .pid),
+                      caller: values.decodeIfPresent(Int32.self, forKey: .caller))
     }
 }
 
@@ -81,6 +89,8 @@ public enum LeaseRefusal: String, Codable, CaseIterable, Sendable {
     case unknownPower
     /// The battery is at or below the floor.
     case floor
+    /// The id is that of a request which ends with another process, or with none.
+    case taken
     /// There are as many leases as there can be.
     case limit
     /// macOS did not take the hold.

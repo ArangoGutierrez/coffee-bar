@@ -204,6 +204,11 @@ import Foundation
     // what a timed-out read returns, and reading `204` out of nothing would
     // turn every lost answer into a silent success.
     #expect(HookShim.statusCode(inResponse: Data()) == nil)
+    // A body follows, and the part that is read may end inside a character.
+    for length in 228...236 {
+        let answer = "HTTP/1.1 200 OK\r\n\r\n" + String(repeating: "a", count: length) + "\u{65E5}\u{672C}"
+        #expect(HookShim.statusCode(inResponse: Data(answer.utf8)) == 200, "\(length)")
+    }
     #expect(HookShim.statusCode(inResponse: Data("204 No Content\r\n".utf8)) == nil)
     #expect(HookShim.statusCode(inResponse: Data("HTTP/1.1\r\n".utf8)) == nil)
     #expect(HookShim.statusCode(inResponse: Data("HTTP/1.1 two-oh-four\r\n".utf8)) == nil)

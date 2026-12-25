@@ -71,11 +71,14 @@ public struct ControlAnswer: Codable, Equatable, Sendable {
     /// With a lease: whether closing the lid would end the work all the same. A
     /// lease keeps an idle Mac awake, and no lease can hold a closed one.
     public private(set) var lidCausesSleep: Bool?
+    /// The process that the lease ends with. Left out when time alone ends it.
+    public private(set) var pid: Int32?
 
     private init(_ result: Result) { self.result = result }
 
-    public static func granted(id: String, seconds: Int, lidCausesSleep: Bool?) -> Self {
+    public static func granted(id: String, seconds: Int, pid: Int32? = nil, lidCausesSleep: Bool?) -> Self {
         var answer = Self(.granted)
+        answer.pid = pid
         answer.lidCausesSleep = lidCausesSleep
         answer.id = id
         answer.seconds = seconds

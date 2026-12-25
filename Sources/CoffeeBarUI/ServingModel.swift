@@ -1479,6 +1479,7 @@ public final class ServingModel {
                 .init(id: $0.id, holder: $0.holder, reason: $0.reason, secondsLeft: secondsLeft(until: $0.ends))
             },
             requestsPausedFor: requests.pausedUntil.map(secondsLeft(until:)),
+            refuses: requests.refusal(under: leaseConditions, at: monotonicNow()),
             hookHealth: hookHealth, hooks: hookHealths,
             // Asked and not remembered: `ingestListening` is as old as the last tick.
             listening: listener.isReady)
@@ -1488,7 +1489,9 @@ public final class ServingModel {
     private var cause: IngestStatus.Cause {
         if isServing {
             if intent == .serve { return .on }
-            return holds.isEmpty ? .requests : .sessions
+            // A prompt that nobody has answered holds too, for a while. A request
+            // says more about what goes on now.
+            return working.isEmpty && !requests.leases.isEmpty ? .requests : .sessions
         }
         switch desired?.suppression {
         case .batteryFloor: return .floor
@@ -1513,12 +1516,12 @@ public final class ServingModel {
             // First, so that the answer is about the power there is now.
             refresh(forceAdvisory: false)
             let process = wanted.pid.flatMap(processes.identity(of:))
-            if let pid = wanted.pid, process == nil {
-                return .invalid("There is no process \(pid) of yours.")
+            let caller = wanted.caller.flatMap(processes.identity(of:))
+            for (pid, found) in [(wanted.pid, process), (wanted.caller, caller)] where found == nil {
+                if let pid { return .invalid("There is no process \(pid) of yours.") }
             }
-            let conditions = LeaseConditions(standing: controller.standingIntent, source: reading.source,
-                                             percent: reading.percent, floor: controller.floorInForce)
-            if let refusal = requests.hold(wanted, process: process, under: conditions, at: monotonicNow()) {
+            if let refusal = requests.hold(wanted, process: process, caller: caller, under: leaseConditions,
+                                           at: monotonicNow()) {
                 return refused(refusal)
             }
             refresh(forceAdvisory: false)
@@ -1529,15 +1532,21 @@ public final class ServingModel {
                 refresh(forceAdvisory: false)
                 return .refused(.notHeld)
             }
-            return .granted(id: lease.id, seconds: secondsLeft(until: lease.ends), lidCausesSleep: machine.lidCausesSleep())
+            return .granted(id: lease.id, seconds: secondsLeft(until: lease.ends), pid: lease.process?.pid,
+                            lidCausesSleep: machine.lidCausesSleep())
         }
+    }
+
+    private var leaseConditions: LeaseConditions {
+        LeaseConditions(standing: controller.standingIntent, source: reading.source, percent: reading.percent,
+                        floor: controller.floorInForce)
     }
 
     private func refused(_ refusal: LeaseRefusal) -> ControlAnswer {
         switch refusal {
         case .paused: return .refused(refusal, seconds: requests.pausedUntil.map(secondsLeft(until:)))
         case .floor: return .refused(refusal, charge: reading.percent, floor: controller.floorInForce)
-        case .off, .unknownPower, .limit, .notHeld: return .refused(refusal)
+        case .off, .unknownPower, .taken, .limit, .notHeld: return .refused(refusal)
         }
     }
 
@@ -2616,7 +2625,14 @@ public final class ServingModel {
             awake: moment.awake, powerSource: reading.source,
             secondsSinceInput: floorSleep?.input.secondsSinceInput(),
             interruptsReported: interruptsReported, limits: policy)
-        let isGone = { [processes] (process: ProcIdentity) in processes.identity(of: process.pid) != process }
+        let isGone = { [processes] (process: ProcIdentity) in
+            guard let found = processes.identity(of: process.pid) else {
+                // One that became another user's, as with `exec sudo`, is there
+                // and cannot be identified.
+                return processes.snapshot(of: process.pid) == nil
+            }
+            return found != process
+        }
         sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)

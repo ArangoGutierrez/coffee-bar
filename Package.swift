@@ -85,7 +85,9 @@ let package = Package(
                     swiftSettings: [.swiftLanguageMode(.v6)]),
         .testTarget(name: "CoffeeBarIngestTests", dependencies: ["CoffeeBarIngest"],
                     swiftSettings: [.swiftLanguageMode(.v6)]),
-        .testTarget(name: "CoffeeBarClientTests", dependencies: ["CoffeeBarClient"],
+        // CoffeeBarPower too: what the hook says about a process is compared in the
+        // app with what that target reads.
+        .testTarget(name: "CoffeeBarClientTests", dependencies: ["CoffeeBarClient", "CoffeeBarPower"],
                     swiftSettings: [.swiftLanguageMode(.v6)]),
     ]
 )
