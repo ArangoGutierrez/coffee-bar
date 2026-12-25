@@ -545,6 +545,9 @@ public final class ServingModel {
         case .unreadable:
             return "Cannot read \(file), so coffee-bar cannot confirm its "
                  + "hooks are installed. Agent sessions may not arrive."
+        case .strandedPlugin:
+            return "The Claude Code plugin does not find coffee-bar, so no session arrives. "
+                 + "Move CoffeeBar.app to Applications."
         }
     }
 

@@ -355,8 +355,8 @@ and **Revoke** end it. `Tests/CoffeeBarIngestTests/ControlChannel_test.swift` pi
 that there are two such routes and what they take.
 
 The plugin lives in `plugin/`, and the repository is its own marketplace. Its
-version is that of the app, so a commit on `main` is no update for anybody: change
-both together.
+version is that of the app, so a commit on `main` is no update for anybody. A test
+refuses a plugin that is older than the newest entry of the changelog.
 
 ## Design principle: no hidden durations
 

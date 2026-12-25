@@ -106,7 +106,8 @@ extension SessionHub {
                               isGone: (ProcIdentity) -> Bool) -> [AgentSession] {
         compacted(sessions.map { session in
             guard !session.state.isOver, session.processIsConfirmed,
-                  let process = session.process, isGone(process) else { return session }
+                  let process = session.process, isGone(process),
+                  session.otherProcess.map(isGone) ?? true else { return session }
             return over(session, as: .done, at: moment)
         })
     }

@@ -367,7 +367,7 @@ bounds it now:
 
 **The MCP server puts text in front of a model, once you add it.** `coffeebar mcp`
 runs only when an agent tool starts it, and it does so because you put its line into
-that tool's settings. It offers three tools over the two channels above. With them it
+that tool's settings or installed the plugin below. It offers three tools over the two channels above. With them it
 hands the tool a paragraph that says what coffee-bar is for, when to call each tool,
 and that a refusal is to be accepted. Your agent tool may show that paragraph to the
 model in every session. It is `MCPTool.instructions` in
@@ -377,12 +377,19 @@ quoted and named as theirs in the answer of `power_status`. That makes it harder
 not impossible for one agent to mislead another through a reason.
 
 **The Claude Code plugin is text and one short script.** You install it with a command
-of Claude Code, and coffee-bar neither installs it nor asks for it to be installed. Its
-hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the app in four
-fixed folders and becomes the `coffeebar` command in it. It downloads nothing, and
-without the app it does nothing. It asks for no permission: Claude Code still asks you
-before a tool runs, unless you have told it otherwise. coffee-bar learns that the plugin
-is on from the key `enabledPlugins` in `~/.claude/settings.json`.
+of Claude Code. Preferences shows you that command, and coffee-bar never runs it. The
+plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
+app in four fixed folders and becomes the `coffeebar` command in it. `/Applications`
+comes first and the `Applications` folder in your home last, because any program you run
+may write to that one. The script downloads nothing, and without the app it does nothing.
+
+The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Claude Code shows
+the model its description in every session and the rest when the model asks for it. It
+says when to call the three tools, what to do when memory or battery is short, and not
+to keep the Mac awake in another way. It is the same for everybody. The plugin asks for
+no permission: Claude Code still asks you before a tool runs, unless you have told it
+otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
+`~/.claude/settings.json`.
 
 Four commitments bound the channels to read and to ask, and each one is a property of
 the code rather than of how it is currently called:

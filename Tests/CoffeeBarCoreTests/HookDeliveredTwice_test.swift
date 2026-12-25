@@ -24,23 +24,63 @@ private func recorded(_ name: String) throws -> HookEvent {
 private let start = Date(timeIntervalSince1970: 1_000_000)
 private let arrival = Moment(date: start.addingTimeInterval(10), awake: 510)
 
-private func session(_ id: String, _ state: SessionState) -> AgentSession {
+private func session(_ id: String, _ state: SessionState, tasks: Int = 2, awake: TimeInterval = 500) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil, state: state,
-                 stateEnteredAt: start, lastEventAt: start, lastEventAwake: 500,
-                 openCalls: ["other"], backgroundTasks: 2, attentionSince: nil, turnCount: 1)
+                 stateEnteredAt: start, lastEventAt: start, lastEventAwake: awake,
+                 openCalls: ["other"], backgroundTasks: tasks, attentionSince: nil, turnCount: 1)
 }
 
-@Test func aSecondCopyOfAnEventChangesNothing() throws {
+private let agent = ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 17)
+private let script = ProcIdentity(pid: 4300, startedAtSeconds: 900_050, startedAtMicroseconds: 17)
+
+/// Everything but the process, for which a second event is news.
+private func withoutProcess(_ sessions: [AgentSession]) -> [AgentSession] {
+    sessions.map {
+        var session = $0
+        (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
+        return session
+    }
+}
+
+/// Which process each of the two copies names: none from the `curl` line, the
+/// agent from the plugin, and a script that someone put around the hook.
+@Test(arguments: [(nil, nil), (agent, nil), (nil, agent), (agent, agent), (agent, script), (script, agent)]
+      as [(ProcIdentity?, ProcIdentity?)])
+func aSecondCopyOfAnEventChangesNothing(first: ProcIdentity?, second: ProcIdentity?) throws {
     let recordings = try names()
     #expect(recordings.count >= 21)
     for name in recordings {
-        let event = try recorded(name)
+        var event = try recorded(name)
         for state in SessionState.allCases {
+            event.process = first
             let once = SessionHub.apply(from: .claudeCode, event, to: [session(event.sessionID, state)], at: arrival)
+            event.process = second
             let twice = SessionHub.apply(from: .claudeCode, event, to: once, at: arrival)
-            #expect(twice == once, "\(name) in state \(state)")
+            #expect(withoutProcess(twice) == withoutProcess(once), "\(name) in state \(state)")
         }
     }
+}
+
+@Test func aStartThatIsNoCopyLeavesNoWorkBehind() throws {
+    // Killed before its first prompt and resumed: what ran is not this
+    // process's, and nothing would ever report its end.
+    let event = try recorded("session-start.json")
+    func tasks(after state: SessionState, silentFor seconds: TimeInterval) -> Int? {
+        SessionHub.apply(from: .claudeCode, event, to: [session(event.sessionID, state, awake: 510 - seconds)],
+                         at: arrival).last?.backgroundTasks
+    }
+    #expect(tasks(after: .starting, silentFor: 5) == 2, "a hook may take 5 s")
+    #expect(tasks(after: .starting, silentFor: 5.1) == 0)
+    #expect(tasks(after: .working, silentFor: 0) == 0)
+}
+
+@Test func aSecondCopyDoesNotTakeTheWorkOfAnotherWindow() throws {
+    // Two windows change their session at the same time.
+    let event = try recorded("session-start-clear.json")
+    let before = [session("window-1", .done, tasks: 1, awake: 505), session("window-2", .done, tasks: 2, awake: 509)]
+    let once = SessionHub.apply(from: .claudeCode, event, to: before, at: arrival)
+    #expect(once.map(\.backgroundTasks) == [1, 0, 2])
+    #expect(SessionHub.apply(from: .claudeCode, event, to: once, at: arrival) == once)
 }
 
 @Test func aSecondCopyOfAChangeOfSessionKeepsTheWorkThatStillRuns() throws {

@@ -48,9 +48,10 @@ Run this in a terminal and start a new session:
 claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar
 ```
 
-It needs Claude Code 2.1.335 or later. It finds the app in `Applications`, in your
-own or in that of the Mac, or where Homebrew puts it. Without the app its hooks do
-nothing and say nothing.
+It needs coffee-bar 0.4.0 or later and Claude Code 2.1.335 or later. It finds the app
+in `Applications`, in that of the Mac or in your own, or where Homebrew puts it. Without
+the app its hooks do nothing and say nothing. The panel tells you when the plugin is on
+and does not find the app.
 
 - It also brings [the tools](#let-an-agent-ask) with which Claude can ask for the
   Mac, and a short text that tells it when to use them.
@@ -63,8 +64,9 @@ nothing and say nothing.
   every event once, and start two programs for each. If you ran `claude mcp add`,
   run `claude mcp remove coffee-bar`, or Claude has every tool twice.
 - Install it for yourself and not for one project. With `--scope project` the hooks
-  work, but coffee-bar reads only `~/.claude/settings.json`, so the panel goes on
-  asking for them.
+  work, but coffee-bar reads only `~/.claude/settings.json`. So the panel goes on
+  asking for them, and a command that prints nothing holds the Mac for 1 hour and
+  not for 4.
 - After an update of the app, run `claude plugin update coffee-bar@coffee-bar`. To
   take the plugin out, run `claude plugin uninstall coffee-bar@coffee-bar`.
 
@@ -322,8 +324,9 @@ printed.
 ## 3. Check it is listening
 
 The app creates the socket, so start coffee-bar before the next Claude Code
-session. If the socket is missing, the `curl` fails and Claude Code reports a
-hook error on every event.
+session. If the socket is missing, the plugin and `coffeebar hook` stay silent and
+nothing arrives. Only the `curl` line fails, and then Claude Code reports a hook
+error on every event.
 
     ls -l "$HOME/Library/Application Support/coffee-bar/ingest.sock"
 

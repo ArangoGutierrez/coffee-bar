@@ -25,6 +25,7 @@ func thePluginComesFirstWhereItFindsTheApp(_ folder: String) throws {
     let plugin = try #require(rows.first)
     #expect(plugin.lines == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
     #expect(plugin.place.contains("also wires the hooks"))
+    #expect(plugin.place.contains("Needs Claude Code 2.1.335 or later."))
 }
 
 @MainActor

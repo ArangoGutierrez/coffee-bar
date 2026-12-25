@@ -20,7 +20,7 @@ struct AgentSetup: View {
         """
     static let plugin = """
         Claude Code: run this in a terminal. The plugin brings the tools and also wires the hooks, so there is \
-        nothing to paste into its settings.
+        nothing to paste into its settings. Needs Claude Code \(HookHealth.interruptNeedsVersion) or later.
         """
     static let moveFirst = """
         macOS runs this copy of coffee-bar from a temporary path. Move it to Applications and open it from there \

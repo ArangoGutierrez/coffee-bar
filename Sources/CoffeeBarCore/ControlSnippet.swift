@@ -31,14 +31,18 @@ public enum ControlSnippet {
 
     /// The folders in which the plugin looks for the app, in its order.
     public static func pluginPlaces(home: String) -> [String] {
-        ["\(home)/Applications", "/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar"]
+        ["/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar", "\(home)/Applications"]
+    }
+
+    /// The command of an app that is in one of those folders.
+    public static func command(inPlace folder: String) -> String {
+        "\(folder)/CoffeeBar.app/Contents/MacOS/\(commandName)"
     }
 
     /// The line that installs the plugin, for an app whose command is at `path`.
     /// `nil` where the plugin would not find it.
     public static func pluginLine(command path: String, home: String) -> String? {
-        guard pluginPlaces(home: home).contains(where: { "\($0)/CoffeeBar.app/Contents/MacOS/\(commandName)" == path })
-        else { return nil }
+        guard pluginPlaces(home: home).map(command(inPlace:)).contains(path) else { return nil }
         return "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar"
     }
 

@@ -402,7 +402,7 @@ body:
       value: |
         - [ ] Close any issue this release resolves, and any issue it made stale.
         - [ ] Update `docs/ROADMAP.md` if the release changed a decision.
-        - [ ] **Version coherence — all four must agree.** This is the check that
+        - [ ] **Version coherence: all five must agree.** This is the check that
               v0.1.1 failed: the tag said one thing, the tap and the site said
               another.
               ```
@@ -410,6 +410,7 @@ body:
               # DMG stamp, from the mounted image in phase 2                   # X.Y.Z
               grep 'tags/v' "$(brew --repository ArangoGutierrez/coffee-bar)/Formula/coffee-bar.rb"
               curl -sS https://arangogutierrez.github.io/coffee-bar/ | grep -o 'X\.Y\.Z'
+              grep '"version"' plugin/.claude-plugin/plugin.json              # X.Y.Z
               ```
               The tap line expects `tags/vX.Y.Z.tar.gz`. It reads the checkout
               that `brew` resolves, so run it AFTER the `brew update` in phase 4

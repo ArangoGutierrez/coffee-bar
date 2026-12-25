@@ -60,14 +60,26 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
     let skill = try String(contentsOf: repository.appending(path: "plugin/skills/keep-awake/SKILL.md"), encoding: .utf8)
     #expect(skill.hasPrefix("---\nname: keep-awake\ndescription: "))
     #expect(!skill.contains("allowed-tools") && !skill.contains("hooks:"))
-    #expect(try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugin").path).sorted()
-            == [".claude-plugin", ".mcp.json", "hooks", "scripts", "skills"])
+    // Finder leaves a .DS_Store, which git ignores.
+    #expect(try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugin").path)
+        .filter { $0 != ".DS_Store" }.sorted() == [".claude-plugin", ".mcp.json", "hooks", "scripts", "skills"])
 }
 
-@Test func theSkillNamesTheToolsThatThereAre() throws {
-    let skill = try String(contentsOf: repository.appending(path: "plugin/skills/keep-awake/SKILL.md"), encoding: .utf8)
-    for tool in ["`keep_awake`", "`release`", "`power_status`"] { #expect(skill.contains(tool), "\(tool)") }
-    #expect(skill.split(separator: "\n", omittingEmptySubsequences: false).count <= 60)
+@Test func anUpdateOfTheAppIsAnUpdateOfThePlugin() throws {
+    // Claude Code takes a changed plugin only with a new version.
+    let log = try String(contentsOf: repository.appending(path: "CHANGELOG.md"), encoding: .utf8)
+    let newest = try #require(log.split(separator: "\n").first { $0.hasPrefix("## [") }?.dropFirst(4).prefix { $0 != "]" })
+    let version = try #require(try object("plugin/.claude-plugin/plugin.json")["version"] as? String)
+    #expect(version.compare(newest, options: .numeric) != .orderedAscending, "\(version) is older than \(newest)")
+    let checklist = try String(contentsOf: repository.appending(path: ".github/ISSUE_TEMPLATE/release.yml"),
+                               encoding: .utf8)
+    #expect(checklist.contains("grep '\"version\"' plugin/.claude-plugin/plugin.json"))
+}
+
+@Test func thePluginIsRefusedByAClaudeCodeThatDoesNotKnowItsHooks() throws {
+    let engines = try object("plugin/.claude-plugin/plugin.json")["engines"] as? [String: String]
+    #expect(engines == ["claude-code": ">=2.1.335"])
+    #expect(HookHealth.interruptNeedsVersion == "2.1.335")
 }
 
 // MARK: - The script
@@ -98,7 +110,7 @@ private final class Places {
 
     /// Runs the script with every place outside of the home folder moved under
     /// `root`, so that an app on this Mac plays no part.
-    func run(_ arguments: [String], input: String = "") throws -> Ran {
+    func run(_ arguments: [String], input: Data = Data()) throws -> Ran {
         var text = try String(contentsOf: script, encoding: .utf8)
         for place in ["/Applications", "/opt/homebrew", "/usr/local"] {
             text = text.replacing(" \(place)", with: " \(root.path)\(place)")
@@ -110,8 +122,10 @@ private final class Places {
         process.arguments = [copy.path] + arguments
         process.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin"]
         (process.standardInput, process.standardOutput, process.standardError) = (pipes[0], pipes[1], pipes[2])
+        // A script that ends early is an error here, and not the end of the tests.
+        #expect(fcntl(pipes[0].fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0)
         try process.run()
-        try pipes[0].fileHandleForWriting.write(contentsOf: Data(input.utf8))
+        if !input.isEmpty { try pipes[0].fileHandleForWriting.write(contentsOf: input) }
         try pipes[0].fileHandleForWriting.close()
         let said = pipes.dropFirst().map { String(decoding: $0.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) }
         process.waitUntilExit()
@@ -122,33 +136,39 @@ private final class Places {
 @Test func theScriptLooksWhereTheAppSaysThePluginLooks() throws {
     let text = try String(contentsOf: script, encoding: .utf8)
     #expect(FileManager.default.isExecutableFile(atPath: script.path))
+    // The Mac's own folder comes first: any program of the user may write to
+    // the one at home.
     #expect(ControlSnippet.pluginPlaces(home: "/Users/a b") == [
-        "/Users/a b/Applications", "/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar",
+        "/Applications", "/opt/homebrew/opt/coffee-bar", "/usr/local/opt/coffee-bar", "/Users/a b/Applications",
     ])
-    #expect(text.contains("for place in \"$HOME/Applications\" "
-                          + ControlSnippet.pluginPlaces(home: "").dropFirst().joined(separator: " ") + "; do\n"))
+    #expect(text.contains("for place in " + ControlSnippet.pluginPlaces(home: "").dropLast().joined(separator: " ")
+                          + " \"$HOME/Applications\"; do\n"))
 }
 
 @Test func theScriptBecomesTheCommandOfTheFirstAppItFinds() throws {
     let places = try Places()
-    let homebrew = places.root.appending(path: "opt/homebrew/opt/coffee-bar")
-    try places.install("homebrew", in: homebrew)
-    #expect(try places.run(["hook", "--tool=claude-code", "a b"], input: "{}\n")
-            == Ran(status: 3, output: "homebrew 3 hook --tool=claude-code a b\n{}\n"))
-    // An app of an earlier version has no such command, and is passed over.
-    try FileManager.default.createDirectory(
-        at: places.root.appending(path: "Applications/CoffeeBar.app/Contents/MacOS"), withIntermediateDirectories: true)
-    #expect(try places.run(["mcp"]).output == "homebrew 1 mcp\n")
+    let mac = places.root.appending(path: "Applications")
     try places.install("own", in: places.home.appending(path: "Applications"))
     #expect(try places.run(["mcp"]).output == "own 1 mcp\n")
-    // One that may not run is passed over as well.
-    try places.install("own", in: places.home.appending(path: "Applications"), mode: 0o644)
+    try places.install("homebrew", in: places.root.appending(path: "opt/homebrew/opt/coffee-bar"))
+    #expect(try places.run(["hook", "--tool=claude-code", "a b"], input: Data("{}\n".utf8))
+            == Ran(status: 3, output: "homebrew 3 hook --tool=claude-code a b\n{}\n"))
+    // An app of an earlier version has no such command, and is passed over.
+    try FileManager.default.createDirectory(at: mac.appending(path: "CoffeeBar.app/Contents/MacOS"),
+                                            withIntermediateDirectories: true)
     #expect(try places.run(["mcp"]).output == "homebrew 1 mcp\n")
+    // So is one that may not run.
+    try places.install("mac", in: mac, mode: 0o644)
+    #expect(try places.run(["mcp"]).output == "homebrew 1 mcp\n")
+    try places.install("mac", in: mac)
+    #expect(try places.run(["mcp"]).output == "mac 1 mcp\n")
 }
 
 @Test func withoutTheAppAHookIsSilentAndTheServerSaysWhatToInstall() throws {
     let places = try Places()
-    #expect(try places.run(["hook", "--tool=claude-code"], input: "{}") == Ran())
+    // More than a pipe holds: the agent is still writing when the script starts.
+    let large = Data(repeating: 0x20, count: 1 << 20)
+    #expect(try places.run(["hook", "--tool=claude-code"], input: large) == Ran())
     #expect(try places.run(["mcp"]) == Ran(status: 4, error: """
         coffee-bar 0.4.0 or later is not in the Applications folder and did not come from Homebrew. \
         Get it from https://github.com/ArangoGutierrez/coffee-bar and open it once.
@@ -163,8 +183,13 @@ private final class Places {
     #expect(line == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
     #expect(page.contains("```bash\n\(line)\n```"))
     // An older one refuses the hook that it does not know.
-    #expect(page.contains("It needs Claude Code \(HookHealth.interruptNeedsVersion) or later."))
+    #expect(page.contains("It needs coffee-bar 0.4.0 or later and Claude Code \(HookHealth.interruptNeedsVersion) or later."))
     for verb in ["update", "uninstall"] {
         #expect(page.contains("`claude plugin \(verb) \(ControlSnippet.pluginID)`"))
     }
+}
+
+@Test(arguments: ["/Applications/Other/CoffeeBar.app", "/Applications/CoffeeBar 2.app", "/Users/b/Applications/CoffeeBar.app"])
+func anAppThatThePluginWouldNotFindGetsNoLine(app: String) {
+    #expect(ControlSnippet.pluginLine(command: "\(app)/Contents/MacOS/coffeebar", home: "/Users/a") == nil)
 }

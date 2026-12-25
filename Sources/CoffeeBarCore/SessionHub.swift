@@ -36,6 +36,10 @@ public enum SessionHub {
     /// and still take over its background work. One hook follows the other.
     static let switchWindow: TimeInterval = 30
 
+    /// How far apart two copies of one event can arrive. The plugin and the
+    /// settings file may both send it, and the snippets give a hook this long.
+    static let copyWindow: TimeInterval = 5
+
     /// Applies one event from `tool` and returns the new session list.
     ///
     /// Unknown events return the input unchanged, so an agent release that adds
@@ -60,10 +64,11 @@ public enum SessionHub {
         // the same session id and must not merge. Codex and Claude Code both use
         // plain UUIDs, so this is not hypothetical.
         var updated = sessions
-        let left = transition.takesBackground ? takeBackground(of: tool, from: &updated, at: moment) : nil
         let index = updated.firstIndex {
             $0.tool == tool && $0.sessionID == event.sessionID
         } ?? updated.endIndex
+        let isCopy = index < updated.endIndex && isSecondStart(transition, of: updated[index], at: moment)
+        let left = transition.takesBackground && !isCopy ? takeBackground(of: tool, from: &updated, at: moment) : nil
         if index < updated.endIndex {
             updated[index] = advance(updated[index], with: event, by: transition, at: moment)
         } else {
@@ -74,6 +79,13 @@ public enum SessionHub {
             updated[index].backgroundIsGuess = left.isGuess
         }
         return compacted(updated)
+    }
+
+    /// Whether this is the second copy of a start. It must not drop the work that
+    /// the first one took over, nor take more.
+    private static func isSecondStart(_ transition: Transition, of session: AgentSession, at moment: Moment) -> Bool {
+        transition.state == .starting && session.state == .starting
+            && moment.awake - session.lastEventAwake <= copyWindow
     }
 
     /// Takes the background work off the session of `tool` that gave way last.
@@ -240,14 +252,12 @@ public enum SessionHub {
         session.state = state
         session.lastEventAt = moment.date
         session.lastEventAwake = moment.awake
-        if let process = event.process {
-            session.processIsConfirmed = process == session.process
-            session.process = process
-        } else if before.state.isOver {
-            // It came back in another process, and nothing says which.
-            session.process = nil
-            session.processIsConfirmed = false
+        let isCopy = isSecondStart(transition, of: before, at: moment)
+        if before.state.isOver || (state == .starting && !isCopy) {
+            // It came back, and maybe in another process.
+            (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
         }
+        if let process = event.process { session.note(process) }
 
         // Every recorded payload carries `cwd`, but the decoder allows it to be
         // absent, and an event without one must not blank the repository name
@@ -277,10 +287,7 @@ public enum SessionHub {
         case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
         case .clears: session.openCalls = []
         }
-        // A second copy of a start must not drop the work that the first one took
-        // over: the plugin and the settings file may both send the event.
-        let isRepeatedStart = before.state == .starting && state == .starting
-        if let running = transition.backgroundTasks, !isRepeatedStart {
+        if let running = transition.backgroundTasks, !isCopy {
             session.backgroundTasks = running
             session.backgroundIsGuess = false
         } else if changed, state == .awaitingInput, session.backgroundTasks > 0 {

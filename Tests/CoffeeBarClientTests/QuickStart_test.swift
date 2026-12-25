@@ -6,9 +6,19 @@ import Testing
 import CoffeeBarCore
 @testable import CoffeeBarClient
 
-private func quickStart() throws -> String {
+private func text(_ path: String) throws -> String {
     try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
+        .deletingLastPathComponent().appending(path: path), encoding: .utf8)
+}
+
+private func quickStart() throws -> String { try text("docs/QUICKSTART.md") }
+
+@Test func theSkillNamesEveryToolAndItsLimit() throws {
+    let skill = try text("plugin/skills/keep-awake/SKILL.md")
+    for tool in MCPTool.allCases { #expect(skill.contains("`\(tool.rawValue)`"), "\(tool.rawValue)") }
+    #expect(skill.contains("The most is \(MCPTool.minutes.upperBound) minutes."))
+    #expect(!skill.lowercased().contains("commit"), "what to do with the user's work is not this app's business")
+    #expect(skill.split(separator: "\n", omittingEmptySubsequences: false).count <= 60)
 }
 
 @Test func theQuickStartNamesEveryToolAndItsLimits() throws {

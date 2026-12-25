@@ -123,12 +123,15 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// and this one stays.
     public internal(set) var startFolder: URL?
     public internal(set) var repoName: String?
-    /// The process that sent the last event that named one. Only the hook
-    /// command does, and not the `curl` line.
+    /// The process that the events come from. Only the hook command names one,
+    /// and not the `curl` line.
     public internal(set) var process: ProcIdentity?
-    /// Whether two events in a row named it. A wrapper around the hook ends with
-    /// the event, and the session must not end with it.
+    /// Whether a second event named it. A wrapper around the hook ends with the
+    /// event, and the session must not end with it.
     public internal(set) var processIsConfirmed: Bool
+    /// Another process that an event named since. The second event from it makes
+    /// it `process`.
+    public internal(set) var otherProcess: ProcIdentity?
     public internal(set) var state: SessionState
     public internal(set) var stateEnteredAt: Date
     public internal(set) var lastEventAt: Date
@@ -190,5 +193,23 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
         self.promptedAwake = promptedAwake
         self.attentionSince = attentionSince
         self.turnCount = turnCount
+    }
+
+    /// Takes in that an event came from `named`.
+    ///
+    /// Two copies of an event may name two processes: the agent, and a wrapper
+    /// that is another one every time. The one that comes back is the agent.
+    mutating func note(_ named: ProcIdentity) {
+        if named == process {
+            processIsConfirmed = true
+        } else if named == otherProcess {
+            (process, otherProcess, processIsConfirmed) = (named, nil, true)
+        } else if process == nil {
+            process = named
+        } else if processIsConfirmed || otherProcess == nil {
+            otherProcess = named
+        } else {
+            (process, otherProcess) = (otherProcess, named)
+        }
     }
 }

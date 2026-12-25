@@ -36,11 +36,11 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         case unreadable
 
         init(_ health: HookHealthStatus) {
-            // Written as a switch rather than a default, so a fourth case stops
-            // the build here instead of quietly reporting one of these.
+            // Written as a switch rather than a default, so a new case stops the
+            // build here instead of quietly reporting one of these.
             switch health {
             case .wired: self = .wired
-            case .missing: self = .missing
+            case .missing, .strandedPlugin: self = .missing
             case .unreadable: self = .unreadable
             }
         }

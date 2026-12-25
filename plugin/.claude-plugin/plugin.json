@@ -9,5 +9,6 @@
   "homepage": "https://github.com/ArangoGutierrez/coffee-bar",
   "repository": "https://github.com/ArangoGutierrez/coffee-bar",
   "license": "Apache-2.0",
+  "engines": { "claude-code": ">=2.1.335" },
   "keywords": ["macos", "sleep", "battery", "power"]
 }

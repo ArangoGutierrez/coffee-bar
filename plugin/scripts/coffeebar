@@ -4,13 +4,14 @@
 
 # Becomes the coffeebar command of the installed app. The app has the same list
 # of places in ControlSnippet.pluginPlaces.
-for place in "$HOME/Applications" /Applications /opt/homebrew/opt/coffee-bar /usr/local/opt/coffee-bar; do
+for place in /Applications /opt/homebrew/opt/coffee-bar /usr/local/opt/coffee-bar "$HOME/Applications"; do
     command=$place/CoffeeBar.app/Contents/MacOS/coffeebar
     [ -x "$command" ] && exec "$command" "$@"
 done
 
 # A hook runs on every tool call, and a missing app is no reason to disturb one.
-[ "$1" = hook ] && exit 0
+# The event is read to its end, or the agent would fail to write it.
+[ "$1" = hook ] && { cat >/dev/null; exit 0; }
 echo "coffee-bar 0.4.0 or later is not in the Applications folder and did not come from Homebrew." \
     "Get it from https://github.com/ArangoGutierrez/coffee-bar and open it once." >&2
 exit 4

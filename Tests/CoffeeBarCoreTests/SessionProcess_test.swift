@@ -63,11 +63,44 @@ func aHeaderThatNamesNoProcessIsNotRead(_ value: String) {
     #expect(two.processIsConfirmed)
 }
 
-@Test func anotherProcessStartsAgain() {
+@Test func anotherProcessTakesOverWithItsSecondEvent() {
     let confirmed = [event("UserPromptSubmit", from: agent), event("PreToolUse", from: agent)]
-    let moved = sessions(after: confirmed + [event("PreToolUse", from: reused)])[0]
-    #expect(moved.process == reused)
-    #expect(!moved.processIsConfirmed)
+    let once = sessions(after: confirmed + [event("PreToolUse", from: reused)])
+    #expect(once[0].process == agent && once[0].processIsConfirmed)
+    #expect(ending(once, alive: [reused]) == once, "the newcomer may be the agent now")
+    let twice = sessions(after: confirmed + [event("PreToolUse", from: reused), event("PreToolUse", from: reused)])
+    #expect(twice[0].process == reused && twice[0].processIsConfirmed)
+    #expect(ending(twice, alive: [agent])[0].state == .done, "the first one no longer counts")
+}
+
+@Test(arguments: [true, false])
+func aWrapperBesideThePluginDoesNotHideTheAgent(wrapperIsFirst: Bool) {
+    // The plugin's copy names the agent. The copy from the settings file comes
+    // through a script, which is another process every time.
+    func wrapper(_ number: Int32) -> ProcIdentity {
+        ProcIdentity(pid: 5000 + number, startedAtSeconds: 900_100, startedAtMicroseconds: 1)
+    }
+    let events = ["UserPromptSubmit", "PreToolUse"].enumerated().flatMap { index, name in
+        let copies = [event(name, from: agent, call: "a"), event(name, from: wrapper(Int32(index)), call: "a")]
+        return wrapperIsFirst ? copies.reversed() : copies
+    }
+    let working = sessions(after: events)
+    #expect(working[0].process == agent && working[0].processIsConfirmed)
+    #expect(ending(working, alive: [agent]) == working)
+    #expect(ending(working, alive: [])[0].state == .done)
+}
+
+@Test func aSessionThatStartsAgainForgetsTheProcessItHad() {
+    // The agent was killed and the conversation goes on in another process,
+    // whose hook is wrapped in a script. Neither the first process nor the
+    // script says that this one is gone.
+    let killed = sessions(after: [event("UserPromptSubmit", from: agent), event("PreToolUse", from: agent)])
+    for name in ["SessionStart", "UserPromptSubmit"] {
+        let before = name == "SessionStart" ? killed : ending(killed, alive: [])
+        let back = SessionHub.apply(from: .claudeCode, event(name, from: reused), to: before, now: t0)
+        #expect(back[0].process == reused && !back[0].processIsConfirmed, "\(name)")
+        #expect(ending(back, alive: []) == back, "\(name)")
+    }
 }
 
 @Test func anEventThatNamesNoProcessChangesNothing() {
