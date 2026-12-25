@@ -120,10 +120,11 @@ public protocol ProcessInspecting: Sendable {
 
     /// The group that macOS puts an app and everything it starts in. A process
     /// stays in it when its parent ends, and then nothing else leads back to the
-    /// app. No other group gets the number until the next start of the Mac.
+    /// app.
     ///
-    /// `nil` when macOS does not tell.
-    func coalition(of pid: pid_t) -> UInt64?
+    /// The number of the group with the start of the Mac before it: the numbers
+    /// begin again then. `nil` when macOS does not tell both.
+    func coalition(of pid: pid_t) -> String?
 }
 
 /// The real inspector, over `proc_pidinfo`.
@@ -221,12 +222,13 @@ public struct SystemProcessInspector: ProcessInspecting {
     /// The flavour is not in the public header, so a later macOS may stop to
     /// answer it. Then only the parents lead to a process, as before.
     /// `aProcessKeepsTheCoalitionOfTheOneThatStartedIt` measures that it answers.
-    public func coalition(of pid: pid_t) -> UInt64? {
+    public func coalition(of pid: pid_t) -> String? {
         let flavour: Int32 = 20 // PROC_PIDCOALITIONINFO
+        guard let start = SystemBootTime.currentSessionID() else { return nil }
         var info = (resource: UInt64(0), jetsam: UInt64(0), reserved: (UInt64(0), UInt64(0), UInt64(0)))
         let size = Int32(MemoryLayout.size(ofValue: info))
         guard proc_pidinfo(pid, flavour, 0, &info, size) == size, info.resource != 0 else { return nil }
-        return info.resource
+        return "\(start)/\(info.resource)"
     }
 
     /// The privileged record. `nil` when the kernel refuses it, which it does

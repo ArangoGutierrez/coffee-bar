@@ -36,7 +36,7 @@ import CoffeeBarCore
 private struct StubInspector: ProcessInspecting {
     let table: [pid_t: ProcSnapshot]
     var identities: [pid_t: ProcIdentity] = [:]
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
     func snapshot(of pid: pid_t) -> ProcSnapshot? { table[pid] }
     func identity(of pid: pid_t) -> ProcIdentity? { identities[pid] }
     func processTable() -> ProcessTable {

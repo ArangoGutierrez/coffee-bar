@@ -106,6 +106,8 @@ func aChildThatIsBornSlowIsGivenBackWithItsApp(looksAgain: Bool) throws {
     #expect(kernel.coalition(of: child) == coalition)
     #expect(kernel.coalition(of: 1) != coalition)
     #expect(kernel.coalition(of: -1) == nil)
+    let start = try #require(SystemBootTime.currentSessionID())
+    #expect(coalition.hasPrefix(start + "/"), "the number starts again with the Mac")
 }
 
 /// Git starts a daemon like this for a repository that it watches.

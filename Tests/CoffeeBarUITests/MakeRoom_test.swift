@@ -46,7 +46,7 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
     }
     func snapshot(of pid: pid_t) -> ProcSnapshot? { nil }
     func identity(of pid: pid_t) -> ProcIdentity? { nil }
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
     func processTable() -> ProcessTable {
         tables += 1
         return ProcessTable(table)

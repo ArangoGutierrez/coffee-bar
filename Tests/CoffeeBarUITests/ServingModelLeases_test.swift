@@ -58,7 +58,7 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
         return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)
     }
     func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
 }
 
 private struct Machine: MachineReading {
