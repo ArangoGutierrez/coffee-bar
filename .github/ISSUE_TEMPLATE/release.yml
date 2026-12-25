@@ -103,6 +103,12 @@ body:
               same M. Do NOT compare against a count written into this template.
               An earlier draft expected 4 suites; #14 took the tree to 11 and the
               expectation was stale for every release after it.
+        - [ ] The signing key works. The suite skips this test, because it uses
+              the private key in your keychain:
+              ```
+              COFFEE_BAR_SIGN_WITH_REAL_KEY=1 swift test --filter theRealKeychainIdentity
+              ```
+              Expect `1 test` and `passed`, and not `skipped`.
         - [ ] The tree compiles from a CLEAN scratch path. Report this
               separately from the run above — it is a different claim:
               ```

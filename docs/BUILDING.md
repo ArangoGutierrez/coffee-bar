@@ -133,6 +133,11 @@ extracted tarball fails on that check. That is the guard working correctly — i
 fails closed instead of passing vacuously. Build from a clone if you want to run
 the suite.
 
+One test signs a small bundle with the Developer ID in your keychain, and checks
+that the result names your team. It is skipped unless you ask for it:
+
+    COFFEE_BAR_SIGN_WITH_REAL_KEY=1 swift test --filter theRealKeychainIdentity
+
 ## Signing
 
 `scripts/build-app.sh` leaves the bundle unsigned unless you ask for a

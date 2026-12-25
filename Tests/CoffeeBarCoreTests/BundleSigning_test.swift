@@ -189,7 +189,7 @@ private func nestedBinaries(of app: URL) throws -> [URL] {
 /// Ad hoc (`SIGN_IDENTITY=-`) so this holds on any machine, with or without a
 /// Developer ID in its keychain. What is under test is the SHAPE of the signing
 /// — which files, in which order — and that shape is identical either way.
-/// `theRealKeychainIdentityIsWhatTheScriptReachesFor` covers the Developer ID.
+/// `theRealKeychainIdentityProducesATeamPinnedBundle` covers the Developer ID.
 ///
 /// **Named bug 1: only the bundle is signed.** `codesign` on a bundle signs the
 /// main executable and SEALS the rest, so a second Mach-O in `Contents/MacOS` is
@@ -445,33 +445,15 @@ private func nestedBinaries(of app: URL) throws -> [URL] {
 /// one. It is read out of `security` here rather than hard-coded, so this holds
 /// for any maintainer's certificate and not only for the one team ID.
 ///
-/// **Both branches assert, and neither is a skip.** The machine's state is read
-/// HERE, independently of anything the script reports:
-///
-/// - an identity is present — the bundle and every nested binary must name a
-///   team, which is what a peer pin needs and what notarisation checks;
-/// - none is present — asking for one is a build failure with a reason, not a
-///   silent unsigned bundle. Opt-in makes that case reachable for the first
-///   time: the user named an identity, so falling back to unsigned would be
-///   answering a different question than the one they asked.
-///
-/// A test that returned early on the second branch would be green on a CI
-/// runner for a script that had stopped signing altogether.
-@Test func theRealKeychainIdentityProducesATeamPinnedBundle() throws {
+/// It signs with the private key of whoever runs the suite, so it runs only when
+/// they ask for that. A release does, and then a missing key is a failure.
+/// `docs/BUILDING.md` has the command, and phase 1 of the release checklist too.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["COFFEE_BAR_SIGN_WITH_REAL_KEY"] == "1",
+               "signs with the key in your keychain: set COFFEE_BAR_SIGN_WITH_REAL_KEY=1 to run it"))
+func theRealKeychainIdentityProducesATeamPinnedBundle() throws {
     let identities = try runTool(["security", "find-identity", "-v", "-p", "codesigning"])
-
-    guard let identity = firstDeveloperIDIdentity(in: identities.out) else {
-        try withFixtureApp { _, app in
-            let r = try runTool([signBundleScript().path, app.path],
-                                env: ["SIGN_IDENTITY": "Developer ID Application: Nobody At All (ZZZZZZZZZZ)"])
-            #expect(r.rc != 0, """
-                this machine holds no Developer ID Application identity, the run \
-                asked for one by name, and the script reported success anyway:
-                \(r.out)
-                """)
-        }
-        return
-    }
+    let identity = try #require(firstDeveloperIDIdentity(in: identities.out),
+                                "this keychain holds no Developer ID Application identity")
 
     try withFixtureApp { _, app in
         let r = try runTool([signBundleScript().path, app.path],
@@ -544,4 +526,15 @@ private func nestedBinaries(of app: URL) throws -> [URL] {
     let icon = try #require(script.range(of: "iconutil -c icns"))
     #expect(icon.lowerBound < sign.lowerBound,
             "the bundle is signed before the icon is written into it, which breaks the seal")
+}
+
+/// Someone who names an identity asked for a signed bundle. An unsigned one and
+/// exit code 0 would answer a different question.
+@Test func anIdentityTheKeychainDoesNotHoldIsRefused() throws {
+    try withFixtureApp { _, app in
+        let r = try runTool([signBundleScript().path, app.path],
+                            env: ["SIGN_IDENTITY": "Developer ID Application: Nobody At All (ZZZZZZZZZZ)"])
+        #expect(r.rc != 0, "the script reported success:\n\(r.out)")
+        #expect(r.out.contains("no identity found"), "\(r.out)")
+    }
 }
