@@ -275,6 +275,25 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
     #expect(bench.status.leases.isEmpty)
 }
 
+@Test @MainActor func theMacIsLetGoWhenTheAgentIsKilled() {
+    // The agent sends no last event, and its call would hold the Mac for hours.
+    let bench = Bench()
+    let agent = ProcIdentity(pid: 41, startedAtSeconds: 5, startedAtMicroseconds: 6)
+    bench.processes.running = [41: agent]
+    for name in ["UserPromptSubmit", "PreToolUse"] {
+        var event = hook(name)
+        event.process = agent
+        bench.model.ingest(from: .claudeCode, event)
+    }
+    bench.model.refresh()
+    #expect(bench.model.isServing)
+
+    bench.processes.running = [:]
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.model.sessions.map(\.state) == [.done])
+}
+
 // MARK: - What the user sees and can do
 
 @Test @MainActor func everyRequestIsARowWithItsReasonAndItsEnd() throws {

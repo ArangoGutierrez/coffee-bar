@@ -450,7 +450,11 @@ public final class UnixSocketIngestListener: IngestListening, @unchecked Sendabl
                         return
                     }
 
-                    if let event = Self.decode(body, from: tool) {
+                    if var event = Self.decode(body, from: tool) {
+                        // A header nobody can read costs the process and not the
+                        // event.
+                        event.process = state.framer.value(ofHeader: HookShim.processHeader.lowercased())
+                            .flatMap(ProcIdentity.init(headerValue:))
                         onEvent(tool, event)
                         self.respond(connection, status: "204 No Content", state: state)
                     } else {

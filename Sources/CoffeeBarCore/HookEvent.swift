@@ -132,6 +132,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
 
+    /// The process the hook ran under, when the sender names it. The listener
+    /// sets it from a header, and nothing in a payload can.
+    public var process: ProcIdentity?
+
     private enum CodingKeys: String, CodingKey {
         case hookEventName = "hook_event_name"
         case sessionID = "session_id"

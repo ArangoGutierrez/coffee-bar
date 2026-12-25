@@ -50,7 +50,7 @@ private func cursorRaw(_ name: String) throws -> [String: Any] {
 
 private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .cursor) -> AgentSession {
-    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
+    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
                  attentionSince: nil, turnCount: 0)
 }

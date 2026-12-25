@@ -118,6 +118,9 @@ public enum HookShim {
         return seconds
     }
 
+    /// The header that names the process a hook ran under.
+    public static let processHeader = "X-Coffee-Bar-Process"
+
     /// Where the ingest socket sits under `home`, per design §4.
     ///
     /// Takes the home directory rather than asking for it: `CoffeeBarCore` is
@@ -139,13 +142,16 @@ public enum HookShim {
     /// BYTES: `HTTPRequestFramer` takes exactly the declared count as the body,
     /// so a length measured in characters truncates any payload carrying
     /// multi-byte text — which agent payloads routinely do.
-    public static func request(posting body: Data, as tool: AgentTool) -> Data {
+    ///
+    /// `process` is the agent the hook works for. An older app ignores the line.
+    public static func request(posting body: Data, as tool: AgentTool, process: ProcIdentity?) -> Data {
+        let agent = process.map { "\(processHeader): \($0.headerValue)\r\n" } ?? ""
         var request = Data("""
             POST \(tool.ingestEndpoint) HTTP/1.1\r
             Host: localhost\r
             Content-Type: application/json\r
             Content-Length: \(body.count)\r
-            Connection: close\r
+            \(agent)Connection: close\r
             \r
 
             """.utf8)

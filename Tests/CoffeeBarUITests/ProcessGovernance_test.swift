@@ -576,18 +576,17 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
         // THE condition that decides whether this feature works at all in a
         // shipped build, and it is measured here rather than assumed.
         //
-        // `AgentSession` carries a `pid`, and it is ALWAYS `nil` in production:
-        // `HookEvent` has no pid field, and `SessionHub` builds every session
-        // with `pid: nil`. So a trigger whose "an agent is working" condition
-        // counted session PIDS would be false on every real machine, for ever.
-        // The switch would be on, the list would be configured, the battery
-        // would be discharging, and nothing would happen — the exact "appears
-        // configured and does nothing" failure this task exists to avoid.
+        // The `curl` line names no process, and most users have wired that. So a
+        // trigger whose "an agent is working" condition counted session PIDS
+        // would be false for them, for ever. The switch would be on, the list
+        // would be configured, the battery would be discharging, and nothing
+        // would happen: the exact "appears configured and does nothing" failure
+        // this task exists to avoid.
         //
         // The condition is therefore a COUNT of working sessions. The pids are
         // still passed, as `protectedAgentPIDs`, because that is a PROTECTION:
-        // it is empty today for the same upstream reason, and an empty deny set
-        // protects nothing while a wrong trigger breaks everything.
+        // an empty deny set protects nothing while a wrong trigger breaks
+        // everything.
         let fixture = slackRunning()
         defer { fixture.removeJournal() }
 
@@ -804,7 +803,7 @@ private func makeModel(fixture: Fixture, settings: FakeSettings,
 }
 
 /// One tool call from an agent, which `SessionHub` turns into a WORKING
-/// session. It carries no pid, because no hook payload does.
+/// session. It names no process, as the `curl` line does not.
 private func aToolCall(session: String = "s1") -> HookEvent {
     HookEvent(hookEventName: "PreToolUse", sessionID: session,
               cwd: "/Users/example/src/coffee-bar", toolName: "Bash")
@@ -894,9 +893,8 @@ private func aToolCall(session: String = "s1") -> HookEvent {
         // model that stores the switch, renders it, and calls nothing — which
         // is `LaunchDaemonInstaller` shipping unreachable, one milestone later.
         //
-        // The session here carries NO pid, because no hook payload does. That
-        // is what makes this a check on the shipped path rather than on a
-        // fixture nothing produces.
+        // The session here names no process, as with the `curl` line that most
+        // users have wired.
         let fixture = slackRunning()
         defer { fixture.removeJournal() }
         let model = makeModel(
@@ -913,6 +911,21 @@ private func aToolCall(session: String = "s1") -> HookEvent {
 
         #expect(fixture.kernel.demoted == [slackPID],
                 "a working agent on battery quieted nothing the user named")
+    }
+
+    @MainActor
+    @Test func anAgentWhoseHookNamesItIsNeverQuieted() {
+        // The user listed the terminal that the agent itself runs as.
+        let fixture = slackRunning()
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.demotableProcessNames: ["Slack"]]))
+        var call = aToolCall()
+        call.process = identity(slackPID)
+        model.ingest(from: .claudeCode, call)
+        #expect(fixture.kernel.demoted.isEmpty)
     }
 
     @MainActor

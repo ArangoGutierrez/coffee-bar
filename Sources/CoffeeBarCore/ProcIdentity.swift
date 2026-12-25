@@ -26,3 +26,21 @@ public struct ProcIdentity: Codable, Hashable, Sendable {
         self.startedAtMicroseconds = startedAtMicroseconds
     }
 }
+
+// MARK: - On the wire
+
+extension ProcIdentity {
+    /// How the hook command names the process it ran under.
+    public var headerValue: String { "\(pid).\(startedAtSeconds).\(startedAtMicroseconds)" }
+
+    /// `nil` for anything that `headerValue` cannot have written. launchd is not
+    /// an agent, so 1 is no answer either.
+    public init?(headerValue: String) {
+        let parts = headerValue.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let pid = pid_t(parts[0]), pid > 1,
+              let seconds = UInt64(parts[1]), let microseconds = UInt64(parts[2])
+        else { return nil }
+        self.init(pid: pid, startedAtSeconds: seconds, startedAtMicroseconds: microseconds)
+    }
+}

@@ -80,5 +80,7 @@ let package = Package(
                     swiftSettings: [.swiftLanguageMode(.v6)]),
         .testTarget(name: "CoffeeBarIngestTests", dependencies: ["CoffeeBarIngest"],
                     swiftSettings: [.swiftLanguageMode(.v6)]),
+        .testTarget(name: "CoffeeBarClientTests", dependencies: ["CoffeeBarClient"],
+                    swiftSettings: [.swiftLanguageMode(.v6)]),
     ]
 )

@@ -2620,9 +2620,11 @@ public final class ServingModel {
             awake: moment.awake, powerSource: reading.source,
             secondsSinceInput: floorSleep?.input.secondsSinceInput(),
             interruptsReported: interruptsReported, limits: policy)
+        let isGone = { [processes] (process: ProcIdentity) in processes.identity(of: process.pid) != process }
+        sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)
-        requests.expire(at: monotonicNow(), isGone: { [processes] in processes.identity(of: $0.pid) != $0 })
+        requests.expire(at: monotonicNow(), isGone: isGone)
         if controller.standingIntent == .stop { requests.endAll() }
 
         // Timer ticks and user actions refresh these advisories. The user’s recovery path is
@@ -2744,13 +2746,12 @@ public final class ServingModel {
         //
         // `working` and `sessions` are the arrays `evaluate` was handed above,
         // never a second source. The count is the trigger's second condition;
-        // the pids are a deny rule, and they are empty in a shipped build
-        // because no hook payload carries one.
+        // the pids are a deny rule, for the agents whose hook names its process.
         governance?.reconcile(
             onBattery: reading.source == .battery,
             // Somebody who asks works, also where no hook reports it.
             workingAgentCount: working.count + requests.leases.count,
-            protectedAgentPIDs: Set(sessions.compactMap(\.pid)),
+            protectedAgentPIDs: Set(sessions.compactMap(\.process?.pid)),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
 

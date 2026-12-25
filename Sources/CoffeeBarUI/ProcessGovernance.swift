@@ -222,12 +222,10 @@ public struct ProcessGovernance: Sendable {
     /// wants to ask it a question should not have to build a governor first.
     ///
     /// **Condition 2 is a COUNT of working sessions and never a set of pids,
-    /// and that is measured rather than a preference.** `AgentSession` carries
-    /// a `pid` and it is ALWAYS `nil` in a shipped build: `HookEvent` has no pid
-    /// field and `SessionHub` constructs every session with `pid: nil`. A
-    /// condition that required a non-empty pid set would therefore be false on
-    /// every real machine for ever — the switch on, the list configured, the
-    /// battery discharging, and nothing happening.
+    /// and that is measured rather than a preference.** Only the hook command
+    /// names the agent's process. For an agent wired with the `curl` line a
+    /// condition on pids would be false for ever: the switch on, the list
+    /// configured, the battery discharging, and nothing happening.
     /// `aWorkingSessionWithNoPidStillMeetsTheAgentCondition` holds it.
     public static func decision(onBattery: Bool,
                                 workingAgentCount: Int,
@@ -254,11 +252,8 @@ public struct ProcessGovernance: Sendable {
     ///     WIDER than the working sessions on purpose: an agent blocked on the
     ///     user is still an agent, and demoting it is still self-defeating.
     ///
-    ///     **Empty in a shipped build today, and that is stated rather than
-    ///     hidden.** No ingest payload carries a pid, so `AgentSession.pid` is
-    ///     always `nil`. The rule is wired and the data is missing, which is a
-    ///     protection that does nothing until ingest learns a pid — never a
-    ///     protection that was left switched off here.
+    ///     Only the hook command names its process. An agent wired with the
+    ///     `curl` line is missing here, and is protected by name alone.
     @discardableResult
     public func reconcile(onBattery: Bool,
                           workingAgentCount: Int,

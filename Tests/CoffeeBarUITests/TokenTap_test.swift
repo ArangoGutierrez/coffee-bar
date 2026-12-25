@@ -151,7 +151,7 @@ final class TokenBench {
     func session(_ id: String = recordedSession, in start: String?, now directory: String? = nil,
                  tool: AgentTool = .claudeCode, state: SessionState = .working) -> AgentSession {
         AgentSession(tool: tool, sessionID: id, cwd: directory.map { URL(fileURLWithPath: $0) },
-                     startFolder: start.map { URL(fileURLWithPath: $0) }, repoName: nil, pid: nil, state: state, stateEnteredAt: now, lastEventAt: now,
+                     startFolder: start.map { URL(fileURLWithPath: $0) }, repoName: nil, state: state, stateEnteredAt: now, lastEventAt: now,
                      lastEventAwake: 0, attentionSince: nil, turnCount: 0)
     }
 

@@ -28,7 +28,7 @@ import Foundation
     func name(cwd: String?, id: String) -> String {
         SessionLabel.rowName(for: AgentSession(
             tool: .claudeCode, sessionID: id, cwd: cwd.map { URL(fileURLWithPath: $0) },
-            repoName: nil, pid: nil, state: .working, stateEnteredAt: .distantPast,
+            repoName: nil, state: .working, stateEnteredAt: .distantPast,
             lastEventAt: .distantPast, attentionSince: nil, turnCount: 0))
     }
     let sixtyFour = String(repeating: "d", count: 64)

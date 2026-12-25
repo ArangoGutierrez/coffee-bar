@@ -118,7 +118,7 @@ public enum HookCommand {
         guard let body = payload(until: deadline), !body.isEmpty else { exit(0) }
 
         // The listener applies its limit to headers and body together.
-        let request = HookShim.request(posting: body, as: tool)
+        let request = HookShim.request(posting: body, as: tool, process: ProcessAncestry.agent())
         guard request.count <= HookShim.maximumRequestBytes else {
             warn("event exceeds the size limit: 413")
             exit(0)

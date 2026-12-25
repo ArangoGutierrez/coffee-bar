@@ -104,7 +104,7 @@ private let postTimeoutSeconds = "60"
 /// connected to, and 28 when the listener accepted the connection and never
 /// answered within `postTimeoutSeconds`.
 @discardableResult
-private func post(_ json: String, to socketPath: String) throws -> Int32 {
+private func post(_ json: String, to socketPath: String, header: String? = nil) throws -> Int32 {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
     process.arguments = ["--silent", "--show-error", "--fail",
@@ -113,7 +113,7 @@ private func post(_ json: String, to socketPath: String) throws -> Int32 {
                          "-X", "POST",
                          "-H", "Content-Type: application/json",
                          "--data", json,
-                         "http://localhost/event"]
+                         "http://localhost/event"] + (header.map { ["-H", $0] } ?? [])
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -460,6 +460,31 @@ private func waitUntilNothingAnswers(at path: String) {
     let event = try #require(collected.all.first)
     #expect(event.hookEventName == "Stop")
     #expect(event.sessionID == "s1")
+}
+
+@Test func theHeaderSaysWhichProcessTheHookRanUnder() throws {
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    let collected = Collected()
+    let listener = UnixSocketIngestListener(socketPath: sandbox.path)
+    try listener.start { _, event in collected.record(event, onMain: true) }
+    defer { listener.stop() }
+    try requireReady(listener)
+
+    // The name of a header has no case. A value that names no process costs the
+    // process, and the event still counts.
+    let headers = ["X-Coffee-Bar-Process: 4242.900000.17", "x-coffee-bar-process: 4242.900000.18",
+                   "X-Coffee-Bar-Process: somebody", nil]
+    for (index, header) in headers.enumerated() {
+        let body = #"{"session_id":"\#(index)","hook_event_name":"Stop"}"#
+        #expect(try post(body, to: sandbox.path, header: header) == 0)
+    }
+    pump(until: { collected.all.count == 4 })
+    #expect(collected.all.map(\.sessionID) == ["0", "1", "2", "3"])
+    #expect(collected.all.map(\.process) == [
+        ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 17),
+        ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 18), nil, nil,
+    ])
 }
 
 @Test func deliveryHappensOnTheMainThread() throws {

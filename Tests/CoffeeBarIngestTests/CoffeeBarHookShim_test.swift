@@ -480,9 +480,31 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     #expect(delivered.event.hookEventName == "PreToolUse")
     #expect(delivered.event.sessionID == (try fixtureString("session_id", in: "pre-tool-use.json")))
     #expect(delivered.event.toolName == "Bash")
+    // This process started it, so this process is its agent.
+    #expect(delivered.event.process?.pid == getpid())
     #expect(collected.all.count == 1, "the shim posted more than once")
     #expect(run.standardError.isEmpty,
             Comment(rawValue: "a successful post wrote to stderr: \(run.errorText)"))
+}
+
+@Test func aHookRunByAShellNamesTheAgentAboveTheShell() throws {
+    // How an agent runs it. The shell has something left to do afterwards, so it
+    // does not turn into the hook.
+    let sandbox = ShimSocketSandbox()
+    defer { sandbox.remove() }
+    let (listener, collected) = try startCollectingListener(at: sandbox)
+    defer { listener.stop() }
+
+    let shell = Process()
+    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+    shell.arguments = ["-c", #""$0" "$1" < "$2"; true"#, try shimBinaryPath(), "--socket=\(sandbox.path)",
+                       fixtureDirectory.appending(path: "pre-tool-use.json").path]
+    try shell.run()
+    shell.waitUntilExit()
+
+    shimPump(until: { !collected.all.isEmpty })
+    let event = try #require(collected.all.first).event
+    #expect(event.process?.pid == getpid())
 }
 
 @Test func theToolFlagDecidesWhichOriginTheListenerRecords() throws {

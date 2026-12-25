@@ -123,7 +123,12 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// and this one stays.
     public internal(set) var startFolder: URL?
     public internal(set) var repoName: String?
-    public let pid: pid_t?
+    /// The process that sent the last event that named one. Only the hook
+    /// command does, and not the `curl` line.
+    public internal(set) var process: ProcIdentity?
+    /// Whether two events in a row named it. A wrapper around the hook ends with
+    /// the event, and the session must not end with it.
+    public internal(set) var processIsConfirmed: Bool
     public internal(set) var state: SessionState
     public internal(set) var stateEnteredAt: Date
     public internal(set) var lastEventAt: Date
@@ -163,8 +168,8 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public var id: String { "\(tool.rawValue):\(sessionID)" }
 
     public init(tool: AgentTool, sessionID: String, cwd: URL?, startFolder: URL? = nil,
-                repoName: String?, pid: pid_t?, state: SessionState, stateEnteredAt: Date,
-                lastEventAt: Date, lastEventAwake: TimeInterval,
+                repoName: String?, process: ProcIdentity? = nil, processIsConfirmed: Bool = false,
+                state: SessionState, stateEnteredAt: Date, lastEventAt: Date, lastEventAwake: TimeInterval,
                 openCalls: Set<String> = [], backgroundTasks: Int = 0,
                 backgroundIsGuess: Bool = false, promptedAwake: TimeInterval? = nil, attentionSince: Date?,
                 turnCount: Int) {
@@ -173,7 +178,8 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
         self.cwd = cwd
         self.startFolder = startFolder
         self.repoName = repoName
-        self.pid = pid
+        self.process = process
+        self.processIsConfirmed = processIsConfirmed
         self.state = state
         self.stateEnteredAt = stateEnteredAt
         self.lastEventAt = lastEventAt

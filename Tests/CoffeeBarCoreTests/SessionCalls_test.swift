@@ -37,7 +37,7 @@ private func midTurn(_ state: SessionState = .working,
                      backgroundTasks: Int = 2,
                      promptedAwake: TimeInterval? = nil) throws -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: try recorded("stop.json").sessionID,
-                 cwd: nil, repoName: nil, pid: nil, state: state, stateEnteredAt: t0,
+                 cwd: nil, repoName: nil, state: state, stateEnteredAt: t0,
                  lastEventAt: t0, lastEventAwake: 500, openCalls: openCalls,
                  backgroundTasks: backgroundTasks, promptedAwake: promptedAwake,
                  attentionSince: nil, turnCount: 0)
@@ -301,7 +301,7 @@ private func switchSession(_ word: String, from sessions: [AgentSession],
 }
 
 @Test func anotherToolsSessionIsNotTheOneThatFollows() throws {
-    let old = AgentSession(tool: .codex, sessionID: "codex", cwd: nil, repoName: nil, pid: nil,
+    let old = AgentSession(tool: .codex, sessionID: "codex", cwd: nil, repoName: nil,
                            state: .awaitingInput, stateEnteredAt: t0, lastEventAt: t0,
                            lastEventAwake: 500, backgroundTasks: 1, attentionSince: nil, turnCount: 0)
     let ended = SessionHub.apply(from: .codex, try recorded("session-end-clear.json", session: "codex"),

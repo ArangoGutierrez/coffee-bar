@@ -226,7 +226,7 @@ public enum SessionHub {
         // first seen in the middle of its work gets the same treatment as any
         // other.
         let unseen = AgentSession(
-            tool: tool, sessionID: event.sessionID, cwd: nil, repoName: nil, pid: nil,
+            tool: tool, sessionID: event.sessionID, cwd: nil, repoName: nil,
             state: .failed, stateEnteredAt: moment.date, lastEventAt: moment.date,
             lastEventAwake: moment.awake, attentionSince: nil, turnCount: 0)
         return advance(unseen, with: event, by: transition, at: moment)
@@ -240,6 +240,10 @@ public enum SessionHub {
         session.state = state
         session.lastEventAt = moment.date
         session.lastEventAwake = moment.awake
+        if let process = event.process {
+            session.processIsConfirmed = process == session.process
+            session.process = process
+        }
 
         // Every recorded payload carries `cwd`, but the decoder allows it to be
         // absent, and an event without one must not blank the repository name
