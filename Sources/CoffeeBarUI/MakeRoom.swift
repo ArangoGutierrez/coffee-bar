@@ -25,7 +25,7 @@ public final class MakeRoom {
     /// Apps that were asked to quit and did not.
     private(set) var stillOpen: [RunningApp] = []
     /// Whether the last click did nothing, because the apps could not be written
-    /// down first.
+    /// down first. It goes with the offer that was clicked.
     private(set) var couldNotWrite = false
     private(set) var listed: [ListedApp] = []
 
@@ -91,6 +91,14 @@ public final class MakeRoom {
         return nil
     }
 
+    /// Whether the panel holds something for the user to click.
+    var hasOffer: Bool {
+        switch offer {
+        case .quit, .reopen: true
+        case .waiting, nil: false
+        }
+    }
+
     // MARK: - What the user clicks
 
     /// Asks the offered apps to quit, and looks every second until each has quit
@@ -131,7 +139,7 @@ public final class MakeRoom {
 
     func reopen() {
         guard case .reopen(let apps) = offer else { return }
-        apps.forEach { control.open($0.id) }
+        apps.forEach(control.open)
         keeper.opened(time: now())
         publish()
     }
@@ -189,6 +197,7 @@ public final class MakeRoom {
     private func publish() {
         if offer != keeper.offer { offer = keeper.offer }
         if stillOpen != keeper.stillOpen { stillOpen = keeper.stillOpen }
+        if couldNotWrite, appsToQuit == nil { couldNotWrite = false }
         do { try write(keeper.quitApps) } catch {
             NSLog("coffee-bar: could not write down which apps were quit: %@", "\(error)")
         }

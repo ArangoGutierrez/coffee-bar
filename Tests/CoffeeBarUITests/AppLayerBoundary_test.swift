@@ -2980,7 +2980,7 @@ private func httpsAddresses(in code: String) -> [String] {
     let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     #expect(code.contains("room: MakeRoom()"))
-    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.offersToQuit)"))
+    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)"))
     for (file, line) in [("PanelView.swift", "RoomOfferView(room: room)"),
                          ("PreferencesView.swift", "ListedAppsView(room: room)")] {
         let source = try #require(try appLayerSources().first { $0.lastPathComponent == file })
@@ -2990,8 +2990,13 @@ private func httpsAddresses(in code: String) -> [String] {
 }
 
 @Test func nothingInTheAppForcesAnotherAppToQuit() throws {
-    for file in try appLayerSources() {
+    let files = try sources(ofTargets: linkedClosure(fromTarget: "CoffeeBarApp").sorted())
+    #expect(files.contains { $0.lastPathComponent == "WorkspaceApplications.swift" })
+    #expect(files.contains { $0.lastPathComponent == "ProcGovernor.swift" })
+    for file in files {
         let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
-        #expect(!code.contains("forceTerminate"), "\(file.lastPathComponent)")
+        for word in ["forceTerminate", "kill(", "killpg", "SIGKILL", "SIGTERM", "SIGSTOP"] {
+            #expect(!code.contains(word), "\(word) in \(file.lastPathComponent)")
+        }
     }
 }

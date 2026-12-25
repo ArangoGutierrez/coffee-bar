@@ -7,8 +7,10 @@ import CoffeeBarCore
 import CoffeeBarPower
 
 private let folder = FileManager.default.temporaryDirectory.appending(path: "cb-quit-\(UUID().uuidString)")
-private let apps = [QuitApp(id: "com.example.music", name: "Music", quitAt: Date(timeIntervalSince1970: 1_000_000)),
-                    QuitApp(id: "com.example.browser", name: "Browser", quitAt: Date(timeIntervalSince1970: 1_000_060))]
+private let apps = [QuitApp(id: "com.example.music", name: "Music", quitAt: Date(timeIntervalSince1970: 1_000_000),
+                            path: "/Applications/Music.app", pids: [7]),
+                    QuitApp(id: "com.example.browser", name: "Browser", quitAt: Date(timeIntervalSince1970: 1_000_060),
+                            path: "/Applications/Browser.app", pids: [8, 9])]
 
 @Test func theAppsThatWereQuitSurviveACrashInAFileOfTheUser() throws {
     let url = folder.appending(path: "a/quit-apps.json")

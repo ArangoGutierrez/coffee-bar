@@ -36,7 +36,7 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
         log.append("quit \(app.name)")
         if !stubborn.contains(app.pid) { apps.removeAll { $0.pid == app.pid } }
     }
-    func open(_ id: String) { log.append("open \(id)") }
+    func open(_ app: QuitApp) { log.append("open \(app.id) at \(app.path)") }
     func name(of id: String) -> String? { [music, browser].first { $0.id == id }?.name }
     func load() -> [QuitApp] { file }
     func save(_ apps: [QuitApp]) throws {
@@ -46,6 +46,7 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
     }
     func snapshot(of pid: pid_t) -> ProcSnapshot? { nil }
     func identity(of pid: pid_t) -> ProcIdentity? { nil }
+    func coalition(of pid: pid_t) -> UInt64? { nil }
     func processTable() -> ProcessTable {
         tables += 1
         return ProcessTable(table)
@@ -111,6 +112,7 @@ private final class Bench {
         let bench = Bench.offering()
         await bench.room.quit()?.value
         #expect(bench.desk.log == [#"save ["Music", "Browser"]"#, "quit Music", "quit Browser"])
+        #expect(bench.room.hasOffer == false, "nothing waits for a click")
         #expect(bench.room.offer == nil && bench.room.stillOpen.isEmpty)
         #expect(bench.desk.file.map(\.id) == [music.id, browser.id])
         #expect(bench.time == 10_601, "it looks every second, and is done at the first")
@@ -123,7 +125,7 @@ private final class Bench {
         #expect(bench.time == 10_630)
         #expect(bench.room.stillOpen == [browser])
         #expect(bench.desk.log.filter { $0.hasPrefix("quit") } == ["quit Music", "quit Browser"])
-        #expect(bench.desk.file.map(\.id) == [music.id], "Browser was never closed")
+        #expect(bench.desk.file.map(\.id) == [music.id, browser.id], "Browser can still quit when the user answers")
     }
 
     @Test func aClickQuitsNothingThatTheUserWentBackToMeanwhile() async {
@@ -153,6 +155,21 @@ private final class Bench {
         #expect(!bench.room.couldNotWrite)
     }
 
+    @Test func thatNothingWasWrittenDownIsSaidOnlyWithTheOffer() {
+        let bench = Bench.offering()
+        bench.desk.refusesToSave = true
+        bench.room.quit()
+        bench.tick()
+        #expect(bench.room.couldNotWrite, "the offer is still there")
+        bench.tick(pressure: .normal)
+        #expect(!bench.room.couldNotWrite)
+        bench.tick()
+        bench.room.quit()
+        #expect(bench.room.couldNotWrite)
+        bench.room.notNow()
+        #expect(!bench.room.couldNotWrite)
+    }
+
     @Test func notNowIsSilentForAnHour() {
         let bench = Bench.offering()
         bench.room.notNow()
@@ -164,22 +181,24 @@ private final class Bench {
     }
 
     @Test func theAppsAreOpenedAgainWithOneClick() {
-        let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1))
+        let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1),
+                             path: "/x/Game.app", pids: [8])
         let bench = Bench(listed: [], closed: [closed])
         bench.tick(isNeeded: false)
-        #expect(bench.room.offer == nil && bench.desk.log.isEmpty, "a start opens nothing")
+        #expect(bench.room.offer == nil && !bench.room.hasOffer && bench.desk.log.isEmpty, "a start opens nothing")
         bench.tick(after: 300, isNeeded: false)
         #expect(bench.room.offer == .reopen([closed]))
-        #expect(bench.room.appsToQuit == nil)
+        #expect(bench.room.appsToQuit == nil && bench.room.hasOffer)
         bench.room.reopen()
-        #expect(bench.desk.log == ["open com.example.game"])
+        #expect(bench.desk.log == ["open com.example.game at /x/Game.app"] && !bench.room.hasOffer)
         bench.desk.apps.append(RunningApp(id: closed.id, name: "Game", pid: 9))
         bench.tick(after: 30, isNeeded: false)
         #expect(bench.room.offer == nil && bench.desk.file.isEmpty)
     }
 
     @Test func leaveClosedForgetsThem() {
-        let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1))
+        let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1),
+                             path: "/x/Game.app", pids: [8])
         let bench = Bench(listed: [], closed: [closed])
         bench.tick(isNeeded: false)
         bench.tick(after: 300, isNeeded: false)

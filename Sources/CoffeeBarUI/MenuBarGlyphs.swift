@@ -35,7 +35,7 @@ enum MenuBarGlyphs {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "coffee-bar can make room"
+        image.accessibilityDescription = "coffee-bar has an offer"
         return image
     }
 

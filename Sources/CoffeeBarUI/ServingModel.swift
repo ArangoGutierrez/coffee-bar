@@ -2612,7 +2612,7 @@ public final class ServingModel {
     }
 
     /// Whether the panel offers to quit apps. The icon shows it.
-    public var offersToQuit: Bool { room?.appsToQuit != nil }
+    public var hasOffer: Bool { room?.hasOffer == true }
 
     /// The user went to another app.
     public func applicationCameToFront(_ pid: pid_t) {

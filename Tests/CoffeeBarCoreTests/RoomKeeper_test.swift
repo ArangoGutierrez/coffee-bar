@@ -10,6 +10,11 @@ private let browser = RunningApp(id: "com.example.browser", name: "Browser", pid
 private let mail = RunningApp(id: "com.example.mail", name: "Mail", pid: 30)
 private let closed = Date(timeIntervalSince1970: 1_000_000)
 
+/// What is written down when a click quits `app`.
+private func quit(_ app: RunningApp, at date: Date = closed, pids: [Int32]? = nil) -> QuitApp {
+    QuitApp(id: app.id, name: app.name, quitAt: date, path: app.path, pids: pids ?? [app.pid])
+}
+
 /// A Mac on which an agent works and memory is short, unless a test says
 /// otherwise. Music and Browser are listed, and Mail is not.
 private struct Desk {
@@ -101,7 +106,124 @@ private struct Desk {
     // It asks the user whether to save.
     #expect(desk.pass(1) == nil, "and it is not asked again at once")
     #expect(desk.keeper.stillOpen == [browser])
-    #expect(desk.keeper.quitApps == [QuitApp(id: music.id, name: "Music", quitAt: closed)])
+    #expect(desk.keeper.quitApps == [quit(music), quit(browser)], "it can still quit when the user answers")
+}
+
+@Test func anAppThatAnswersLateIsOfferedAgainToo() {
+    var desk = Desk.waiting()
+    _ = desk.pass(600)
+    desk.keeper.asked([music, browser], at: closed, time: desk.time)
+    desk.apps = [browser, mail]
+    _ = desk.pass(30)
+    #expect(desk.keeper.stillOpen == [browser])
+    // The user goes there, saves, and it quits.
+    desk.keeper.applicationCameToFront(browser.pid, time: desk.time + 15)
+    (desk.apps, desk.isNeeded) = ([mail], false)
+    #expect(desk.pass(20) == nil)
+    #expect(desk.pass(300) == .reopen([quit(music), quit(browser)]))
+}
+
+@Test func anAppThatTheUserKeepsIsForgottenAfterTenMinutes() {
+    var desk = Desk.waiting()
+    _ = desk.pass(600)
+    desk.keeper.asked([browser], at: closed, time: desk.time)
+    _ = desk.pass(40)
+    // The user goes there, says Cancel and works on.
+    (desk.front, desk.isNeeded) = (browser.pid, false)
+    _ = desk.pass(0)
+    _ = desk.pass(599)
+    #expect(desk.keeper.quitApps == [quit(browser)])
+    _ = desk.pass(1)
+    #expect(desk.keeper.quitApps == [])
+    (desk.apps, desk.front) = ([music, mail], mail.pid)
+    #expect(desk.pass(400) == nil, "the user quit it, and not coffee-bar")
+}
+
+@Test func anAppThatWasAnsweredAtOnceIsNotSaidToAsk() {
+    var desk = Desk.waiting()
+    _ = desk.pass(600)
+    desk.keeper.asked([browser], at: closed, time: desk.time)
+    desk.keeper.applicationCameToFront(browser.pid, time: desk.time + 5)
+    desk.keeper.applicationCameToFront(mail.pid, time: desk.time + 12)
+    #expect(desk.pass(30) == .quit([music]))
+    #expect(desk.keeper.stillOpen == [])
+}
+
+@Test func anotherCopyOfAnAppDoesNotMakeItForgotten() {
+    // An agent drives a browser of its own, and it is the same app.
+    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+    var desk = Desk()
+    (desk.apps, desk.busy) = ([browser, copy, mail], [copy.pid])
+    _ = desk.pass(0)
+    #expect(desk.pass(600) == .quit([browser]))
+    desk.keeper.asked([browser], at: closed, time: desk.time)
+    desk.apps = [copy, mail]
+    #expect(desk.pass(1) == nil)
+    #expect(desk.keeper.quitApps == [quit(browser, pids: [20, 21])])
+    desk.isNeeded = false
+    #expect(desk.pass(400) == nil, "macOS would only show the copy that runs")
+    desk.apps = [mail]
+    #expect(desk.pass(1) == .reopen([quit(browser, pids: [20, 21])]))
+    desk.apps = [RunningApp(id: browser.id, name: "Browser", pid: 22), mail]
+    #expect(desk.pass(1) == nil)
+    #expect(desk.keeper.quitApps == [])
+}
+
+@Test func theUseOfOneCopyCountsForTheOthers() {
+    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+    var desk = Desk()
+    (desk.apps, desk.front, desk.listed) = ([browser, copy, mail], copy.pid, [browser.id])
+    _ = desk.pass(0)
+    #expect(desk.pass(600) == nil, "the panel would say that the app in front is not used")
+    desk.front = mail.pid
+    #expect(desk.pass(600) == .quit([browser, copy]))
+}
+
+@Test func anAppThatStillAsksWhenCoffeeBarStartsAgainIsKeptInMind() {
+    var desk = Desk()
+    desk.keeper = RoomKeeper(quitApps: [quit(browser)])
+    (desk.apps, desk.isNeeded) = ([browser, mail], false)
+    #expect(desk.pass(0) == nil)
+    #expect(desk.keeper.quitApps == [quit(browser)])
+    #expect(desk.keeper.stillOpen == [], "nobody knows any more whether the user has been there")
+    var kept = desk
+    desk.apps = [mail]
+    #expect(desk.pass(300) == .reopen([quit(browser)]))
+    kept.keeper.applicationCameToFront(browser.pid, time: kept.time)
+    kept.keeper.applicationCameToFront(mail.pid, time: kept.time + 5)
+    _ = kept.pass(599)
+    #expect(kept.keeper.quitApps == [quit(browser)])
+    _ = kept.pass(1)
+    #expect(kept.keeper.quitApps == [], "the user went there and kept it")
+}
+
+@Test func aCopyThatTheUserKeepsDoesNotMakeTheOtherForgotten() {
+    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+    var desk = Desk()
+    desk.apps = [browser, copy, mail]
+    _ = desk.pass(0)
+    #expect(desk.pass(600) == .quit([browser, copy]))
+    desk.keeper.asked([browser, copy], at: closed, time: desk.time)
+    desk.isNeeded = false
+    desk.keeper.applicationCameToFront(copy.pid, time: desk.time)
+    desk.keeper.applicationCameToFront(mail.pid, time: desk.time)
+    _ = desk.pass(600)
+    #expect(desk.keeper.quitApps == [quit(browser, pids: [20, 21])], "Browser still asks whether to save")
+    desk.apps = [copy, mail]
+    #expect(desk.pass(1) == nil)
+    desk.apps = [mail]
+    #expect(desk.pass(1) == .reopen([quit(browser, pids: [20, 21])]))
+}
+
+@Test func leaveClosedIsAboutTheAppsThatWereNamed() {
+    var desk = Desk.waiting()
+    _ = desk.pass(600)
+    desk.keeper.asked([music, browser], at: closed, time: desk.time)
+    (desk.apps, desk.isNeeded) = ([browser, mail], false)
+    _ = desk.pass(1)
+    #expect(desk.pass(300) == .reopen([quit(music)]))
+    desk.keeper.leaveClosed()
+    #expect(desk.keeper.quitApps == [quit(browser)], "Browser still asks whether to save")
 }
 
 @Test func theLineAboutAnOpenAppGoesWhenItIsNoLongerTrue() {
@@ -136,7 +258,7 @@ private struct Desk {
     #expect(desk.pass(3_600) == nil, "the agent still works")
     desk.isNeeded = false
     #expect(desk.pass(299) == nil)
-    #expect(desk.pass(1) == .reopen([QuitApp(id: music.id, name: "Music", quitAt: closed)]))
+    #expect(desk.pass(1) == .reopen([quit(music)]))
     desk.isNeeded = true
     #expect(desk.pass(0) == nil)
 }
@@ -149,7 +271,7 @@ private struct Desk {
     _ = desk.pass(1)
     // The user opened it by hand, so it is another process.
     desk.apps.append(RunningApp(id: music.id, name: "Music", pid: 11))
-    #expect(desk.pass(400) == .reopen([QuitApp(id: browser.id, name: "Browser", quitAt: closed)]))
+    #expect(desk.pass(400) == .reopen([quit(browser)]))
     desk.keeper.leaveClosed()
     #expect(desk.keeper.offer == nil && desk.keeper.quitApps.isEmpty)
     #expect(desk.pass(400) == nil)
@@ -157,18 +279,17 @@ private struct Desk {
 
 @Test func afterACrashTheAppsAreOfferedAndNothingElseHappens() {
     var desk = Desk()
-    desk.keeper = RoomKeeper(quitApps: [QuitApp(id: music.id, name: "Music", quitAt: closed),
-                                        QuitApp(id: browser.id, name: "Browser", quitAt: closed)])
+    desk.keeper = RoomKeeper(quitApps: [quit(music), quit(browser, pids: [19])])
     (desk.apps, desk.isNeeded) = ([browser, mail], false)
     #expect(desk.pass(0) == nil)
-    #expect(desk.keeper.quitApps.map(\.id) == [music.id], "Browser never quit, or is back")
+    #expect(desk.keeper.quitApps.map(\.id) == [music.id], "Browser runs again")
     #expect(desk.pass(299) == nil)
-    #expect(desk.pass(1) == .reopen([QuitApp(id: music.id, name: "Music", quitAt: closed)]))
+    #expect(desk.pass(1) == .reopen([quit(music)]))
 }
 
 @Test func anAppThatIsBeingOpenedIsNotOfferedMeanwhile() {
     var desk = Desk()
-    let app = QuitApp(id: music.id, name: "Music", quitAt: closed)
+    let app = quit(music)
     desk.keeper = RoomKeeper(quitApps: [app])
     (desk.apps, desk.isNeeded) = ([mail], false)
     _ = desk.pass(0)
@@ -181,7 +302,7 @@ private struct Desk {
 
 @Test func anAppThatIsQuitASecondTimeIsWrittenDownOnce() {
     var desk = Desk.waiting()
-    desk.keeper = RoomKeeper(quitApps: [QuitApp(id: music.id, name: "Music", quitAt: closed)])
+    desk.keeper = RoomKeeper(quitApps: [quit(music, pids: [9])])
     desk.keeper.asked([music], at: closed.addingTimeInterval(60), time: desk.time)
-    #expect(desk.keeper.quitApps == [QuitApp(id: music.id, name: "Music", quitAt: closed.addingTimeInterval(60))])
+    #expect(desk.keeper.quitApps == [quit(music, at: closed.addingTimeInterval(60))])
 }

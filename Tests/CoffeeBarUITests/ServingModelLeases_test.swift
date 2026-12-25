@@ -58,6 +58,7 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
         return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)
     }
     func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
+    func coalition(of pid: pid_t) -> UInt64? { nil }
 }
 
 private struct Machine: MachineReading {
@@ -72,10 +73,11 @@ private final class Desk: RunningApplicationsProviding, AppControlling, QuitApps
     let music = RunningApp(id: "com.example.music", name: "Music", pid: 70)
     let builder = RunningApp(id: "com.example.builder", name: "Builder", pid: 41)
     var front: pid_t?
-    func runningApplications() -> [RunningApp] { [music, builder] }
+    var closed: Set<pid_t> = []
+    func runningApplications() -> [RunningApp] { [music, builder].filter { !closed.contains($0.pid) } }
     func frontmostApplicationPID() -> pid_t? { front }
-    func quit(_ app: RunningApp) {}
-    func open(_ id: String) {}
+    func quit(_ app: RunningApp) { closed.insert(app.pid) }
+    func open(_ app: QuitApp) {}
     func name(of id: String) -> String? { nil }
     func load() -> [QuitApp] { [] }
     func save(_ apps: [QuitApp]) throws {}
@@ -460,14 +462,28 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.clock.now += 600
     bench.model.refresh()
     #expect(bench.room.offer == nil, "nobody needs the memory")
-    #expect(bench.status.appsToQuit == nil && !bench.model.offersToQuit)
+    #expect(bench.status.appsToQuit == nil && !bench.model.hasOffer)
     bench.work()
     #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
-    #expect(bench.status.appsToQuit == 2 && bench.model.offersToQuit)
+    #expect(bench.status.appsToQuit == 2 && bench.model.hasOffer)
     bench.model.ingest(from: .claudeCode, hook("Stop"))
     #expect(bench.room.offer == nil)
     _ = bench.model.answer(try ask())
     #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+}
+
+@Test @MainActor func theIconAlsoShowsTheOfferToOpenTheAppsAgain() async {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 600
+    bench.work()
+    await bench.room.quit()?.value
+    #expect(!bench.model.hasOffer, "the agent works, and nothing waits for a click")
+    bench.model.ingest(from: .claudeCode, hook("Stop"))
+    bench.clock.now += 300
+    bench.model.refresh()
+    #expect(bench.model.hasOffer)
+    #expect(bench.status.appsToQuit == nil, "an agent has nothing to ask the user for")
 }
 
 @Test @MainActor func anAppWhoseWorkAnAgentAskedForIsNotOffered() throws {

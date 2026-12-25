@@ -8,11 +8,18 @@ public struct QuitApp: Codable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let quitAt: Date
+    /// Where the app is. A Mac can have two apps with one identifier.
+    public let path: String
+    /// Its processes when it was asked to quit, those of other copies too. When
+    /// one runs that is not among them, somebody opened the app again.
+    public let pids: [Int32]
 
-    public init(id: String, name: String, quitAt: Date) {
+    public init(id: String, name: String, quitAt: Date, path: String, pids: [Int32]) {
         self.id = id
         self.name = name
         self.quitAt = quitAt
+        self.path = path
+        self.pids = pids
     }
 }
 
@@ -41,18 +48,24 @@ public struct RoomKeeper: Sendable {
     public static let idle: TimeInterval = 300
 
     public private(set) var offer: Offer?
-    /// Apps that did not quit, for example because they ask whether to save.
+    /// Apps that did not quit and to which the user has not gone since, for
+    /// example because they ask whether to save.
     public private(set) var stillOpen: [RunningApp] = []
     /// What to write down. An app is in here from before it is asked to quit
     /// until it runs again.
     public private(set) var quitApps: [QuitApp]
 
+    /// A process that was asked to quit and still runs.
     private struct Request: Sendable {
         let app: RunningApp
         let since: TimeInterval
+        /// When the user first went there after that. They answer what the app
+        /// asks, or they keep it.
+        var visited: TimeInterval?
     }
-    private var waiting: [Request] = []
-    private var refused: [Int32: TimeInterval] = [:]
+    private var requests: [Request] = []
+    /// What ran at the last look. `nil` before the first one.
+    private var seen: [RunningApp]?
     /// An app counts as used when it is first seen: nobody knows what the user
     /// did before.
     private var lastUsed: [Int32: TimeInterval] = [:]
@@ -81,32 +94,54 @@ public struct RoomKeeper: Sendable {
         self.front = front
         if isNeeded || lastNeeded == nil { lastNeeded = time }
 
-        waiting.removeAll { !running.contains($0.app.pid) }
-        for request in waiting where time - request.since >= Self.patience {
-            stillOpen.append(request.app)
-            (refused[request.app.pid], lastUsed[request.app.pid]) = (time, time)
+        if seen == nil {
+            // coffee-bar stopped while these were asked, and nobody knows when.
+            requests += apps.filter { app in quitApps.contains { $0.id == app.id && $0.pids.contains(app.pid) } }
+                .map { Request(app: $0, since: -.infinity) }
         }
-        waiting.removeAll { refused[$0.app.pid] == time }
-        // The line about an open app goes when the app does, when the user goes
-        // to it, and when it may be asked again.
-        stillOpen.removeAll { lastUsed[$0.pid] != refused[$0.pid] || time - (refused[$0.pid] ?? 0) >= Self.unused }
-        refused = refused.filter { pid, _ in stillOpen.contains { $0.pid == pid } }
-        quitApps.removeAll { quit in
-            apps.contains { app in app.id == quit.id && !waiting.contains { $0.app.pid == app.pid } }
-        }
+        seen = apps
+        requests.removeAll { !running.contains($0.app.pid) }
+        if let front { visit(front, time: time) }
+        forgetWhatIsOpen(time: time)
+
+        let recent = requests.filter { time - $0.since < Self.patience + Self.unused }
+        stillOpen = recent.filter { $0.visited == nil && time - $0.since >= Self.patience }.map(\.app)
 
         offer = nil
+        let waiting = recent.filter { time - $0.since < Self.patience }.map(\.app)
         if !waiting.isEmpty {
-            offer = .waiting(waiting.map(\.app))
+            offer = .waiting(waiting)
         } else if isNeeded {
             guard isShort, time >= silentUntil else { return }
-            let idle = apps.filter {
-                ListedApps.covers($0, listed: listed) && time - (lastUsed[$0.pid] ?? time) >= Self.unused && !isBusy($0)
+            // The panel shows a name, and two copies of an app have the same.
+            let used = Dictionary(apps.map { ($0.id, lastUsed[$0.pid] ?? time) }, uniquingKeysWith: max)
+            let idle = apps.filter { app in
+                ListedApps.covers(app, listed: listed) && time - (used[app.id] ?? time) >= Self.unused
+                    && !recent.contains { $0.app.pid == app.pid } && !isBusy(app)
             }
             if !idle.isEmpty { offer = .quit(idle) }
-        } else if !quitApps.isEmpty, time - (lastNeeded ?? time) >= Self.idle, time - openedAt >= Self.patience {
-            offer = .reopen(quitApps)
+        } else if time - (lastNeeded ?? time) >= Self.idle, time - openedAt >= Self.patience {
+            let gone = quitApps.filter { quit in !apps.contains { $0.id == quit.id } }
+            if !gone.isEmpty { offer = .reopen(gone) }
         }
+    }
+
+    /// Takes off the list what the user opened again, and what they kept: they
+    /// went to an app that was asked, and it still runs ten minutes later.
+    private mutating func forgetWhatIsOpen(time: TimeInterval) {
+        let kept = requests.filter { time - ($0.visited ?? time) >= Self.unused }.map(\.app)
+        requests.removeAll { request in kept.contains { $0.pid == request.app.pid } }
+        quitApps.removeAll { quit in
+            seen?.contains { $0.id == quit.id && !quit.pids.contains($0.pid) } == true
+                || kept.contains { $0.id == quit.id } && !requests.contains { $0.app.id == quit.id }
+        }
+    }
+
+    private mutating func visit(_ pid: Int32, time: TimeInterval) {
+        for index in requests.indices where requests[index].app.pid == pid && requests[index].visited == nil {
+            requests[index].visited = time
+        }
+        stillOpen.removeAll { $0.pid == pid }
     }
 
     /// The user went to another app. The one they left was in use until now.
@@ -114,18 +149,21 @@ public struct RoomKeeper: Sendable {
         if let front { lastUsed[front] = time }
         lastUsed[pid] = time
         front = pid
-        stillOpen.removeAll { $0.pid == pid }
+        visit(pid, time: time)
     }
 
     /// These apps are about to be asked to quit.
     public mutating func asked(_ apps: [RunningApp], at date: Date, time: TimeInterval) {
-        waiting = apps.map { Request(app: $0, since: time) }
-        let ids = Set(apps.map(\.id))
+        let asked = Set(apps.map(\.pid)), ids = Set(apps.map(\.id))
+        requests.removeAll { asked.contains($0.app.pid) }
+        requests += apps.map { Request(app: $0, since: time) }
+        stillOpen.removeAll { asked.contains($0.pid) }
         quitApps.removeAll { ids.contains($0.id) }
         for app in apps where !quitApps.contains(where: { $0.id == app.id }) {
-            quitApps.append(QuitApp(id: app.id, name: app.name, quitAt: date))
+            let pids = Set((apps + (seen ?? [])).filter { $0.id == app.id }.map(\.pid)).sorted()
+            quitApps.append(QuitApp(id: app.id, name: app.name, quitAt: date, path: app.path, pids: pids))
         }
-        offer = waiting.isEmpty ? nil : .waiting(apps)
+        offer = apps.isEmpty ? nil : .waiting(apps)
     }
 
     /// "Not now".
@@ -140,8 +178,11 @@ public struct RoomKeeper: Sendable {
         offer = nil
     }
 
+    /// Forgets the apps that the offer named. One that still asks whether to save
+    /// was not among them.
     public mutating func leaveClosed() {
-        quitApps = []
+        guard case .reopen(let named) = offer else { return }
+        quitApps.removeAll(where: named.contains)
         offer = nil
     }
 }

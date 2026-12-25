@@ -10,12 +10,15 @@ public struct RunningApp: Hashable, Sendable {
     public let pid: Int32
     /// Whether it is in the Dock, and so an app that the user opened.
     public let isInDock: Bool
+    /// Where its bundle is. Empty when macOS does not tell.
+    public let path: String
 
-    public init(id: String, name: String, pid: Int32, isInDock: Bool = true) {
+    public init(id: String, name: String, pid: Int32, isInDock: Bool = true, path: String = "") {
         self.id = id
         self.name = ListedApps.shownName(name, of: id)
         self.pid = pid
         self.isInDock = isInDock
+        self.path = path
     }
 }
 

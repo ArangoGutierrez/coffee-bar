@@ -9,7 +9,7 @@ import CoffeeBarCore
 private func app(_ name: String, _ pid: pid_t = 1) -> RunningApp { RunningApp(id: "com.example.x", name: name, pid: pid) }
 
 private func gone(_ name: String) -> QuitApp {
-    QuitApp(id: "com.example.x", name: name, quitAt: Date(timeIntervalSince1970: 0))
+    QuitApp(id: "com.example.x", name: name, quitAt: Date(timeIntervalSince1970: 0), path: "", pids: [])
 }
 
 @Test func namesReadAsASentenceDoes() {
@@ -62,6 +62,7 @@ private func gone(_ name: String) -> QuitApp {
     let dotted = MenuBarGlyphs.dotted(plain)
     #expect(dotted.isTemplate, "macOS would not turn it white on a dark menu bar")
     #expect(dotted.size == plain.size)
+    #expect(dotted.accessibilityDescription == "coffee-bar has an offer")
 
     func opacity(_ image: NSImage, _ x: Int, _ y: Int) throws -> CGFloat {
         let bitmap = try #require(NSBitmapImageRep(

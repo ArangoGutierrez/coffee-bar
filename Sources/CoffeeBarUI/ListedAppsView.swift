@@ -35,7 +35,10 @@ struct ListedAppsView: View {
                 ForEach(choices, id: \.id) { app in
                     Button { room.add(app) } label: { Text(verbatim: app.name) }
                 }
-                if choices.isEmpty { Text("No other app is open") }
+                if choices.isEmpty {
+                    Text("No other open app can be listed")
+                    Text("Terminals, editors and agents never make room")
+                }
             }
             .fixedSize()
         }

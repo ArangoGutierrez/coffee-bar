@@ -27,8 +27,8 @@ public protocol AppControlling: Sendable {
     /// Asks the app to quit, as its own Quit command does. It may ask the user
     /// whether to save, and it may stay open.
     func quit(_ app: RunningApp)
-    /// Opens the app behind the others.
-    func open(_ id: String)
+    /// Opens an app that was quit, behind the others.
+    func open(_ app: QuitApp)
     /// The name of an installed app.
     func name(of id: String) -> String?
 }
@@ -45,7 +45,7 @@ public struct WorkspaceApplications: RunningApplicationsProviding, AppControllin
     public func runningApplications() -> [RunningApp] {
         NSWorkspace.shared.runningApplications.map {
             RunningApp(id: $0.bundleIdentifier ?? "", name: $0.localizedName ?? "", pid: $0.processIdentifier,
-                       isInDock: $0.activationPolicy == .regular)
+                       isInDock: $0.activationPolicy == .regular, path: $0.bundleURL?.path ?? "")
         }
     }
 
@@ -61,11 +61,22 @@ public struct WorkspaceApplications: RunningApplicationsProviding, AppControllin
         running.terminate()
     }
 
-    public func open(_ id: String) {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+    public func open(_ app: QuitApp) {
+        guard let url = Self.location(of: app, otherwise: NSWorkspace.shared.urlForApplication(withBundleIdentifier:))
+        else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    }
+
+    /// The copy that was quit, while it is still that app.
+    ///
+    /// - Parameter lookup: the copy that macOS prefers for an identifier.
+    static func location(of app: QuitApp, otherwise lookup: (String) -> URL?) -> URL? {
+        let url = URL(filePath: app.path)
+        // The file is read here because `Bundle` remembers what it once found.
+        let info = NSDictionary(contentsOf: url.appending(path: "Contents/Info.plist"))
+        return info?["CFBundleIdentifier"] as? String == app.id ? url : lookup(app.id)
     }
 
     public func name(of id: String) -> String? {
