@@ -127,6 +127,7 @@ private let ingestPathEntries = [
     "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/LoopbackOTLPReceiver.swift",
     "Sources/CoffeeBarIngest/OTLPReceiver.swift",
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",

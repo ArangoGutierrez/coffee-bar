@@ -154,15 +154,39 @@ private func post(contentsOfFile path: String, to socketPath: String) throws -> 
 final class RawClient {
     private let descriptor: Int32
 
-    init?(path: String) {
-        let opened = socket(AF_UNIX, SOCK_STREAM, 0)
+    /// Without `SO_NOSIGPIPE`, writing to a socket the server has already closed
+    /// raises SIGPIPE and takes the whole test process down with it.
+    private static func open(_ family: Int32) -> Int32? {
+        let opened = socket(family, SOCK_STREAM, 0)
         guard opened >= 0 else { return nil }
-
-        // Without this, writing to a socket the server has already closed
-        // raises SIGPIPE and takes the whole test process down with it.
         var on: Int32 = 1
         setsockopt(opened, SOL_SOCKET, SO_NOSIGPIPE, &on,
                    socklen_t(MemoryLayout<Int32>.size))
+        return opened
+    }
+
+    /// The same client on 127.0.0.1.
+    init?(loopbackPort port: UInt16) {
+        guard let opened = Self.open(AF_INET) else { return nil }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = UInt32(0x7f00_0001).bigEndian
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(opened, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            Darwin.close(opened)
+            return nil
+        }
+        descriptor = opened
+    }
+
+    init?(path: String) {
+        guard let opened = Self.open(AF_UNIX) else { return nil }
 
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)

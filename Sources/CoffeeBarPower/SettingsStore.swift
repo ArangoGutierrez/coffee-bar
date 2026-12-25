@@ -232,6 +232,26 @@ public enum SettingsKey {
     /// A list with one `UserIntent` raw value in it, so that this setting needs no
     /// fourth type in the store.
     public static let standingPosition = "standingPosition"
+
+    /// The port Codex sends its token counts to.
+    public static let codexPort = "codexPort"
+
+    /// The token those requests carry, as a list with one entry. Counting Codex
+    /// is on while there is one, so there is no switch beside it that could say
+    /// something else.
+    public static let codexSecret = "codexSecret"
+}
+
+/// Where Codex sends its token counts, while that is on.
+public struct CodexTap: Equatable, Sendable {
+    public let port: UInt16
+    /// 128 random bits in hexadecimal.
+    public let token: String
+
+    public init(port: UInt16, token: String) {
+        self.port = port
+        self.token = token
+    }
 }
 
 /// Where a user preference is kept.
@@ -338,6 +358,44 @@ extension SettingsStoring {
     public func setStandingPosition(_ position: UserIntent) {
         guard position != .serve else { return }
         setStringArray([position.rawValue], forKey: SettingsKey.standingPosition)
+    }
+
+    private static var defaultCodexPort: Int { 8788 }
+    /// Below 1024 a port belongs to the system.
+    private static var codexPorts: ClosedRange<Int> { 1024...65_535 }
+
+    /// `nil` until the user turns it on.
+    public func codexTap() -> CodexTap? {
+        guard let stored = stringArray(forKey: SettingsKey.codexSecret), stored.count == 1,
+              let token = stored.first, token.count == 32,
+              token.allSatisfy({ "0123456789abcdef".contains($0) }) else { return nil }
+        let port = integer(forKey: SettingsKey.codexPort).flatMap { Self.codexPorts.contains($0) ? $0 : nil }
+        return CodexTap(port: UInt16(port ?? Self.defaultCodexPort), token: token)
+    }
+
+    /// Makes a token, unless it is on already.
+    @discardableResult
+    public func turnCodexTapOn() -> CodexTap {
+        if let tap = codexTap() { return tap }
+        var random = SystemRandomNumberGenerator()
+        let token = (0..<4).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max, using: &random)) }
+            .joined()
+        setStringArray([token], forKey: SettingsKey.codexSecret)
+        return codexTap() ?? CodexTap(port: UInt16(Self.defaultCodexPort), token: token)
+    }
+
+    /// Discards the token. The next one is different, so the lines in the user's
+    /// Codex settings stop working.
+    public func turnCodexTapOff() {
+        setStringArray([], forKey: SettingsKey.codexSecret)
+    }
+
+    /// `false` when the port cannot be used, and nothing is stored then.
+    @discardableResult
+    public func setCodexPort(_ port: Int) -> Bool {
+        guard Self.codexPorts.contains(port) else { return false }
+        setInteger(port, forKey: SettingsKey.codexPort)
+        return true
     }
 }
 

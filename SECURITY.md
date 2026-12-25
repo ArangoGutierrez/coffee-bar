@@ -193,9 +193,10 @@ Four facts back the network claim, all checkable from a clone:
   `noLinkedTargetCanReachTheNetworkByAddress` in
   `Tests/CoffeeBarUITests/AppLayerBoundary_test.swift`: it bans `URLSession`,
   `URLRequest`, `NSURL`, `CFNetwork`, `getaddrinfo`, `gethostbyname`,
-  `NWConnection(host:`, `NWEndpoint.hostPort`, `AF_INET`, `sockaddr_in`,
-  `inet_pton` and `inet_addr` across every target the `coffee-bar` binary links,
-  and relieves that one file of `URLSession` alone. `URLRequest` staying banned
+  `NWConnection(host:`, `NWConnection(to:`, `NWConnectionGroup`, `.hostPort(`,
+  `NWEndpoint.hostPort`, `AF_INET`, `sockaddr_in`, `inet_pton` and `inet_addr`
+  across every target the `coffee-bar` binary links, and relieves that one file
+  of `URLSession` alone. `URLRequest` staying banned
   there is what leaves no request object on which a header could be set, which
   is the structural half of the no-identifier promise above.
 - **One host, pinned.** `theOnlyEntitledFileReachesOnlyThePinnedHost` reads
@@ -205,10 +206,12 @@ Four facts back the network claim, all checkable from a clone:
   the vocabulary of identity. Grep for the guards by name rather than for a line
   number: this section used to cite one, and the next edit above it made the
   citation point at unrelated code.
-- **The listener is bound to the filesystem, not to a port.**
+- **What listens is bound to the filesystem, not to a port.**
   `PrivateSocket.swift` imports `Network` and builds an `NWListener`, then sets
   `parameters.requiredLocalEndpoint = .unix(path: path)` before starting it, so
-  it answers on a unix socket and never on an IP endpoint. `connect(` is called
+  it answers on a unix socket and never on an IP endpoint. One other file builds
+  a listener: `LoopbackOTLPReceiver.swift`, for Codex, which refuses a unix
+  socket. It may name one address, 127.0.0.1, and nothing in the app starts it. `connect(` is called
   twice in `Sources/`, in that file and in the `coffeebar-hook` shim, both on
   `sockaddr_un`: a filesystem path, never an IP address or a host name.
 - `Package.swift` declares no external package dependencies, so no third-party
