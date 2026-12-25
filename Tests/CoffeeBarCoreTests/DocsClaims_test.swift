@@ -941,15 +941,16 @@ func theBatteryFloorStatedIsTheRealDefault(_ name: String) throws {
 /// typing. A sentence about the sleep without its two conditions is that claim
 /// again.
 ///
-/// The site is not here. It describes the build people can download, so its
-/// sentence arrives with the release that ships this.
-@Test(arguments: ["README.md", "SECURITY.md", "docs/QUICKSTART.md"])
+/// The privacy and install pages are not here: they name the floor for another reason.
+@Test(arguments: ["README.md", "SECURITY.md", "docs/QUICKSTART.md",
+                  "site/index.html", "site/docs.html", "site/terms.html"])
 func everyPageThatNamesTheFloorSaysWhenItSleepsTheMac(_ name: String) throws {
     let idle = "\(Int(FloorSleepGate.requiredIdle / 60)) minutes"
     let warning = "\(Int(FloorSleepGate.warningLength))-second"
     // By block, so a number elsewhere on the page cannot answer for this one.
     let blocks = try surfaceText(name).components(separatedBy: "\n\n")
         .flatMap { $0.components(separatedBy: "\n- ") }
+        .flatMap { $0.components(separatedBy: "<li>") }
         .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     let claims = blocks.filter {
         $0.localizedCaseInsensitiveContains("battery floor")
@@ -957,7 +958,10 @@ func everyPageThatNamesTheFloorSaysWhenItSleepsTheMac(_ name: String) throws {
     }
     try #require(!claims.isEmpty, "\(name) no longer says that the floor can put the Mac to sleep")
     for claim in claims {
-        #expect(claim.contains(idle) && claim.contains(warning), """
+        // The number at its start: "15 minutes" in the same block is another
+        // limit, and it must not answer for the 5 minutes of this one.
+        let saysTheWait = claim.range(of: "\\b\(idle)", options: .regularExpression) != nil
+        #expect(saysTheWait && claim.contains(warning), """
             \(name) says that coffee-bar puts the Mac to sleep and not that it \
             waits for \(idle) without input and gives a \(warning) warning: \(claim)
             """)

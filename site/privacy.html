@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.3. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -44,10 +45,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy — coffee-bar</title>
-<meta name="description" content="What coffee-bar reads on your Mac, what it never reads, and what leaves the machine. No account, no sign-in, no server, no telemetry.">
+<meta name="description" content="What coffee-bar reads and keeps on your Mac, where it listens, what it never reads, and what leaves the machine. No account, no sign-in, no server, no telemetry.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/privacy.html">
 <meta property="og:title" content="Privacy — coffee-bar">
-<meta property="og:description" content="What coffee-bar reads on your Mac, what it never reads, and what leaves the machine. No account, no sign-in, no server, no telemetry.">
+<meta property="og:description" content="What coffee-bar reads and keeps on your Mac, where it listens, what it never reads, and what leaves the machine. No account, no sign-in, no server, no telemetry.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/privacy.html">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -76,9 +77,10 @@
      Write no markup literal in this comment. Guard 4a reads the RAW page and
      not the prose, so a tag spelled out here counts as a second block and
      turns the guard red. That is measured, not feared: it happened once.
-  C. NO NUMBERS IN THE PROSE except the version stamp. Six parameterised guards
-     in DocsClaims_test.swift sweep every page under site/ and hold every number
-     to a real product constant. A number added for readability turns them red.
+  C. NO NUMBERS IN THE PROSE except the version stamp and what the app itself
+     holds. Six parameterised guards in DocsClaims_test.swift sweep every page
+     under site/ and hold every number to a real product constant. A number added
+     for readability turns them red.
 -->
 <nav class="sidebar" aria-label="Site">
   <a class="sidebar-mark" href="index.html">coffee-bar</a>
@@ -88,7 +90,7 @@
     <li><a href="docs.html">Docs</a></li>
     <li><a href="changelog.html">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!-- page content starts here -->
@@ -96,13 +98,62 @@
 <h1>Privacy</h1>
 
 <p>coffee-bar has no account, no sign-in, and no server. This page says what it
-reads on your Mac and what leaves it.</p>
+reads on your Mac, what it keeps, where it listens and what leaves it.</p>
 
 <h2 class="eyebrow">What it reads</h2>
-<p>It reads agent session metadata, delivered by hooks you install yourself over
-a local socket. It reads up to three local configuration files —
-~/.claude/settings.json, ~/.codex/hooks.json and ~/.cursor/hooks.json — to check
-your hooks are wired correctly. It reads nothing else.</p>
+<p><strong>About your agents.</strong> Hooks that you install yourself deliver session
+metadata over a local socket: what kind of event it is, which session and tool call it
+belongs to, and the folder it runs in. The plugin and the command
+<code>coffeebar hook</code> also send the number and the start time of the process the
+agent runs in, so that coffee-bar notices when it ends. A request to stay awake says who
+asks, why, for how long, and which process it is for.</p>
+<p><strong>About you, one thing:</strong> how long ago the last key press or pointer move
+was. coffee-bar asks for it before it puts the Mac to sleep, and to tell whether somebody
+can have answered a permission prompt. It never learns which key or where, and it stores
+none of it.</p>
+<p><strong>About the Mac:</strong> the battery, how short memory is, how busy the
+processors are, how hot it is, and whether closing the lid would put it to sleep.</p>
+<p><strong>Settings of your agent tools.</strong> It reads ~/.claude/settings.json,
+~/.codex/hooks.json and ~/.cursor/hooks.json to check that your hooks are wired. To tell
+whether the token counts of Claude Code come here, it also reads
+~/.claude/remote-settings.json and the settings and profiles with which an organisation
+manages Claude Code. Of those it keeps the names of telemetry settings and never a
+value. It writes none of these files.</p>
+<p><strong>Token counts, if you set them up.</strong> The message in which an agent sends
+them also carries your account email, your user ID and your organisation ID. coffee-bar
+keeps the count, the kind of token, the model and the session, and discards the rest
+where it is decoded.</p>
+<p><strong>What else runs, only if you list an app that may make room.</strong> Then it
+reads which apps are open and which one is in front, and of each process its name, its
+owner, the path of its program, what started it, whether it is slowed down and whether it
+keeps the Mac awake. It never reads the arguments of a process, its windows or its
+memory.</p>
+<p>It reads nothing else about you or your work. SECURITY.md in the repository names each
+field.</p>
+
+<h2 class="eyebrow">What it keeps</h2>
+<p>Sessions and requests are in memory and are gone when coffee-bar quits. These files are
+in ~/Library/Application Support/coffee-bar, and only your account can read them:</p>
+<ul class="does">
+<li><code>tokens.json</code>, once you count tokens: a number per day, tool, model, repository and kind of token, and the battery that went meanwhile, for 90 days. A file that coffee-bar cannot read is set aside beside it for as long. Preferences deletes all of it.</li>
+<li><code>state/quit-apps.json</code>: the name, the identifier, the place and the process numbers of each app that it asked to quit for you, until the app runs again, you keep it open or you choose Leave closed.</li>
+<li><code>state/demotion-journal.json</code>: which processes it slowed down and how to undo that, until it is undone.</li>
+</ul>
+<p>Your settings, the apps you listed, the secret for Codex and the time of the last check
+for updates are in the preferences of the app, as with every app. Lid-closed mode keeps a
+record of its own, which belongs to the helper that macOS runs.</p>
+
+<h2 class="eyebrow">Where it listens</h2>
+<ul class="does">
+<li><code>ingest.sock</code>, a unix socket that only your account can use. Hooks post events to it, and an agent can ask for time awake or read the status.</li>
+<li><code>metrics.sock</code>, a second one for the token counts of Claude Code. It exists only once your Claude Code settings send them there.</li>
+<li>Port 8788 on 127.0.0.1, only while <strong>Count Codex tokens</strong> is on in Preferences. Codex cannot use a socket. Nothing outside this Mac can reach the port, and a request without the secret is refused.</li>
+</ul>
+<p>The status has the battery, the state of the Mac, how many sessions work or wait, and
+the requests with the reasons that agents gave. It names no session, no folder and no
+app. Every program that runs as you can ask for it, and so can read those reasons. An
+agent that asks may pass the answer on to the company that runs its model, as it does
+with everything it reads.</p>
 
 <h2 class="eyebrow">What it never reads</h2>
 <p>It never reads the contents of your agent conversations. The fields that
@@ -113,8 +164,9 @@ displays it. A test in the suite fails if that ever changes.</p>
 <p>One request, described in full below: at most once a day, when it starts,
 and whenever you press Check now, coffee-bar asks this site which release is
 current. There is no telemetry, no analytics and no crash reporting. The
-socket coffee-bar opens for agents is a unix domain socket, which lives in the
-filesystem and has no address, no port, and no route off this machine.</p>
+sockets coffee-bar opens are unix domain sockets, which live in the
+filesystem and have no address, no port, and no route off this machine. The one
+port it can open answers this Mac only.</p>
 
 <h2 class="eyebrow">The one request, named in advance</h2>
 <p>The check for updates named here ships in v0.3.0. This page named what it
@@ -149,7 +201,7 @@ counts it, as it does for every file it hosts. That is GitHub's logging, under
 GitHub's privacy policy, and it happens before coffee-bar ever runs. The app
 itself plays no part in that download.</p>
 
-<p class="stamp">This page describes v0.3.1.</p>
+<p class="stamp">This page describes v0.4.0.</p>
 
 <footer>
 <p>Apache-2.0 · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/ArangoGutierrez/coffee-bar/issues/new">Report a bug</a><br>

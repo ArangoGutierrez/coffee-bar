@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.3. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -44,10 +45,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How coffee-bar works</title>
-<meta name="description" content="What Off, Auto and On do, what the Display control covers, the Battery floor control and where it ships, and the three IOKit power assertions coffee-bar holds on your Mac.">
+<meta name="description" content="What Off, Auto and On do, what ends a hold, what coffee-bar does at the battery floor, what an agent can ask for, how tokens are counted, and which apps can make room.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/docs.html">
 <meta property="og:title" content="How coffee-bar works">
-<meta property="og:description" content="What Off, Auto and On do, what the Display control covers, the Battery floor control and where it ships, and the three IOKit power assertions coffee-bar holds on your Mac.">
+<meta property="og:description" content="What Off, Auto and On do, what ends a hold, what coffee-bar does at the battery floor, what an agent can ask for, how tokens are counted, and which apps can make room.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/docs.html">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -71,7 +72,7 @@
     <li><a href="docs.html" aria-current="page">Docs</a></li>
     <li><a href="changelog.html">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!-- page content starts here -->
@@ -145,10 +146,11 @@
 <h1>How coffee-bar works</h1>
 
 <p>coffee-bar holds your Mac awake while a coding agent is working, and lets it
-sleep the moment every agent is waiting on you. This page defines all three
+sleep when every agent is done or waiting on you. This page defines all three
 controls — Serving in the panel, Display and Battery floor in the Preferences
 window — states exactly what coffee-bar asks macOS for, and says when it refuses
-to hold at all.</p>
+to hold at all. It also says what an agent can ask for, how tokens are counted,
+and which apps can make room.</p>
 
 <h2 class="eyebrow">The Serving control</h2>
 
@@ -156,18 +158,47 @@ to hold at all.</p>
 policy.</p>
 
 <h3>Off</h3>
-<p>Off never holds. It is absolute, and an active agent session does not override it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
+<p>Off never holds. It is absolute, and neither an active session nor a request from an agent overrides it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
 
 <h3>Auto</h3>
-<p>Auto is the default, and the sessions decide. coffee-bar holds the Mac awake while at least one session is starting or working, and it releases the hold when every session is done or waiting on you.</p>
-<p>This is what the product is for. The two working states are the same two the
-panel counts, so the line that says how many sessions are working and the hold
-itself can never disagree.</p>
+<p>Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs.</p>
+<p>This is what the product is for. The sessions that hold the Mac are the ones the
+panel counts as working, so that line and the hold itself cannot disagree. A session
+that only opened holds nothing until somebody sends a prompt.</p>
+
+<p>An agent that crashes does not say so, and under Auto silence therefore ends a hold too. How
+much silence is allowed depends on what the session said last:</p>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr><th scope="col">The last thing a session reported</th><th scope="col">Holds for at most</th></tr>
+</thead>
+<tbody>
+<tr><td>A tool call started</td><td>4 hours, or 1 hour when the hook <code>Interrupt</code> is not wired</td></tr>
+<tr><td>The turn ended and left work running</td><td>4 hours on power, 1 hour on battery</td></tr>
+<tr><td>A permission prompt opened</td><td>15 minutes</td></tr>
+<tr><td>Anything else while the agent works</td><td>15 minutes</td></tr>
+<tr><td>The turn ended and nothing is running</td><td>No hold</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>Every event starts the time again, and time the Mac spends asleep does not count.
+When a session has been silent for more than 15 minutes, the panel says why it still
+holds and until when. With the plugin or <code>coffeebar hook</code>, the end of the
+agent's process ends its hold as well.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#what-auto-holds-for">The quick start has the rest</a>,
+with what differs for Codex and Cursor.</p>
 
 <h3>On</h3>
 <p>On always holds, even when no session is running. An explicit request outranks
 a quiet session list, so a hold you asked for does not end the moment the last
 session goes idle. The battery floor below still applies to it.</p>
+
+<p>For an app that has no hooks, <strong>Hold for 30 minutes</strong> in the panel does
+the same for a while and then goes back to the position before it. Off and Auto are
+remembered when coffee-bar restarts.</p>
 
 <h2 class="eyebrow">The Display control</h2>
 
@@ -201,6 +232,13 @@ decision reads it.</p>
 
 <p>On battery, at or below 15%, coffee-bar does not hold. That is where the floor ships, and it outranks an explicit On, because the floor is a safety limit on the machine rather than a veto on one control position.</p>
 
+<p>At the battery floor coffee-bar also puts the Mac to sleep, but only when nobody is
+there. After 5 minutes without a key press or a pointer move it shows a 60-second
+countdown, and then it asks macOS to sleep, even if another app keeps the Mac awake.
+A key press or a pointer move cancels that, and a button in the window puts it off for
+15 minutes. This applies in Off, Auto and On. macOS can refuse, and then the panel says
+so.</p>
+
 <p>At or below is exact. The decision suppresses the hold when the charge is
 less than or equal to the floor, so at the floor itself coffee-bar does not
 hold — at 15% on a fresh install. The floor outranks the Display control as
@@ -214,11 +252,12 @@ drained, it also names the position your control landed on — and it words thos
 two cases differently, because a click that worked for hours was not a refusal.</p>
 
 <p>A Mac on mains power has no floor, and a machine with no battery at all never
-reaches this rule.</p>
+reaches this rule. When a Mac that runs on battery reports no charge, or one
+that makes no sense, coffee-bar releases its holds and does not ask for sleep.</p>
 
 <h2 class="eyebrow">What coffee-bar asks macOS for</h2>
 
-<p>coffee-bar asks macOS for three IOKit power assertions and nothing else. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on.</p>
+<p>coffee-bar asks macOS for three IOKit power assertions, and outside lid-closed mode it changes no power setting. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on.</p>
 
 <p>All three are named, so <code>pmset -g assertions</code> tells you who is keeping
 your Mac awake:</p>
@@ -230,7 +269,8 @@ your Mac awake:</p>
 </ul>
 
 <p>These are the same mechanism <code>caffeinate</code> uses. The app needs no root, no password and no kernel extension, and it writes nothing to your power
-settings. Releasing an assertion restores your normal behaviour exactly.</p>
+settings. Releasing an assertion restores your normal behaviour exactly. The one other
+request is sleep, when the battery is low and nobody is there.</p>
 
 <h2 class="eyebrow">Lid-closed mode</h2>
 
@@ -293,6 +333,11 @@ a change.</p>
 arm yourself — comes from
 <code>sudo /Library/PrivilegedHelperTools/coffee-bar-probe report</code>, which
 prints what is armed, since when, and until when.</p>
+
+<p>What coffee-bar can read is the effect. <code>coffeebar status</code> and the tool
+<code>power_status</code> say whether closing the lid would put the Mac to sleep right
+now. That is true whoever changed the setting, and it says nothing about when the change
+ends.</p>
 
 <h3>Removing the helper</h3>
 
@@ -374,31 +419,99 @@ sleep setting changed with nothing left to put it back.</p>
 
 <h2 class="eyebrow">Waiting on you</h2>
 
-<p>Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto these sessions do not hold the Mac awake, and that release is the entire product.</p>
+<p>Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing, and an open permission prompt holds the Mac for 15 minutes at most.</p>
 
 <p>Two session states reach that heading: <code>awaitingPermission</code>, where
 the agent is asking you to approve a tool, and <code>awaitingInput</code>, where
-the agent is asking you a question. A session that waits on you holds
-nothing.</p>
+the agent has finished its turn or is asking you a question.</p>
+
+<p>The 15 minutes are there because you may be close, and because nothing reports that
+you approved a prompt. If somebody used the keyboard or the pointer of this Mac after
+the prompt opened, coffee-bar takes the call as running. An approval from your phone
+leaves no such trace, so that call holds for the 15 minutes only.</p>
 
 <p>The panel carries a second line beside it, counting the sessions that are
-actually holding the Mac awake — the ones that are starting or working. The two
-lines answer different questions and are true independently, which is the only
-way two lines like these can sit together and stay honest.</p>
+actually holding the Mac awake. The two lines answer different questions and are
+true independently: a session whose turn ended while a build still runs is in both.</p>
+
+<h2 class="eyebrow" id="agents">What an agent can ask for</h2>
+
+<p>Hooks cannot tell coffee-bar about a build that goes on after the agent is gone, or
+about a wait for another machine. For that an agent can ask, and it can read what the
+Mac has to give before it starts something large. It gets three tools:</p>
+
+<ul class="does">
+<li><code>keep_awake</code> holds the Mac for up to 4 hours, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work.</li>
+<li><code>release</code> ends such a request as soon as the work is done.</li>
+<li><code>power_status</code> says what holds the Mac and why, how much battery is left, whether closing the lid puts the Mac to sleep, and whether there is room for heavy work or the Mac is already busy, hot or short of memory.</li>
+</ul>
+
+<p>The plugin on <a href="install.html">the Install page</a> brings them to Claude Code,
+and Preferences prints the lines for Claude Code, Codex and Cursor. A script can do the
+same with <code>coffeebar hold</code>, <code>coffeebar release</code> and
+<code>coffeebar status</code>.</p>
+
+<p>You stay in charge. Off and the battery floor refuse every request and end the ones
+there are. <strong>Revoke</strong> in the panel ends one and refuses new ones for 1 hour.
+A request never changes the lid, the floor or the position of a control.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#let-an-agent-ask">The quick start has the commands</a>.</p>
+
+<h2 class="eyebrow" id="tokens">Counting tokens</h2>
+
+<p>Claude Code and Codex can report how many tokens they use. coffee-bar adds them up on
+this Mac, by day and model, and shows beside them the battery that the Mac lost while an
+agent worked. Those of Claude Code are listed by repository too. The panel shows today.
+<strong>Details…</strong> opens a window with up to 90 days, which also writes a CSV file
+and deletes everything.</p>
+
+<p>Nothing is counted until you paste the lines that Preferences prints. Claude Code then
+uses a second private socket. Codex cannot use a socket, so
+<strong>Count Codex tokens</strong> opens one port on 127.0.0.1, guarded by a secret, and
+it is off until you turn it on.</p>
+
+<p>Two limits. The battery is what the whole Mac lost, screen included, and not what the
+agent used. And counts that are sent while coffee-bar does not run are lost. coffee-bar
+states no price.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#optional-count-tokens">The quick start has the set-up</a>.</p>
+
+<h2 class="eyebrow" id="room">Making room</h2>
+
+<p>Under <strong>Focus</strong> in Preferences you can list the apps that you can do
+without while an agent works. The list is empty until you add one. When macOS says that
+memory is short while an agent works, the panel offers to quit those that you have not
+used for 10 minutes, and the cup gets a dot. When no agent has needed the Mac for 5
+minutes, it offers to open them again.</p>
+
+<p>Nothing quits without a click. coffee-bar asks each app as its own Quit command does,
+so one with unsaved work asks you first, and none is forced. The app in front is not
+offered, nor one that keeps the Mac or its screen awake, as a call or music does, nor one
+that runs an agent.</p>
+
+<p>On battery, <strong>Quiet everything else</strong> can slow the same apps down while an
+agent works. One that you go to gets its speed back at once, and all of them get it back
+when the work ends.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#optional-make-room-for-the-agents">The quick start says</a>
+which apps cannot be listed.</p>
 
 <h2 class="eyebrow">Where the app's knowledge comes from</h2>
 
-<p>Eleven Claude Code hooks, and nothing else. <a href="install.html">The Install
-page has the block to paste</a>, and until those entries exist the app runs and
-no session event ever reaches it.</p>
+<p>What your sessions are doing comes from their hooks and from nothing else.
+<a href="install.html">The Install page</a> has the plugin that brings them and the
+block to paste instead. Until one of the two is there, the app runs and no session event
+ever reaches it.</p>
 
 <p>coffee-bar reads hook events to learn whether an agent is working, and it does not read your conversations.</p>
 
-<p>Two fields in those payloads carry conversation content, and coffee-bar
-declares no property for either one. <code>transcript_path</code> and
-<code>last_assistant_message</code> reach no stored property, no log line and no
-part of the screen: they are discarded where the payload is decoded, and tests
-hold that boundary against recorded payloads that really carry both fields.</p>
+<p>The payloads carry more than coffee-bar needs: your prompt, the last reply, command
+lines, error output and the path of the transcript. It keeps what kind of event it is,
+which session and tool call it belongs to, and the folder it runs in. Everything else is
+discarded where the payload is decoded and reaches no stored property, no log line and no
+part of the screen. Tests hold that boundary against recorded payloads that really carry
+it.</p>
+
+<p>coffee-bar looks at one thing about you, which is how long ago the last key press or
+pointer move was, and at what else runs only if you list an app that can make room.
+<a href="privacy.html">The privacy page</a> has all of it.</p>
 
 <div class="note">
 <p>coffee-bar reports what it can see, and says so when it cannot see something.
@@ -418,7 +531,7 @@ two answers never merge into one.</p>
       "name": "What does the Auto position do in coffee-bar?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Auto is the default, and the sessions decide. coffee-bar holds the Mac awake while at least one session is starting or working, and it releases the hold when every session is done or waiting on you."
+        "text": "Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs."
       }
     },
     {
@@ -434,7 +547,7 @@ two answers never merge into one.</p>
       "name": "What does waiting on you mean in the coffee-bar panel?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto these sessions do not hold the Mac awake, and that release is the entire product."
+        "text": "Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto a session that waits for your next message holds nothing, and an open permission prompt holds the Mac for 15 minutes at most."
       }
     },
     {
@@ -442,7 +555,7 @@ two answers never merge into one.</p>
       "name": "What does coffee-bar set on my Mac?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "coffee-bar asks macOS for three IOKit power assertions and nothing else. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on."
+        "text": "coffee-bar asks macOS for three IOKit power assertions, and outside lid-closed mode it changes no power setting. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on."
       }
     },
     {

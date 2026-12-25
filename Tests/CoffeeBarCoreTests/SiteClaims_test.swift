@@ -667,6 +667,50 @@ private func newestReleaseSection(of text: String,
     }
 }
 
+/// The digest a careful user compares, and the size beside the button, are those of the
+/// image in the newest entry of the changelog.
+///
+/// Named bug this catches: the pages get the new version and keep the digest of the
+/// release before, so the right download looks forged. `SET-AT-RELEASE` stands on both
+/// sides until the image exists, and `check-published-release.sh` refuses to deploy it.
+@Test func theInstallPageStatesTheImageTheChangelogStates() throws {
+    let entry = try newestReleaseSection(of: try surfaceText("CHANGELOG.md"),
+                                         startingAt: "(?m)^##\\s+\\[\\d+\\.\\d+\\.\\d+\\]",
+                                         named: "CHANGELOG.md")
+    func fact(_ name: String) throws -> String {
+        let rows = try matches("(?m)^\\| \(name) \\| (.+?) \\|$", in: entry)
+        return plainValue(try #require(rows.first, "the newest entry has no \(name) row")[1])
+    }
+    let install = try surfaceText("site/install.html")
+    let digests = try matches("<pre>shasum -a 256 \\S+\\n# (\\S+)", in: install).map { $0[1] }
+    #expect(digests == [try fact("SHA-256")])
+
+    let size = try fact("Size")
+    let shown = size == "SET-AT-RELEASE" ? size : String(try #require(Int(size.prefix { $0 != " " })) / 1000)
+    for (name, page) in [("site/install.html", install), ("site/index.html", try surfaceText("site/index.html"))] {
+        let sizes = try matches("<p class=\"dl-meta\">[^<]*? (\\S+?)&nbsp;KB ", in: page).map { $0[1] }
+        #expect(sizes == [shown], "\(name) shows \(sizes) KB for an image of \(size)")
+    }
+}
+
+/// The line for the plugin on the install page is the one the app prints.
+@Test func theInstallPageShowsTheLineThatInstallsThePlugin() throws {
+    let line = try #require(ControlSnippet.pluginLine(
+        command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/someone"))
+    #expect(try surfaceText("site/install.html").contains("<pre>\(line)</pre>"))
+}
+
+/// The privacy page names every place where the app listens or keeps something about you.
+///
+/// It reads the page and not the app, so a new file or socket has to be added here by hand.
+@Test func thePrivacyPageNamesEveryPlaceTheAppListensAndWrites() throws {
+    let page = try surfaceText("site/privacy.html")
+    for name in ["ingest.sock", "metrics.sock", "127.0.0.1", "tokens.json", "quit-apps.json",
+                 "demotion-journal.json", "for \(TokenLedger.daysKept) days"] {
+        #expect(page.contains(name), "site/privacy.html does not name \(name)")
+    }
+}
+
 // MARK: - Guard 4c: the duplicated footer cannot drift
 
 /// The footer is byte-identical on every page.

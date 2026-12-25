@@ -20,7 +20,7 @@ different shape from Claude Code's and this page documents neither.
   places that assert whether a release exists. Keep it that way: the tag flips
   these two and nothing else.
 -->
-**v0.3.1 is released** as a signed, notarised DMG, and Homebrew builds v0.3.1
+**v0.4.0 is released** as a signed, notarised DMG, and Homebrew builds v0.4.0
 from source. That source build is ad-hoc signed, so the app cannot register the
 privileged helper: lid-closed mode there is armed from the command line rather
 than from the button. To build that source yourself, see

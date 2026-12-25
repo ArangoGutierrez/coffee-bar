@@ -28,6 +28,107 @@ Every released version of coffee-bar, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] – 2026-12-25
+
+This release is for the agent as much as for the person beside it. Auto follows
+the work and no longer the last event, an agent can ask for the Mac and read what
+it has to give, and when memory runs low the panel offers to make room. The
+tokens that Claude Code and Codex use are counted on this Mac, if you want that.
+
+### Added
+
+- **An agent can ask for the Mac to stay awake**, for up to 4 hours at a time and
+  with a reason that the panel shows. It does so through `coffeebar mcp`, an MCP
+  server for which Preferences prints the lines for Claude Code, Codex and
+  Cursor, or with `coffeebar hold` from a script. You can revoke a request, and
+  Off and the battery floor always win. (#9)
+- **An agent can read what the Mac has to give**: how much battery is left,
+  whether the Mac is busy, hot or short of memory, and whether closing the lid
+  stops the work. The tool `power_status`, `coffeebar status` and `GET /status`
+  say the same. The format of `/status` is now version 2.
+- **A plugin for Claude Code** brings the hooks, the tools and a short skill with
+  one command: `claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar`.
+  It needs Claude Code 2.1.335.
+- **Token counts.** coffee-bar adds up the tokens that Claude Code and Codex
+  report, by day and model, and shows beside them the battery that the whole Mac
+  lost while an agent worked. Those of Claude Code are listed by repository too.
+  The panel shows today, and a window shows up to 90 days, writes a CSV file and
+  deletes everything. Nothing is counted until you paste the lines that
+  Preferences prints. Claude Code uses a second private socket. Codex cannot use
+  a socket, so a switch that is off by default opens one port on 127.0.0.1,
+  guarded by a secret. (#15)
+- **Making room.** List apps under **Focus** in Preferences. When memory runs low
+  while an agent works, the panel offers to quit those that you have not used for
+  10 minutes, and to open them again afterwards. A dot on the cup says that an
+  offer waits. Nothing quits without a click, and nothing is forced.
+- **`coffeebar hook`** is a short alternative to the long `curl` line in the hooks.
+  A session wired with it ends when its agent is killed, and not hours later.
+  Hooks that run the `curl` line go on as before.
+- **A manual hold of 30 minutes**, and a local bridge to which your own launcher
+  can report activity, for apps that have no hooks. Cursor turns are followed too.
+
+### Changed
+
+- **At the battery floor coffee-bar can put the Mac to sleep.** It releases every
+  hold at once, in every mode. If nobody has used the Mac for 5 minutes, it shows
+  a 60-second countdown and then asks macOS to sleep. A key press or a pointer
+  move cancels it. Battery data that is missing or makes no sense ends the holds
+  as well.
+- **Off and Auto survive a restart.**
+- **Quiet everything else** uses the list under **Focus**, so it no longer needs a
+  `defaults` command. It slows an app down with its helpers, gives an app its
+  speed back as soon as you go to it, and leaves an app alone that runs an agent.
+  Names that were set with `defaults write` still count.
+- The floor applies when you let go of the slider, and not at every value that it
+  passes.
+
+### Fixed
+
+- **Auto let the Mac sleep in the middle of the work.** A tool call that said
+  nothing for 15 minutes ended the hold, and so did the end of a turn that left a
+  build or a subagent running. A denied call looked like a question to you, and a
+  real permission prompt was not seen at all. Auto now holds from your prompt on,
+  through a silent tool call and for work that outlives its turn. Every hold has
+  a limit on silence, and the panel names one that has been silent for more than
+  15 minutes.
+- **The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.**
+  The helper is signed with the wrong identifier, so expect **Arm lid-closed mode** to
+  be refused there. Use the `sudo` commands with those, or update. The build of an
+  image now stops when that identifier is wrong.
+- A second copy of coffee-bar can no longer take the socket from one that is only
+  busy.
+- When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
+  and the watchdog until sleep is really restored, and says so while it is not.
+- A probe that an earlier version left behind gives one short line in the panel.
+  (#146)
+
+### After the update
+
+If you pasted the hooks by hand, add six entries. The panel names what is missing,
+and **Copy hook snippet** in Preferences has all of them. `Interrupt` needs Claude
+Code 2.1.335, so leave it out before that. Or take the pasted hooks out and
+install the plugin.
+
+If you use CoffeeBarCore as a library, rebuild: public cases and signatures
+changed. The release notes list them.
+
+The 0.4.0 disk image:
+
+| Fact | Value |
+|---|---|
+| File | `coffee-bar-0.4.0.dmg` |
+| Size | SET-AT-RELEASE |
+| SHA-256 | SET-AT-RELEASE |
+| Architecture | Apple silicon (`arm64`) only |
+| Minimum macOS | 14.0 |
+| Signature | Developer ID Application, team `85FN4Z37V8` |
+| Notarisation | `spctl` accepts it, source `Notarized Developer ID` |
+| Staple | `xcrun stapler validate` passes on the app and on the image |
+
+This is not a universal binary. `lipo -archs` on the shipped binary reports
+`arm64` alone, so an Intel Mac cannot run it.
+
+
 ## [0.3.1] – 2026-08-19
 
 A fix release for three things v0.3.0 got wrong on the surface a new user meets

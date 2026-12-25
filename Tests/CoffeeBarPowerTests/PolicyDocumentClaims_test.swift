@@ -786,6 +786,10 @@ private let policyDurationConstants: [String: Int] = [
     "JournalRecord.maxTTLSeconds": JournalRecord.maxTTLSeconds,
     "FloorSleepGate.requiredIdle": Int(FloorSleepGate.requiredIdle),
     "FloorSleepGate.warningLength": Int(FloorSleepGate.warningLength),
+    "FloorSleepGate.postponement": Int(FloorSleepGate.postponement),
+    "HoldController.defaultManualHoldDuration": Int(HoldController.defaultManualHoldDuration),
+    "RoomKeeper.unused": Int(RoomKeeper.unused),
+    "RoomKeeper.idle": Int(RoomKeeper.idle),
 ]
 
 /// Deliberately the same shape `DocsClaims_test.swift` uses, so the two sweeps

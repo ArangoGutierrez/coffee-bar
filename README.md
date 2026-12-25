@@ -19,8 +19,8 @@ The screen still sleeps on its normal schedule.
   docs/QUICKSTART.md. Before adding a second status claim anywhere, change this
   one instead.
 -->
-**Status: v0.3.1 is released as a signed, notarised DMG, and the Homebrew tap
-builds v0.3.1 from source. That source build is ad-hoc signed, so the app
+**Status: v0.4.0 is released as a signed, notarised DMG, and the Homebrew tap
+builds v0.4.0 from source. That source build is ad-hoc signed, so the app
 cannot register the privileged helper: lid-closed mode is armed by the command
 route below instead.**
 See [Building](docs/BUILDING.md).

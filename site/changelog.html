@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.3. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -44,10 +45,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog — coffee-bar</title>
-<meta name="description" content="Every released version of coffee-bar, newest first. v0.3.0 turns lid-closed mode into a button in Preferences, and adds a first-run quick start, opening at login, an update check and a state route an agent can read.">
+<meta name="description" content="Every released version of coffee-bar, newest first. v0.4.0 lets an agent ask for the Mac and read what it has to give, counts tokens, offers to make room when memory runs low, and repairs Auto.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/changelog.html">
 <meta property="og:title" content="Changelog — coffee-bar">
-<meta property="og:description" content="Every released version of coffee-bar, newest first. v0.3.0 turns lid-closed mode into a button in Preferences, and adds a first-run quick start, opening at login, an update check and a state route an agent can read.">
+<meta property="og:description" content="Every released version of coffee-bar, newest first. v0.4.0 lets an agent ask for the Mac and read what it has to give, counts tokens, offers to make room when memory runs low, and repairs Auto.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/changelog.html">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -71,7 +72,7 @@
     <li><a href="docs.html">Docs</a></li>
     <li><a href="changelog.html" aria-current="page">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!--
@@ -93,8 +94,76 @@
 
 <p>The format follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>. The project follows <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
 
-<section id="v0-3-0">
+<section id="v0-4-0">
 <p class="eyebrow">Current release</p>
+<h2>0.4.0 – 2026-12-25</h2>
+
+<p>This release is for the agent as much as for the person beside it. Auto follows the work and no longer the last event, an agent can ask for the Mac and read what it has to give, and when memory runs low the panel offers to make room. The tokens that Claude Code and Codex use are counted on this Mac, if you want that.</p>
+
+<h3 class="eyebrow">Added</h3>
+
+<ul class="does">
+  <li><strong>An agent can ask for the Mac to stay awake</strong>, for up to 4 hours at a time and with a reason that the panel shows. It does so through <code>coffeebar mcp</code>, an MCP server for which Preferences prints the lines for Claude Code, Codex and Cursor, or with <code>coffeebar hold</code> from a script. You can revoke a request, and Off and the battery floor always win. (#9)</li>
+  <li><strong>An agent can read what the Mac has to give</strong>: how much battery is left, whether the Mac is busy, hot or short of memory, and whether closing the lid stops the work. The tool <code>power_status</code>, <code>coffeebar status</code> and <code>GET /status</code> say the same. The format of <code>/status</code> is now version 2.</li>
+  <li><strong>A plugin for Claude Code</strong> brings the hooks, the tools and a short skill with one command: <code>claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar</code>. It needs Claude Code 2.1.335.</li>
+  <li><strong>Token counts.</strong> coffee-bar adds up the tokens that Claude Code and Codex report, by day and model, and shows beside them the battery that the whole Mac lost while an agent worked. Those of Claude Code are listed by repository too. The panel shows today, and a window shows up to 90 days, writes a CSV file and deletes everything. Nothing is counted until you paste the lines that Preferences prints. Claude Code uses a second private socket. Codex cannot use a socket, so a switch that is off by default opens one port on 127.0.0.1, guarded by a secret. (#15)</li>
+  <li><strong>Making room.</strong> List apps under <strong>Focus</strong> in Preferences. When memory runs low while an agent works, the panel offers to quit those that you have not used for 10 minutes, and to open them again afterwards. A dot on the cup says that an offer waits. Nothing quits without a click, and nothing is forced.</li>
+  <li><strong><code>coffeebar hook</code></strong> is a short alternative to the long <code>curl</code> line in the hooks. A session wired with it ends when its agent is killed, and not hours later. Hooks that run the <code>curl</code> line go on as before.</li>
+  <li><strong>A manual hold of 30 minutes</strong>, and a local bridge to which your own launcher can report activity, for apps that have no hooks. Cursor turns are followed too.</li>
+</ul>
+
+<h3 class="eyebrow">Changed</h3>
+
+<ul class="does">
+  <li><strong>At the battery floor coffee-bar can put the Mac to sleep.</strong> It releases every hold at once, in every mode. If nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then asks macOS to sleep. A key press or a pointer move cancels it. Battery data that is missing or makes no sense ends the holds as well.</li>
+  <li><strong>Off and Auto survive a restart.</strong></li>
+  <li><strong>Quiet everything else</strong> uses the list under <strong>Focus</strong>, so it no longer needs a <code>defaults</code> command. It slows an app down with its helpers, gives an app its speed back as soon as you go to it, and leaves an app alone that runs an agent. Names that were set with <code>defaults write</code> still count.</li>
+  <li>The floor applies when you let go of the slider, and not at every value that it passes.</li>
+</ul>
+
+<h3 class="eyebrow">Fixed</h3>
+
+<ul class="does">
+  <li><strong>Auto let the Mac sleep in the middle of the work.</strong> A tool call that said nothing for 15 minutes ended the hold, and so did the end of a turn that left a build or a subagent running. A denied call looked like a question to you, and a real permission prompt was not seen at all. Auto now holds from your prompt on, through a silent tool call and for work that outlives its turn. Every hold has a limit on silence, and the panel names one that has been silent for more than 15 minutes.</li>
+  <li><strong>The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.</strong> The helper is signed with the wrong identifier, so expect <strong>Arm lid-closed mode</strong> to be refused there. Use the <code>sudo</code> commands with those, or update. The build of an image now stops when that identifier is wrong.</li>
+  <li>A second copy of coffee-bar can no longer take the socket from one that is only busy.</li>
+  <li>When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record and the watchdog until sleep is really restored, and says so while it is not.</li>
+  <li>A probe that an earlier version left behind gives one short line in the panel. (#146)</li>
+</ul>
+
+<h3 class="eyebrow">After the update</h3>
+
+<p>If you pasted the hooks by hand, add six entries. The panel names what is missing, and <strong>Copy hook snippet</strong> in Preferences has all of them. <code>Interrupt</code> needs Claude Code 2.1.335, so leave it out before that. Or take the pasted hooks out and install the plugin.</p>
+
+<p>If you use CoffeeBarCore as a library, rebuild: public cases and signatures changed. The release notes list them.</p>
+
+<div class="table-wrap">
+<table>
+  <caption>The 0.4.0 disk image</caption>
+  <thead>
+    <tr><th scope="col">Fact</th><th scope="col">Value</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">File</th><td><code>coffee-bar-0.4.0.dmg</code></td></tr>
+    <tr><th scope="row">Size</th><td>SET-AT-RELEASE</td></tr>
+    <tr><th scope="row">SHA-256</th><td>SET-AT-RELEASE</td></tr>
+    <tr><th scope="row">Architecture</th><td>Apple silicon (<code>arm64</code>) only</td></tr>
+    <tr><th scope="row">Minimum macOS</th><td>14.0</td></tr>
+    <tr><th scope="row">Signature</th><td>Developer ID Application, team <code>85FN4Z37V8</code></td></tr>
+    <tr><th scope="row">Notarisation</th><td><code>spctl</code> accepts it, source <code>Notarized Developer ID</code></td></tr>
+    <tr><th scope="row">Staple</th><td><code>xcrun stapler validate</code> passes on the app and on the image</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Verify the download before you open it:</p>
+
+<pre>shasum -a 256 coffee-bar-0.4.0.dmg
+spctl -a -t open --context context:primary-signature -vv coffee-bar-0.4.0.dmg</pre>
+
+</section>
+
+<section id="v0-3-1">
 <h2>0.3.1 – 2026-08-19</h2>
 
 <p>A fix release for three things v0.3.0 got wrong on the surface a new user meets first. Nothing here changes what coffee-bar decides. All three are the app either refusing an action it had just offered, or failing to explain something it had just done.</p>
