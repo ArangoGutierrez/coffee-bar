@@ -206,11 +206,11 @@ Four facts back the network claim, all checkable from a clone:
   number: this section used to cite one, and the next edit above it made the
   citation point at unrelated code.
 - **The listener is bound to the filesystem, not to a port.**
-  `IngestListener.swift` imports `Network` and builds an `NWListener`, then sets
+  `PrivateSocket.swift` imports `Network` and builds an `NWListener`, then sets
   `parameters.requiredLocalEndpoint = .unix(path: path)` before starting it, so
-  it answers on a unix socket and never on an IP endpoint. The only `connect(`
-  in `Sources/` is in that same file, on `sockaddr_un` — a filesystem path,
-  never an IP address or a host name.
+  it answers on a unix socket and never on an IP endpoint. `connect(` is called
+  twice in `Sources/`, in that file and in the `coffeebar-hook` shim, both on
+  `sockaddr_un`: a filesystem path, never an IP address or a host name.
 - `Package.swift` declares no external package dependencies, so no third-party
   code is fetched or linked, and none of it can open a socket on coffee-bar's
   behalf. That is unchanged by the update check, which is why it was built out

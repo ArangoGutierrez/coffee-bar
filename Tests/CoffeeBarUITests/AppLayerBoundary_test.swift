@@ -162,6 +162,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarApp/main.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
     "Sources/CoffeeBarUI/AppVersion.swift",
@@ -1679,7 +1680,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // `URLSession` line would have shipped through a fully green suite.
     //
     // The rule is about the DESTINATION, not about Network.framework.
-    // `IngestListener` legitimately uses `NWListener`; what no file may do is
+    // `PrivateSocket` legitimately uses `NWListener`; what no file may do is
     // name an IP address or a hostname. So the forbidden set is the APIs that
     // can only mean an off-machine peer. `AF_UNIX` and `sockaddr_un` are
     // deliberately absent from it: those ARE the filesystem socket.
@@ -1709,9 +1710,9 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // Positive control. Without it a mis-resolved root scans zero files and the
     // loop below passes vacuously — the false-absence trap this repository has
     // now hit three separate ways.
-    #expect(files.contains { $0.lastPathComponent == "IngestListener.swift" }, """
-        the egress scan never reached IngestListener.swift, the one file that \
-        touches Network.framework; it read \(files.count) files across \
+    #expect(files.contains { $0.lastPathComponent == "PrivateSocket.swift" }, """
+        the egress scan never reached PrivateSocket.swift, the one file that \
+        builds an NWListener; it read \(files.count) files across \
         \(linked.count) targets under \(packageRoot.path)
         """)
 

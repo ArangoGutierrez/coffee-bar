@@ -119,12 +119,13 @@ private var packageRoot: URL {
 /// that file against design §7.
 ///
 /// Cross-checked by a second instrument. `AppLayerBoundary_test` pins the same
-/// two paths inside `expectedAppLayerEntries`, read from `swift package
+/// paths inside `expectedAppLayerEntries`, read from `swift package
 /// describe` — what SwiftPM COMPILES — while this list is compared against a
 /// directory walk. A file that defeats one of those is caught by the other.
 private let ingestPathEntries = [
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
 ]
 
