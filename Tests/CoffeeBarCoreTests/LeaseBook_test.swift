@@ -15,7 +15,7 @@ private func conditions(_ standing: UserIntent = .auto, _ source: PowerSource = 
     LeaseConditions(standing: standing, source: source, percent: percent, floor: floor)
 }
 
-private let here = AgentProcess(pid: 77, startedSeconds: 1_000, startedMicroseconds: 5)
+private let here = ProcIdentity(pid: 77, startedAtSeconds: 1_000, startedAtMicroseconds: 5)
 
 // MARK: - Asking
 

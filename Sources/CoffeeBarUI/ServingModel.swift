@@ -122,6 +122,10 @@ public final class ServingModel {
     /// every test gets that is not about tokens: the real one opens a socket and
     /// reads the user's own counts.
     let tokens: TokenTap?
+    /// What agents asked for. `LeaseBook` has the rules.
+    private var requests = LeaseBook()
+    private let processes: any ProcessInspecting
+    private let memory: any MemoryPressureReading
 
     /// Whether coffee-bar comes back after a reboot (issue #48).
     ///
@@ -1474,7 +1478,11 @@ public final class ServingModel {
             version: version, intent: intent, standing: controller.standingIntent,
             holding: isServing, because: cause, working: working.count, attention: attention.count,
             power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
-            memoryPressure: .unknown, leases: [], requestsPausedFor: nil,
+            memoryPressure: memory.pressure(),
+            leases: requests.leases.map {
+                .init(id: $0.id, holder: $0.holder, reason: $0.reason, secondsLeft: secondsLeft(until: $0.ends))
+            },
+            requestsPausedFor: requests.pausedUntil.map(secondsLeft(until:)),
             hookHealth: hookHealth, hooks: hookHealths,
             // Asked and not remembered: `ingestListening` is as old as the last tick.
             listening: listener.isReady)
@@ -1494,6 +1502,77 @@ public final class ServingModel {
         if intent == .stop { return .off }
         return desired?.idleSleepAssertion == true ? .notHeld : .nothingToDo
     }
+
+    // MARK: - What agents ask for
+
+    /// Decides about a request that came over the socket, and does it.
+    func answer(_ request: ControlRequest) -> ControlAnswer {
+        switch request {
+        case .release(let id):
+            guard requests.release(id) else { return .unknown }
+            refresh(forceAdvisory: false)
+            return .released
+
+        case .hold(let wanted):
+            // First, so that the answer is about the power there is now.
+            refresh(forceAdvisory: false)
+            let process = wanted.pid.flatMap(processes.identity(of:))
+            if let pid = wanted.pid, process == nil {
+                return .invalid("There is no process \(pid) of yours.")
+            }
+            let conditions = LeaseConditions(standing: controller.standingIntent, source: reading.source,
+                                             percent: reading.percent, floor: controller.floorInForce)
+            if let refusal = requests.hold(wanted, process: process, under: conditions, at: monotonicNow()) {
+                return refused(refusal)
+            }
+            refresh(forceAdvisory: false)
+            guard isServing, let lease = requests.leases.first(where: { $0.id == wanted.id }) else {
+                // Nothing may stay behind that would hold the Mac later, after
+                // the caller was told that it does not.
+                _ = requests.release(wanted.id)
+                refresh(forceAdvisory: false)
+                return .refused(.notHeld)
+            }
+            return .granted(id: lease.id, seconds: secondsLeft(until: lease.ends))
+        }
+    }
+
+    private func refused(_ refusal: LeaseRefusal) -> ControlAnswer {
+        switch refusal {
+        case .paused: return .refused(refusal, seconds: requests.pausedUntil.map(secondsLeft(until:)))
+        case .floor: return .refused(refusal, charge: reading.percent, floor: controller.floorInForce)
+        case .off, .unknownPower, .limit, .notHeld: return .refused(refusal)
+        }
+    }
+
+    private func secondsLeft(until end: TimeInterval) -> Int {
+        Int(max(0, end - monotonicNow()).rounded())
+    }
+
+    private func timeOfDay(at end: TimeInterval) -> String {
+        Self.clockTime(now().addingTimeInterval(end - monotonicNow()))
+    }
+
+    /// The requests in force, in the order in which they came.
+    var leaseRows: [LeaseRow] {
+        requests.leases.map {
+            LeaseRow(id: $0.id, what: "\($0.holder): \($0.reason)", until: "until \(timeOfDay(at: $0.ends))")
+        }
+    }
+
+    /// Says until when requests are refused, or `nil` when they are not.
+    var requestsPaused: String? {
+        requests.pausedUntil.map { "Agent requests paused until \(timeOfDay(at: $0))" }
+    }
+
+    /// The button on a row: ends that request, and refuses new ones for an hour.
+    func revokeLease(_ id: String) {
+        requests.revoke(id, at: monotonicNow())
+        refresh(forceAdvisory: false)
+    }
+
+    /// The button beside the pause.
+    func allowRequests() { requests.allow() }
 
     /// The listener default is the REAL one, deliberately.
     ///
@@ -1521,6 +1600,8 @@ public final class ServingModel {
                 safetyTimeout: TimeInterval = 5,
                 governance: ProcessGovernance? = nil,
                 tokens: TokenTap? = nil,
+                processes: any ProcessInspecting = SystemProcessInspector(),
+                memory: any MemoryPressureReading = SystemMemoryPressure(),
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
                 loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.holder = holder
@@ -1540,6 +1621,8 @@ public final class ServingModel {
         self.safetyTimeout = safetyTimeout
         self.governance = governance
         self.tokens = tokens
+        self.processes = processes
+        self.memory = memory
         self.updates = updates
         self.loginItem = loginItem
         self.reading = reader.read()
@@ -2539,6 +2622,8 @@ public final class ServingModel {
             interruptsReported: interruptsReported, limits: policy)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)
+        requests.expire(at: monotonicNow(), isGone: { [processes] in processes.identity(of: $0.pid) != $0 })
+        if controller.standingIntent == .stop { requests.endAll() }
 
         // Timer ticks and user actions refresh these advisories. The user’s recovery path is
         // to paste the snippet back, and this app runs for days. It re-reads
@@ -2594,10 +2679,14 @@ public final class ServingModel {
         let state = controller.evaluate(powerSource: reading.source,
                                         batteryPercent: reading.percent,
                                         holds: holds,
+                                        leases: requests.leases.count,
                                         batteryFloorPercent: batteryFloorPercentStorage,
                                         holdDisplayAwake: holdDisplayAwakeStorage,
                                         assertionIsHeld: isServing)
         if state.suppression != nil { clearManualHold(restoringIntent: false) }
+        // Over, and not only suspended. Unknown power ends none of them: it can
+        // last for one reading.
+        if case .batteryFloor = state.suppression { requests.endAll() }
         attention = AttentionList.rows(from: sessions)
         desired = state
         // `controller.floorInForce`, never `batteryFloorPercentStorage`. The
@@ -2659,7 +2748,8 @@ public final class ServingModel {
         // because no hook payload carries one.
         governance?.reconcile(
             onBattery: reading.source == .battery,
-            workingAgentCount: working.count,
+            // Somebody who asks works, also where no hook reports it.
+            workingAgentCount: working.count + requests.leases.count,
             protectedAgentPIDs: Set(sessions.compactMap(\.pid)),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
@@ -2928,6 +3018,9 @@ public final class ServingModel {
         // hand in a stamp of its own.
         listener.serveStatus { [weak self] in
             MainActor.assumeIsolated { self?.ingestStatus(version: version) }
+        }
+        listener.serveControl { [weak self] request in
+            MainActor.assumeIsolated { self?.answer(request) }
         }
 
         // Before the line below can throw: the two sockets are independent.

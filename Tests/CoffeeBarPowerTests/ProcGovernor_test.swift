@@ -4,6 +4,7 @@
 import Testing
 import Foundation
 import Darwin
+import CoffeeBarCore
 @testable import CoffeeBarPower
 
 // The governor: the one door every demotion crosses, and the recovery a later

@@ -3,6 +3,7 @@
 
 import Foundation
 import Darwin
+import CoffeeBarCore
 
 public enum DemotionJournalError: Error, Equatable {
     case writeFailed(String)

@@ -37,7 +37,7 @@ public struct LeaseBook: Equatable, Sendable {
     public init() {}
 
     /// Grants or extends, or says why not.
-    public mutating func hold(_ request: LeaseRequest, process: AgentProcess?,
+    public mutating func hold(_ request: LeaseRequest, process: ProcIdentity?,
                               under conditions: LeaseConditions, at now: TimeInterval) -> LeaseRefusal? {
         if conditions.standing == .stop { return .off }
         if let pausedUntil, now < pausedUntil { return .paused }
@@ -76,7 +76,7 @@ public struct LeaseBook: Equatable, Sendable {
     /// Off, or the battery floor.
     public mutating func endAll() { leases = [] }
 
-    public mutating func expire(at now: TimeInterval, isGone: (AgentProcess) -> Bool) {
+    public mutating func expire(at now: TimeInterval, isGone: (ProcIdentity) -> Bool) {
         leases.removeAll { $0.ends <= now || $0.process.map(isGone) == true }
         if let pausedUntil, pausedUntil <= now { self.pausedUntil = nil }
     }

@@ -45,17 +45,27 @@ private struct Hooks: HookHealthProviding {
     func reportsInterrupts() -> Bool? { true }
 }
 
+private final class Processes: ProcessInspecting, @unchecked Sendable {
+    var running: [pid_t: ProcIdentity] = [:]
+    func snapshot(of pid: pid_t) -> ProcSnapshot? { nil }
+    func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
+}
+
+private struct Memory: MemoryPressureReading { func pressure() -> MemoryPressure { .warning } }
+
 private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 }
 
 @MainActor private final class Bench {
-    let reader = Reader(), holder = Holder(), listener = Listener(), settings = Settings(), clock = Clock()
+    let reader = Reader(), holder = Holder(), listener = Listener(), settings = Settings()
+    let clock = Clock(), processes = Processes()
     let model: ServingModel
 
     init() {
         let clock = clock
         model = ServingModel(holder: holder, reader: reader, health: Hooks(), settings: settings,
                              listener: listener, now: { Date(timeIntervalSince1970: clock.now) },
-                             monotonicNow: { clock.now }, awakeNow: { clock.now })
+                             monotonicNow: { clock.now }, awakeNow: { clock.now },
+                             processes: processes, memory: Memory())
     }
 
     var status: IngestStatus { model.ingestStatus(version: "test") }
@@ -74,6 +84,7 @@ private func hook(_ name: String) -> HookEvent {
     #expect(bench.status.because == .nothingToDo)
     #expect(bench.status.power == .init(source: .ac, charge: 80, floor: 15))
     #expect(bench.status.standing == .auto)
+    #expect(bench.status.memoryPressure == .warning)
     #expect(bench.status.hooks == ["claude-code": .wired, "codex": .missing])
 
     bench.model.intent = .stop
@@ -123,4 +134,189 @@ private func hook(_ name: String) -> HookEvent {
     try bench.model.startMonitoring(interval: 3_600, version: "test")
     #expect(bench.status.listening, "a reader that got an answer was told that nobody listens")
     #expect(bench.status.hookHealth == .wired)
+}
+
+// MARK: - An agent asks
+
+private let alive = ProcIdentity(pid: 41, startedAtSeconds: 7, startedAtMicroseconds: 8)
+
+private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil,
+                 because reason: String = "release build") throws -> ControlRequest {
+    .hold(try LeaseRequest(id: id, holder: "Codex", reason: reason, seconds: seconds, pid: pid))
+}
+
+@Test @MainActor func theModelIsWhatAnswersARequest() throws {
+    let bench = Bench()
+    try bench.model.startMonitoring(interval: 3_600, version: "test")
+    let request = try ask()
+    let handler = try #require(bench.listener.answer)
+    #expect(handler(request) == .granted(id: "a", seconds: 600))
+    #expect(bench.model.isServing)
+}
+
+@Test @MainActor func aGrantedRequestHoldsAtOnceAndEndsOnTime() throws {
+    let bench = Bench()
+    #expect(bench.model.answer(try ask()) == .granted(id: "a", seconds: 600))
+    #expect(bench.model.isServing)
+    #expect(bench.status.because == .requests)
+    #expect(bench.status.working == 0, "a request is not a session")
+
+    bench.clock.now += 540
+    #expect(bench.status.leases == [.init(id: "a", holder: "Codex", reason: "release build", secondsLeft: 60)])
+    bench.model.refresh()
+    #expect(bench.model.isServing)
+    bench.clock.now += 60
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.status.leases.isEmpty)
+}
+
+@Test @MainActor func anExtensionIsAnsweredWithTheTimeThatIsLeft() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask(for: 600))
+    bench.clock.now += 100
+    #expect(bench.model.answer(try ask(for: 60)) == .granted(id: "a", seconds: 500))
+}
+
+@Test @MainActor func releasingLetsTheMacGoAtOnce() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask())
+    #expect(bench.model.answer(.release(id: "a")) == .released)
+    #expect(!bench.model.isServing)
+    #expect(bench.model.answer(.release(id: "a")) == .unknown)
+}
+
+@Test @MainActor func grantedIsNeverSaidWhileMacOSRefuses() throws {
+    let bench = Bench()
+    bench.holder.refuses = true
+    #expect(bench.model.answer(try ask()) == .refused(.notHeld))
+    bench.holder.refuses = false
+    bench.model.refresh()
+    #expect(!bench.model.isServing, "a request that was refused holds the Mac later")
+}
+
+@Test @MainActor func offEndsEveryRequestAndRefusesTheNext() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask("a"))
+    _ = bench.model.answer(try ask("b"))
+    bench.model.intent = .stop
+    #expect(!bench.model.isServing)
+    #expect(bench.model.answer(try ask()) == .refused(.off))
+    bench.model.intent = .auto
+    #expect(!bench.model.isServing, "Off paused the requests instead of ending them")
+}
+
+@Test @MainActor func underOnThePositionBelowDecides() throws {
+    let bench = Bench()
+    bench.model.startManualHold(for: 600)
+    #expect(bench.model.answer(try ask(for: 900)) == .granted(id: "a", seconds: 900))
+    bench.clock.now += 600
+    bench.model.refresh()
+    #expect(bench.model.intent == .auto)
+    #expect(bench.model.isServing, "the request ended with On")
+
+    bench.model.intent = .stop
+    bench.model.startManualHold(for: 600)
+    #expect(bench.model.answer(try ask()) == .refused(.off))
+}
+
+@Test @MainActor func theFloorEndsEveryRequestForGood() throws {
+    let bench = Bench()
+    bench.reader.next = PowerReading(source: .battery, percent: 16)
+    _ = bench.model.answer(try ask())
+    #expect(bench.model.isServing)
+    bench.reader.next = PowerReading(source: .battery, percent: 15)
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.model.answer(try ask("b")) == .refused(.floor, charge: 15, floor: 15))
+
+    bench.reader.next = PowerReading(source: .ac, percent: 15)
+    bench.model.refresh()
+    #expect(!bench.model.isServing, "a charger brought back a request that was over")
+}
+
+@Test @MainActor func theFloorIsReadWhenSomebodyAsksAndNotOnlyOnTheTick() throws {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.reader.next = PowerReading(source: .battery, percent: 12)
+    #expect(bench.model.answer(try ask()) == .refused(.floor, charge: 12, floor: 15))
+}
+
+@Test @MainActor func oneUnknownReadingEndsNoRequest() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask())
+    bench.reader.next = PowerReading(source: .unknown, percent: nil)
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.model.answer(try ask("b")) == .refused(.unknownPower))
+    bench.reader.next = PowerReading(source: .ac, percent: 80)
+    bench.model.refresh()
+    #expect(bench.model.isServing)
+}
+
+// MARK: - The process that asked
+
+@Test @MainActor func aRequestEndsWithItsProcess() throws {
+    let bench = Bench()
+    bench.processes.running = [41: alive]
+    _ = bench.model.answer(try ask(pid: 41))
+    bench.model.refresh()
+    #expect(bench.model.isServing)
+
+    // The number is in use again, by somebody else.
+    bench.processes.running = [41: ProcIdentity(pid: 41, startedAtSeconds: 9, startedAtMicroseconds: 8)]
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+}
+
+@Test @MainActor func aProcessThatIsNotThereMakesTheRequestInvalid() throws {
+    let bench = Bench()
+    #expect(bench.model.answer(try ask(pid: 41)) == .invalid("There is no process 41 of yours."))
+    #expect(bench.status.leases.isEmpty)
+}
+
+// MARK: - What the user sees and can do
+
+@Test @MainActor func everyRequestIsARowWithItsReasonAndItsEnd() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask("a", for: 600))
+    _ = bench.model.answer(try ask("b", for: 7_200, because: "tests"))
+    let ends = [10_600, 17_200].map { ServingModel.clockTime(Date(timeIntervalSince1970: $0)) }
+    #expect(bench.model.leaseRows == [
+        LeaseRow(id: "a", what: "Codex: release build", until: "until \(ends[0])"),
+        LeaseRow(id: "b", what: "Codex: tests", until: "until \(ends[1])"),
+    ])
+}
+
+@Test @MainActor func revokeEndsOneAndSaysHowLongItRefuses() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask("a"))
+    _ = bench.model.answer(try ask("b"))
+    #expect(bench.model.requestsPaused == nil)
+
+    bench.model.revokeLease("a")
+    #expect(bench.model.leaseRows.map(\.id) == ["b"])
+    let end = ServingModel.clockTime(Date(timeIntervalSince1970: 13_600))
+    #expect(bench.model.requestsPaused == "Agent requests paused until \(end)")
+    bench.clock.now += 60
+    #expect(bench.model.answer(try ask("c")) == .refused(.paused, seconds: 3_540))
+    #expect(bench.status.requestsPausedFor == 3_540)
+
+    bench.model.allowRequests()
+    #expect(bench.model.requestsPaused == nil)
+    #expect(bench.model.answer(try ask("c")) == .granted(id: "c", seconds: 600))
+
+    bench.model.revokeLease("b")
+    bench.model.revokeLease("c")
+    #expect(!bench.model.isServing, "the last request was revoked and the Mac is still held")
+}
+
+@Test @MainActor func theLineAboutThePauseGoesWhenThePauseIsOver() throws {
+    let bench = Bench()
+    _ = bench.model.answer(try ask())
+    bench.model.revokeLease("a")
+    bench.clock.now += 3_600
+    bench.model.refresh()
+    #expect(bench.model.requestsPaused == nil)
+    #expect(bench.status.requestsPausedFor == nil)
 }

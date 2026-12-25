@@ -68,7 +68,7 @@ public struct Lease: Identifiable, Equatable, Sendable {
     /// On the clock that goes on while the Mac sleeps: whoever asked was told a
     /// time of day.
     public let ends: TimeInterval
-    public let process: AgentProcess?
+    public let process: ProcIdentity?
 }
 
 /// Why a request was refused.

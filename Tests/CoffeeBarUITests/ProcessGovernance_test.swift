@@ -916,6 +916,23 @@ private func aToolCall(session: String = "s1") -> HookEvent {
     }
 
     @MainActor
+    @Test func anAgentThatAskedForTheMacQuietsTheOthersToo() throws {
+        // An agent no hook reports, such as one behind the activity bridge, is
+        // only known by what it asked for.
+        let fixture = slackRunning()
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.demotableProcessNames: ["Slack"]]))
+        let request = try LeaseRequest(id: "a", holder: "Codex", reason: "tests", seconds: 600)
+        #expect(model.answer(.hold(request)) == .granted(id: "a", seconds: 600))
+        #expect(fixture.kernel.demoted == [slackPID])
+        _ = model.answer(.release(id: "a"))
+        #expect(fixture.kernel.restored == [slackPID])
+    }
+
+    @MainActor
     @Test func theModelQuietsNothingWhileTheSwitchIsOff() {
         // The switch is the only one of the four conditions the panel can move,
         // so this is the check a user's own hand exercises. Everything else is

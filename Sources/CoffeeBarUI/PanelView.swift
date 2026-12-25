@@ -302,6 +302,12 @@ public struct PanelView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            let requests = model.leaseRows
+            if !requests.isEmpty || model.requestsPaused != nil {
+                LeaseRowsView(rows: requests, paused: model.requestsPaused,
+                              revoke: { model.revokeLease($0) }, allow: { model.allowRequests() })
+            }
+
             Divider()
 
             // NOTHING ABOUT LID-CLOSED MODE LIVES HERE, and this note is the

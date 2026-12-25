@@ -176,6 +176,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/FloorSlider.swift",
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
+    "Sources/CoffeeBarUI/LeaseRows.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
     "Sources/CoffeeBarUI/PreferencesView.swift",
