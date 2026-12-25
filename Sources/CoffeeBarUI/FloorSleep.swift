@@ -21,13 +21,24 @@ public protocol InputAgeReporting: Sendable {
 /// It says WHEN the last event was and nothing about what it was, so macOS asks
 /// the user for no permission. `.combinedSessionState` includes events another
 /// program posts, which is how a person on Screen Sharing arrives.
+///
+/// It covers this login session only. When somebody else is on the screen after
+/// a fast user switch, their input never reaches it, so the answer is `nil` and
+/// not an age that grows while they type.
 public struct SystemInputAge: InputAgeReporting {
     public init() {}
 
     public func secondsSinceInput() -> TimeInterval? {
         // `kCGAnyInputEventType`, which Swift does not import.
         guard let anyInput = CGEventType(rawValue: ~0) else { return nil }
-        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+        return Self.age(
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput),
+            session: CGSessionCopyCurrentDictionary() as? [String: Any])
+    }
+
+    static func age(_ seconds: TimeInterval, session: [String: Any]?) -> TimeInterval? {
+        // `kCGSessionOnConsoleKey`, a C macro that Swift does not import.
+        session?["kCGSSessionOnConsoleKey"] as? Bool == true ? seconds : nil
     }
 }
 
@@ -43,12 +54,18 @@ public struct FloorSleepWarning: Equatable, Sendable {
 
     public var text: String { "Battery \(percent)%. Sleeping in \(secondsRemaining) s" }
 
+    /// Said once by VoiceOver, which does not read who the window belongs to.
+    var announcement: String { "coffee-bar: \(text)" }
+
     /// It postpones the sleep and nothing else. coffee-bar holds nothing below
     /// the floor, so a label promising to keep the Mac awake would be false.
     public static let postponeLabel = "Not for 15 minutes"
 
-    /// True because `FloorSleepGate` reads input during the countdown too.
-    public static let cancelHint = "Press a key or move the pointer to cancel."
+    /// The window opens by itself and has no title bar, so this says whose it is.
+    /// The second sentence is true because `FloorSleepGate` reads input during the
+    /// countdown too.
+    public static let explanation = "coffee-bar sleeps this Mac at its battery floor. "
+        + "Press a key or move the pointer to cancel."
 }
 
 @MainActor

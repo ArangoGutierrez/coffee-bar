@@ -95,9 +95,8 @@ private struct NoSettings: SettingsStoring {
 }
 
 private struct StubRegistration: RegisteredHelperReporting {
-    var status: HelperSafetyRegistration
-    func registeredHelperIsActive() -> Bool { status == .active }
-    func safetyRegistrationStatus() -> HelperSafetyRegistration { status }
+    var active: Bool
+    func registeredHelperIsActive() -> Bool { active }
 }
 
 /// A helper that answers only when the test says so.
@@ -149,7 +148,7 @@ private final class FloorRig {
     private var elapsed = 0
 
     init(source: PowerSource = .battery, percent: Int? = 10, idleFor idle: TimeInterval = 400,
-         helper: HelperSafetyRegistration = .inactive,
+         helperIsActive: Bool = false,
          removal: any HelperRemovalControlling = SuspendedRevert(),
          safetyTimeout: TimeInterval = 30) {
         let clock = self.clock
@@ -159,7 +158,7 @@ private final class FloorRig {
             holder: holder, reader: reader,
             floorSleep: FloorSleep(sleep: sleep, input: input, warning: window),
             health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
-            registration: StubRegistration(status: helper), removal: removal,
+            registration: StubRegistration(active: helperIsActive), removal: removal,
             settings: NoSettings(), monotonicNow: { clock.read() }, safetyTimeout: safetyTimeout)
     }
 
@@ -193,6 +192,26 @@ private final class FloorRig {
     for _ in 0..<30 { rig.input.touch(); rig.run(60) }
     #expect(rig.sleep.requests == 0)
     #expect(rig.window.shown.isEmpty)
+}
+
+@MainActor
+@Test func theFloorReleasesHoldsAtOnceWhileTheHelperIsStillAnswering() async throws {
+    // Named bug this catches: the release waited for the helper, up to its whole
+    // timeout, on every Mac that has one. The test above has none.
+    let removal = SuspendedRevert()
+    let timeout = TimeoutGate()
+    defer { Task { await timeout.open() } }
+    let rig = FloorRig(source: .ac, percent: 10, idleFor: 0, helperIsActive: true, removal: removal)
+    rig.model.safetyTimeoutWait = { await timeout.wait() }
+    rig.model.intent = .serve
+    #expect(rig.holder.isHeld, "nothing was held, so nothing below proves a release")
+
+    rig.reader.set(source: .battery, percent: 10)
+    rig.model.refresh()
+    #expect(!rig.holder.isHeld)
+    #expect(!rig.model.isServing)
+    #expect(await waitFor { await removal.calls == 1 }, "the helper was never asked")
+    #expect(!rig.holder.isHeld)
 }
 
 @MainActor
@@ -289,6 +308,31 @@ private final class FloorRig {
 @Test func theWarningSaysTheChargeAndTheSeconds() {
     #expect(FloorSleepWarning(percent: 18, secondsRemaining: 60).text
             == "Battery 18%. Sleeping in 60 s")
+    // The window opens by itself and has no title bar, so its text has to say
+    // whose it is and why it is there.
+    #expect(FloorSleepWarning.explanation.contains("coffee-bar"))
+    #expect(FloorSleepWarning.explanation.contains("battery floor"))
+    #expect(FloorSleepWarning.explanation.contains("Press a key"))
+}
+
+// MARK: - The real input reading
+
+@Test func onlyTheSessionOnTheScreenCanSayThatNobodyIsHere() {
+    // Fast user switching. The other person's keys never reach this session, so
+    // its age grows while they type, and coffee-bar would sleep the Mac under
+    // them behind a window they cannot see.
+    let onConsole = ["kCGSSessionOnConsoleKey": true]
+    let switchedOut = ["kCGSSessionOnConsoleKey": false]
+    #expect(SystemInputAge.age(400, session: onConsole) == 400)
+    #expect(SystemInputAge.age(400, session: switchedOut) == nil)
+    // Unknown is not empty: `FloorSleepGate` waits on `nil`.
+    #expect(SystemInputAge.age(400, session: [:]) == nil)
+    #expect(SystemInputAge.age(400, session: nil) == nil)
+}
+
+@Test func theRealReadingIsATimeOrNothing() {
+    guard let age = SystemInputAge().secondsSinceInput() else { return }
+    #expect(age.isFinite && age >= 0)
 }
 
 // MARK: - macOS and the helper say no
@@ -325,17 +369,20 @@ private final class FloorRig {
 }
 
 @MainActor
-@Test func anUnavailableHelperIsReportedAndSleepStillHappens() {
-    let rig = FloorRig(helper: .unavailable)
+@Test func aMacWithoutAHelperReportsNoFailure() {
+    // Every Homebrew install. Named bug this catches: the panel said "Could not
+    // check or release the lid hold" for as long as the charge was low, on
+    // builds that can have no helper to ask.
+    let rig = FloorRig(helperIsActive: false)
     rig.model.refresh()
-    #expect(rig.model.sleepRequestError == "Could not check or release the lid hold.")
+    #expect(rig.model.sleepRequestError == nil)
     rig.run(60)
     #expect(rig.sleep.requests == 1)
 }
 
 @MainActor
 @Test func aHungHelperDoesNotBlockSleep() async {
-    let rig = FloorRig(helper: .active, safetyTimeout: 0.01)
+    let rig = FloorRig(helperIsActive: true, safetyTimeout: 0.01)
     rig.model.refresh()
     #expect(await waitFor { rig.model.sleepRequestError != nil })
     #expect(rig.model.sleepRequestError == "The lid hold did not respond.")
@@ -347,7 +394,7 @@ private final class FloorRig {
 @Test func hungHelpersStayBounded() async throws {
     // Each retry leaves a task waiting on a helper that never answers.
     let removal = SuspendedRevert()
-    let rig = FloorRig(idleFor: 0, helper: .active, removal: removal, safetyTimeout: 0.01)
+    let rig = FloorRig(idleFor: 0, helperIsActive: true, removal: removal, safetyTimeout: 0.01)
     var completions = 0
     rig.model.onSafetyCompletion = { completions += 1 }
     for round in 1...4 {
@@ -360,6 +407,32 @@ private final class FloorRig {
     #expect(rig.sleep.requests == 0)
 }
 
+@MainActor
+@Test func aHelperThatAnswersLateIsAskedAgain() async throws {
+    // Two answers that come after their timeout. Named bug this catches: the
+    // slot of a late answer is never given back, so after two of them the app
+    // stops asking until it is started again.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(idleFor: 0, helperIsActive: true, removal: removal, safetyTimeout: 0.01)
+    var completions = 0
+    rig.model.onSafetyCompletion = { completions += 1 }
+    for round in 1...2 {
+        rig.input.touch()
+        rig.clock.advance(61)
+        rig.model.refresh()
+        try #require(await waitFor { completions == round })
+    }
+    #expect(await removal.calls == 2)
+    await removal.completeFirst()
+    await removal.completeFirst()
+    try #require(await waitFor { completions == 4 }, "the late answers never arrived")
+
+    rig.input.touch()
+    rig.clock.advance(61)
+    rig.model.refresh()
+    #expect(await waitFor { await removal.calls == 1 }, "the helper was not asked again")
+}
+
 // MARK: - The power reading changes under a revert
 
 @MainActor
@@ -367,7 +440,7 @@ private final class FloorRig {
     let removal = SuspendedRevert()
     let timeout = TimeoutGate()
     defer { Task { await timeout.open() } }
-    let rig = FloorRig(helper: .active, removal: removal)
+    let rig = FloorRig(helperIsActive: true, removal: removal)
     rig.model.safetyTimeoutWait = { await timeout.wait() }
     var completions = 0
     rig.model.onSafetyCompletion = { completions += 1 }
@@ -388,7 +461,7 @@ private final class FloorRig {
     let removal = SuspendedRevert()
     let timeout = TimeoutGate()
     defer { Task { await timeout.open() } }
-    let rig = FloorRig(helper: .active, removal: removal)
+    let rig = FloorRig(helperIsActive: true, removal: removal)
     rig.model.safetyTimeoutWait = { await timeout.wait() }
     rig.model.refresh()
     try #require(await waitFor { await removal.calls == 1 })
@@ -401,7 +474,7 @@ private final class FloorRig {
     let removal = SuspendedRevert()
     let timeout = TimeoutGate()
     defer { Task { await timeout.open() } }
-    let rig = FloorRig(source: .unknown, percent: nil, helper: .active, removal: removal)
+    let rig = FloorRig(source: .unknown, percent: nil, helperIsActive: true, removal: removal)
     rig.model.safetyTimeoutWait = { await timeout.wait() }
     rig.model.refresh()
     try #require(await waitFor { await removal.calls == 1 })
@@ -417,7 +490,7 @@ private final class FloorRig {
     let removal = SuspendedRevert()
     let timeout = TimeoutGate()
     defer { Task { await timeout.open() } }
-    let rig = FloorRig(source: .unknown, percent: nil, helper: .active, removal: removal)
+    let rig = FloorRig(source: .unknown, percent: nil, helperIsActive: true, removal: removal)
     rig.model.safetyTimeoutWait = { await timeout.wait() }
     var completions = 0
     rig.model.onSafetyCompletion = { completions += 1 }
@@ -457,7 +530,7 @@ private final class FloorRig {
     // The answer arrives between two refreshes, so the reading the model holds
     // is the old one. Named bug this catches: a countdown on a Mac on power.
     let removal = SuspendedRevert()
-    let rig = FloorRig(helper: .active, removal: removal)
+    let rig = FloorRig(helperIsActive: true, removal: removal)
     rig.model.refresh()
     #expect(await waitFor { await removal.calls == 1 })
     rig.reader.set(source: .ac, percent: 10)
@@ -515,9 +588,14 @@ private func invisiblePanel(announce: @escaping (String) -> Void = { _ in }) -> 
     let window = panel.window
     panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 60)) {}
     #expect(window.isVisible)
-    panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 59)) {}
+    var postponed = 0
+    panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 59)) { postponed += 1 }
     #expect(panel.window === window)
     #expect(window.isVisible)
+    // What the real window draws. Every other test sees a double.
+    #expect(window.hosting.rootView.warning.secondsRemaining == 59, "the countdown stands still")
+    window.hosting.rootView.postpone()
+    #expect(postponed == 1, "the window's only button does nothing")
     panel.hide()
     #expect(!window.isVisible)
 }
@@ -529,10 +607,11 @@ private func invisiblePanel(announce: @escaping (String) -> Void = { _ in }) -> 
     for second in stride(from: 60, to: 55, by: -1) {
         panel.show(FloorSleepWarning(percent: 14, secondsRemaining: second)) {}
     }
-    #expect(heard == ["Battery 14%. Sleeping in 60 s"])
+    #expect(heard == ["coffee-bar: Battery 14%. Sleeping in 60 s"])
     panel.hide()
     panel.show(FloorSleepWarning(percent: 12, secondsRemaining: 60)) {}
-    #expect(heard == ["Battery 14%. Sleeping in 60 s", "Battery 12%. Sleeping in 60 s"])
+    #expect(heard == ["coffee-bar: Battery 14%. Sleeping in 60 s",
+                      "coffee-bar: Battery 12%. Sleeping in 60 s"])
     panel.hide()
 }
 

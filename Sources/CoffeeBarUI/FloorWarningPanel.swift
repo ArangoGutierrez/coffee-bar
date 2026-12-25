@@ -40,7 +40,7 @@ public final class FloorWarningPanel: FloorWarningPresenting {
         }
         // Not `makeKeyAndOrderFront`: that takes the keyboard.
         window.orderFrontRegardless()
-        announce(warning.text)
+        announce(warning.announcement)
     }
 
     public func hide() {
@@ -99,9 +99,10 @@ struct FloorWarningView: View {
                 Text(warning.text)
                     .font(.headline)
                     .monospacedDigit()
-                Text(FloorSleepWarning.cancelHint)
+                Text(FloorSleepWarning.explanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button(FloorSleepWarning.postponeLabel, action: postpone)
                     .padding(.top, 4)
             }

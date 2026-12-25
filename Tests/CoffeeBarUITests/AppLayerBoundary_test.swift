@@ -1005,6 +1005,28 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         main.swift does not hand the model the warning window, so the Mac sleeps \
         with nothing on screen saying that it is about to.
         """)
+    // The centre matters. This notification is never posted to
+    // `NotificationCenter.default`, and an observer there compiles.
+    #expect(code.contains("""
+        NSWorkspace.shared.notificationCenter.addObserver(\
+        forName:NSWorkspace.didWakeNotification,object:nil,queue:.main\
+        ){[weakmodel]_inTask{@MainActorinmodel?.systemDidWake()}}
+        """), """
+        main.swift does not tell the model that the Mac woke, so somebody who \
+        opens the lid below the floor gets a countdown and not five minutes.
+        """)
+}
+
+@Test func theInputReadingCountsEveryKindOfInput() throws {
+    // `.keyDown` compiles just as well, and would call somebody idle who only
+    // uses the pointer. No test can press a key, so the source is what is read.
+    let files = try appLayerSources()
+    let file = try #require(files.first { $0.lastPathComponent == "FloorSleep.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        .filter { !$0.isWhitespace }
+    #expect(code.contains("letanyInput=CGEventType(rawValue:~0)"))
+    #expect(code.contains("secondsSinceLastEventType(.combinedSessionState,eventType:anyInput)"))
+    #expect(code.contains("session:CGSessionCopyCurrentDictionary()"))
 }
 
 @Test func theAppDeclaresTheSettingsSceneThePanelLinksTo() throws {

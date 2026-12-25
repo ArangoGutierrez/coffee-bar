@@ -2526,7 +2526,9 @@ public final class ServingModel {
         reconcileSafety()
         if state.idleSleepAssertion {
             isServing = holder.acquire(displaySleep: state.displaySleepAssertion)
-        } else if !safetyRevertWaiting {
+        } else {
+            // At the floor too, while the helper is still answering. Its hold and
+            // this one are separate, and this one is ours to drop now.
             holder.release()
             isServing = false
         }
@@ -2600,31 +2602,30 @@ public final class ServingModel {
             finishSafetyRevert(.refused("The lid hold did not respond."), attempt: attempt)
             return
         }
-        switch registration.safetyRegistrationStatus() {
-        case .active:
-            // Only the first answer is worth waiting for. A retry falls due as
-            // the countdown ends, and must not hold it at its last second.
-            safetyRevertWaiting = safetyCondition == .floor && isFirst
-            Task { [weak self, removal] in
-                let outcome = await removal.revert()
-                self?.finishSafetyRevert(outcome, attempt: attempt)
-                // A refresh, so what follows the answer uses the power there is
-                // now and not the power there was when the question was asked.
-                self?.refresh(forceAdvisory: false)
-            }
-            Task { [weak self, safetyTimeout, safetyTimeoutWait] in
-                if let safetyTimeoutWait {
-                    await safetyTimeoutWait()
-                } else {
-                    try? await Task.sleep(for: .seconds(safetyTimeout))
-                }
-                self?.safetyRevertTimedOut(attempt: attempt)
-                self?.refresh(forceAdvisory: false)
-            }
-        case .inactive:
+        // No helper, so nothing to ask and nothing that failed. That is every
+        // unsigned build. A hold armed with the command has its own watchdog.
+        guard registration.registeredHelperIsActive() else {
             finishSafetyRevert(.reverted(wasArmed: false), attempt: attempt)
-        case .unavailable:
-            finishSafetyRevert(.refused("Could not check or release the lid hold."), attempt: attempt)
+            return
+        }
+        // Only the first answer is worth waiting for. A retry falls due as the
+        // countdown ends, and must not hold it at its last second.
+        safetyRevertWaiting = safetyCondition == .floor && isFirst
+        Task { [weak self, removal] in
+            let outcome = await removal.revert()
+            self?.finishSafetyRevert(outcome, attempt: attempt)
+            // A refresh, so what follows the answer uses the power there is now
+            // and not the power there was when the question was asked.
+            self?.refresh(forceAdvisory: false)
+        }
+        Task { [weak self, safetyTimeout, safetyTimeoutWait] in
+            if let safetyTimeoutWait {
+                await safetyTimeoutWait()
+            } else {
+                try? await Task.sleep(for: .seconds(safetyTimeout))
+            }
+            self?.safetyRevertTimedOut(attempt: attempt)
+            self?.refresh(forceAdvisory: false)
         }
     }
 
@@ -2635,8 +2636,6 @@ public final class ServingModel {
         safetyAttempt = nil
         safetyRevertWaiting = false
         lastSafetyAttempt = monotonicNow()
-        holder.release()
-        isServing = false
         if case .refused(let reason) = outcome {
             releaseError = reason
             holdsReleased = false
