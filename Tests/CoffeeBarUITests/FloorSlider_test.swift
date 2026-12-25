@@ -124,6 +124,25 @@ private func uiCode(_ name: String) throws -> String {
     }
 }
 
+@MainActor
+@Test func bothSurfacesSayWhenTheFloorSleepsTheMac() throws {
+    // The user who sets the floor is the one it will put to sleep.
+    let idle = "\(Int(FloorSleepGate.requiredIdle / 60)) minutes"
+    let warning = "\(Int(FloorSleepGate.warningLength)) seconds"
+    for sentence in [ServingModel.floorSleepNote, ServingModel.quickStartFloorQuestion] {
+        #expect(sentence.contains(idle) && sentence.contains(warning), "\(sentence)")
+    }
+
+    // Beside the controls it is about, and under both, for the reason
+    // `powerScopeNote` gives: a paragraph above a slider reads as that slider's.
+    let prefs = try uiCode("PreferencesView.swift")
+    #expect(braceDepth(atFirst: "ServingModel.floorSleepNote", in: prefs)
+            == braceDepth(atFirst: "Text(\"Power\")", in: prefs))
+    let hold = try #require(prefs.range(of: "LidClosedHold.permitted"))
+    let note = try #require(prefs.range(of: "ServingModel.floorSleepNote"))
+    #expect(hold.upperBound < note.lowerBound)
+}
+
 @Test func theFloorSliderIsDrawnUnconditionally() throws {
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` holds
     // the use of this view. This holds its inside: the `struct`, `body` and the

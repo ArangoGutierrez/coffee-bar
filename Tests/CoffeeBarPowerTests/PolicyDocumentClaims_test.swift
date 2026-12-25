@@ -779,6 +779,8 @@ private let policyDurationConstants: [String: Int] = [
     "StalePolicy.standard.blockedTimeout": Int(StalePolicy.standard.blockedTimeout),
     "ProbeVerb.defaultTTLSeconds": ProbeVerb.defaultTTLSeconds,
     "JournalRecord.maxTTLSeconds": JournalRecord.maxTTLSeconds,
+    "FloorSleepGate.requiredIdle": Int(FloorSleepGate.requiredIdle),
+    "FloorSleepGate.warningLength": Int(FloorSleepGate.warningLength),
 ]
 
 /// Deliberately the same shape `DocsClaims_test.swift` uses, so the two sweeps

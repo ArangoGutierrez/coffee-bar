@@ -110,9 +110,11 @@ schedule.</p>
   <li>It does not save, back up, or recover your work.</li>
   <li>It does not guarantee your Mac stays awake. macOS, another application, or
       an administrator policy can sleep the machine whatever coffee-bar asks.</li>
-  <li>It does not keep the Mac awake with the lid closed. That needs a
-      privileged helper, and the app never installs one and never becomes one.
-      Where lid-closed mode is available, you arm it yourself from your own
+  <li>It does not keep the Mac awake with the lid closed until you arm that
+      mode. The app itself never runs as root: the mode needs a privileged helper
+      beside the app. The signed app registers that helper only when you arm the
+      mode in Preferences and approve it in System Settings, and Preferences
+      removes it again. Other builds install none: you arm the mode from your own
       shell with sudo, and you can revert it the same way.</li>
   <li>It does not read your agent conversations.</li>
   <li>It does not change what your agent does, and it never answers a prompt

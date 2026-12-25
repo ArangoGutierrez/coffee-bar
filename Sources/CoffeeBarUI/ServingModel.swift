@@ -1124,6 +1124,16 @@ public final class ServingModel {
         + "here, and the hold you chose reaches that daemon only as a "
         + "\(ProbeVerb.ttlFlag) deadline, never as a setting it can read back."
 
+    /// When the floor puts the Mac to sleep. The numbers come from the rule, so
+    /// the sentence cannot promise a wait that the rule does not keep.
+    private nonisolated static let floorSleepRule =
+        "If nobody has used the Mac for \(Int(FloorSleepGate.requiredIdle / 60)) minutes, "
+        + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep."
+
+    /// Under the floor's slider in Preferences.
+    nonisolated static let floorSleepNote =
+        "At the battery floor coffee-bar releases its own holds in every mode. " + floorSleepRule
+
     /// The one line the panel shows about the battery floor, or `nil` for no
     /// line.
     ///
@@ -2076,10 +2086,9 @@ public final class ServingModel {
     /// controls share; `powerScopeNote` states the lid-closed exception where
     /// that control lives, and repeating it here would put an exception in front
     /// of a user who has not been told the rule.
-    static let quickStartFloorQuestion = """
-        At or below this charge, coffee-bar releases its wake holds and requests \
-        Mac sleep. This applies in every mode.
-        """
+    static let quickStartFloorQuestion =
+        "At or below this charge on battery, coffee-bar releases its wake holds in every mode. "
+        + floorSleepRule
 
     /// The agent-tools question.
     ///

@@ -49,10 +49,11 @@ local activity bridge. A timed manual hold is available for other apps.
   machine awake forever.
 - A Serving switch with Off, Auto and On. Off prevents a wake hold.
 - A 30-minute manual hold for apps without task hooks.
-- A battery floor: at or below 15% on battery, it releases its holds, asks the
-  installed helper to restore its lid setting, and requests Mac sleep. This
-  safety action applies in every Serving position, even if other apps hold
-  wake assertions. macOS can refuse the request; the panel reports failures.
+- A battery floor: at or below 15% on battery, it releases its holds and asks
+  the installed helper to restore its lid setting, in every Serving position. If
+  nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then
+  asks macOS to sleep, even if other apps hold wake assertions. Any key press
+  cancels it. macOS can refuse the request; the panel reports failures.
 - Missing battery data releases Coffee Bar's holds until valid data returns.
 - Native hook setup for Claude Code, Codex CLI, and Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;

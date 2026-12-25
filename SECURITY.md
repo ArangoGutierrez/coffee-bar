@@ -63,6 +63,12 @@ in. It does not read, parse, store, or display the contents of an agent
 conversation. `transcript_path` and `~/.claude/projects/**/*.jsonl` hold
 proprietary source code and secrets, and coffee-bar stays out of them.
 
+It reads one thing about you rather than about an agent: how many seconds ago the
+last key press or pointer move was. At the battery floor that number decides
+whether somebody is at the Mac. It does not say which key or where, coffee-bar
+stores and sends none of it, and macOS asks for no permission because there is
+nothing in it to protect.
+
 This is a privacy commitment and it binds future work. Token accounting (M7)
 does not relax it: that design uses the OTLP metrics stream, which carries
 counters and attributes and no message content at all. The transcript-parsing
@@ -411,18 +417,13 @@ policy:
   floor above. That check is guarded by `inputs.onBattery` and sits at rung 5 of
   `WatchdogDecision.decide`, one rung ABOVE the TTL, so it ends a hold whatever
   the TTL says — the hazardous case, a closed machine in a bag, normally runs on
-  battery and is bounded by charge rather than by time. **With one exception,
-  and it is the worst case this change makes worse.** Rung 5 needs a battery
-  PERCENTAGE, not merely "on battery": it reads
-  `if inputs.onBattery, let pct = inputs.batteryPercent`. When the capacity keys
-  are missing or report a maximum of zero, `SystemPowerReader` yields a nil
-  percentage, and `unknownBatteryDoesNotTriggerFloor` pins that input to holding
-  rather than reverting — deliberately, because a floor cannot be enforced
-  against a charge nobody can read. On that path the floor cannot fire and the
-  TTL is the only bound left, so a machine whose battery reporting is broken
-  now holds for the hold you chose rather than for thirty minutes. That is a
-  real widening of the worst case, it is why the ceiling is 24 hours and not
-  unbounded, and it is stated here rather than discovered. On AC it is the TTL,
+  battery and is bounded by charge rather than by time. **A charge nobody can
+  read ends the hold too.** When the capacity keys are missing or report a
+  maximum of zero, `SystemPowerReader` yields a nil percentage, and a floor
+  cannot be enforced against that. The rung above the floor reverts instead, and
+  `unknownBatteryEndsTheHold` pins it. Until 0.4.0 that input kept holding, which
+  left the TTL as the only bound on a machine whose battery reporting was broken.
+  On AC it is the TTL,
   and nothing else in the ordinary course; a thermal abort and a reboot remain.
   This section used to say the model was *scheduled* to change, toward a hold
   that continued indefinitely on AC. It does not do that. An unbounded hold on
@@ -643,13 +644,20 @@ The refused journal is quarantined rather than deleted. It still proves
 something was armed, and it is the only evidence of why a machine stopped
 sleeping, so it is renamed and left for you to find.
 
+**The restore comes first.** If macOS refuses to change `SleepDisabled`, the
+journal stays where it is and the watchdog stays loaded, and it tries again on
+its next check. The same holds for an arm that fails half way: the journal and
+the watchdog go only once sleep is what it was before, and until then the command
+and the window both say that sleep is still disabled.
+
 If the directory or transaction lock is unsafe, recovery cannot run under the
 same lock as arming. The helper then leaves both the journal and global power
 setting unchanged and reports the fault. Repair is required before further lid
 changes. This can leave a previous lid hold active. A secure `0755` journal
 directory permits locked refusal recovery; a writable `0777` directory does
-not. Coffee Bar still releases its own wake assertions and requests sleep at
-the battery floor, but macOS can refuse that request.
+not. Coffee Bar still releases its own wake assertions at the battery floor. If
+nobody has used the Mac for 5 minutes it also gives a 60-second warning and then
+asks macOS to sleep, and macOS can refuse that request.
 
 ## Things that are not vulnerabilities
 

@@ -408,15 +408,24 @@ frontmost.
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
 The Battery floor control ships at 15%.
-On battery, coffee-bar does not hold at or below 15%. It asks the helper to
-restore Coffee Bar's lid setting, then requests Mac sleep. This action applies
-in Off, Auto, and On, even if another app has a wake assertion. Save work before
-testing this behavior. macOS can refuse sleep; the panel reports the failure
-and Coffee Bar retries. Missing battery data releases holds without requesting
-sleep. A failed helper call has a bounded wait and does not block the sleep
-request indefinitely.
-Move it up if you want the machine to sleep sooner, or down if you are beside a
-charger. The floor governs every Serving position, including Auto, and it
+On battery, coffee-bar does not hold at or below 15%. It releases its holds at
+once and asks the helper to restore Coffee Bar's lid setting. This applies in
+Off, Auto, and On.
+
+At the battery floor it also puts the Mac to sleep, but only when nobody is
+there. After 5 minutes without a key press or a pointer move it shows a
+60-second countdown in the top right corner, then asks macOS to sleep, even if
+another app has a wake assertion. Press a key or move the pointer to cancel. The
+button in the window puts it off for 15 minutes and keeps nothing awake. After a
+wake, the 5 minutes start again. coffee-bar learns how long ago the last input
+was and nothing about what it was, so macOS asks you for no permission.
+
+macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
+again. Missing battery data releases holds without asking for sleep. A failed
+helper call has a bounded wait and does not hold up the countdown.
+
+The floor applies when you release the slider. Move it up if you want the
+machine to sleep sooner, or down if you are beside a charger. The floor governs every Serving position, including Auto, and it
 outranks the Display control — a screen held below the floor drains the battery
 faster than the hold the floor has just refused.
 

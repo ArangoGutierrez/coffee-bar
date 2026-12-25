@@ -143,6 +143,11 @@ public struct PreferencesView: View {
                         .monospacedDigit()
                 }
 
+                Text(ServingModel.floorSleepNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 // WHICH HOLDS THE TWO SLIDERS ABOVE GOVERN, and issue #73 is
                 // why it had to be said out loud. The battery floor sits in the
                 // product's settings window, so it reads as governing every hold

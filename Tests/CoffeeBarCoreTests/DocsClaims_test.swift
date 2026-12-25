@@ -624,6 +624,9 @@ private let productConstants: [String: Double] = [
     "HoldController.defaultManualHoldDuration": HoldController.defaultManualHoldDuration,
     "HoldController.maximumManualHoldDuration": HoldController.maximumManualHoldDuration,
     "JournalRecord.maxTTLSeconds": Double(JournalRecord.maxTTLSeconds),
+    "FloorSleepGate.requiredIdle": FloorSleepGate.requiredIdle,
+    "FloorSleepGate.warningLength": FloorSleepGate.warningLength,
+    "FloorSleepGate.postponement": FloorSleepGate.postponement,
 ]
 
 private let secondsPerUnit: [String: Double] = ["second": 1, "minute": 60, "hour": 3600]
@@ -921,6 +924,36 @@ func theBatteryFloorStatedIsTheRealDefault(_ name: String) throws {
                                                         userIntent: .serve))
         #expect(aboveFloor.idleSleepAssertion == true,
                 "\(name) claims a \(stated)% floor, but a serve at \(stated + 1)% does not hold")
+    }
+}
+
+/// Every page that says coffee-bar can put the Mac to sleep says when.
+///
+/// Named bug this catches: audit R2. Three pages said that the app "requests Mac
+/// sleep" at the floor, and none said that it would do so to somebody who was
+/// typing. A sentence about the sleep without its two conditions is that claim
+/// again.
+///
+/// The site is not here. It describes the build people can download, so its
+/// sentence arrives with the release that ships this.
+@Test(arguments: ["README.md", "SECURITY.md", "docs/QUICKSTART.md"])
+func everyPageThatNamesTheFloorSaysWhenItSleepsTheMac(_ name: String) throws {
+    let idle = "\(Int(FloorSleepGate.requiredIdle / 60)) minutes"
+    let warning = "\(Int(FloorSleepGate.warningLength))-second"
+    // By block, so a number elsewhere on the page cannot answer for this one.
+    let blocks = try surfaceText(name).components(separatedBy: "\n\n")
+        .flatMap { $0.components(separatedBy: "\n- ") }
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    let claims = blocks.filter {
+        $0.localizedCaseInsensitiveContains("battery floor")
+            && $0.range(of: "(asks|requests|puts)[^.]*sleep", options: .regularExpression) != nil
+    }
+    try #require(!claims.isEmpty, "\(name) no longer says that the floor can put the Mac to sleep")
+    for claim in claims {
+        #expect(claim.contains(idle) && claim.contains(warning), """
+            \(name) says that coffee-bar puts the Mac to sleep and not that it \
+            waits for \(idle) without input and gives a \(warning) warning: \(claim)
+            """)
     }
 }
 
