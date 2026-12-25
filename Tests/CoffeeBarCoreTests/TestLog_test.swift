@@ -55,7 +55,8 @@ private let one = "✔ Test run with 1 test in 0 suites passed after 0.407 secon
 
 /// What a test prints is not what the run prints.
 @Test func aLineInsideATestDoesNotCountAsARun() throws {
-    let quoted = try check([started, #"↳ log → "◇ Test run started.""#, "a Test run with 3 tests passed after lunch", core])
+    let quoted = try check([started, #"↳ log → "◇ Test run started.""#, "a Test run with 3 tests passed after lunch",
+                            #"↳ log → "✘ Test run with 3 tests in 1 suite failed after 1.0 seconds""#, core])
     #expect(quoted.status == 0)
     #expect(quoted.output == "1 test run, finished and passed\n")
 }

@@ -43,7 +43,11 @@ struct PublishedReleaseTests {
                 try Data(content.utf8).write(to: image)
             }
             let base = "file://\(folder.path)/published"
-            return (try runScript("check-published-release.sh", [folder.path, base]), base)
+            let temporary = folder.appending(path: "tmp")
+            try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+            let run = try runScript("check-published-release.sh", [folder.path, base], temporary: temporary)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.path) == [], "the image was left behind")
+            return (run, base)
         }
     }
 

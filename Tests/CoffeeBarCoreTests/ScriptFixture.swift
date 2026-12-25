@@ -10,10 +10,16 @@ struct ScriptRun {
 }
 
 /// Runs `scripts/<name>` as it is in this checkout.
-func runScript(_ name: String, _ arguments: [String] = []) throws -> ScriptRun {
+///
+/// - Parameter temporary: where the script puts its temporary files.
+func runScript(_ name: String, _ arguments: [String] = [], temporary: URL? = nil) throws -> ScriptRun {
     let process = Process()
     process.executableURL = repoRoot().appending(path: "scripts/\(name)")
     process.arguments = arguments
+    if let temporary {
+        process.environment = ProcessInfo.processInfo.environment
+            .merging(["TMPDIR": temporary.path]) { $1 }
+    }
     let pipe = Pipe()
     process.standardOutput = pipe
     process.standardError = pipe
