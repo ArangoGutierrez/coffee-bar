@@ -156,9 +156,12 @@ public struct TokenLedger: Equatable, Sendable {
         percents[key, default: 0] += percent
     }
 
-    /// Keeps `daysKept` days, today included.
+    /// The oldest of the `daysKept` days, today included.
+    public static func firstDay(today: Day) -> Day { today.adding(1 - daysKept) }
+
+    /// Forgets every day before `firstDay(today:)`.
     public mutating func prune(today: Day) {
-        let first = today.adding(1 - Self.daysKept)
+        let first = Self.firstDay(today: today)
         tokens = tokens.filter { $0.key.day >= first }
         percents = percents.filter { $0.key.day >= first }
     }
@@ -206,7 +209,7 @@ public struct TokenLedger: Equatable, Sendable {
              Self.cell(row.source), row.kind.rawValue, String(row.tokens), ""]
         }
         let lost = battery.map { row in
-            [row.day.text, "", row.repository.map { Self.cell($0) } ?? "(several)", "", "", "", "",
+            [row.day.text, "", row.repository.map { Self.cell($0) } ?? "(several or unknown)", "", "", "", "",
              String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), row.percent)]
         }
         return ([head] + (counted + lost).map { $0.joined(separator: ",") })

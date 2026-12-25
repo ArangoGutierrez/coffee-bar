@@ -900,7 +900,10 @@ public struct PreferencesView: View {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
-        .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        .onDisappear {
+            // The token window needs the Dock and the menu as long as it is open.
+            if TokenDetailsWindow.shared.window == nil { NSApp.setActivationPolicy(.accessory) }
+        }
     }
 }
 

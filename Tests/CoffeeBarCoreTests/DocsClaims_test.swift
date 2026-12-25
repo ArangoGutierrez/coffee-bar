@@ -2085,7 +2085,8 @@ private struct SilenceRow {
     let start = try #require(policy.range(of: "Of the metrics, it reads"))
     let end = try #require(policy.range(of: "The session ID is used", range: start.upperBound..<policy.endIndex))
     let listed = Set(try matches("`([\\w.]+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
-    let read = OTLPMetrics.allowedAttributes.union([OTLPMetrics.claudeMetric, OTLPMetrics.codexMetric])
+    let read = OTLPMetrics.allowedAttributes.union(
+        [OTLPMetrics.claudeMetric, OTLPMetrics.codexMetric, OTLPMetrics.codexMemory])
     #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
 }
 

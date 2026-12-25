@@ -2649,7 +2649,7 @@ public final class ServingModel {
         // The clock that counts sleep, and not `moment.awake`: what the battery
         // loses while the Mac sleeps belongs to nobody's work.
         if forceAdvisory { tokens?.readSettings() }
-        tokens?.tick(sessions: sessions, holding: Set(holds.map(\.session.id)),
+        tokens?.tick(sessions: sessions, working: Set(working.map(\.id)),
                      source: reading.source, at: monotonicNow())
     }
 

@@ -76,6 +76,48 @@ private func block(_ changes: [String: String?] = [:]) throws -> [String: Any] {
     try places.write(try block(["OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": nil,
                                 "OTEL_METRICS_EXPORTER": "console"]), to: .own)
     #expect(places.wiring == .incomplete(["OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "OTEL_METRICS_EXPORTER"]))
+
+    // Packed messages would be refused, and the user would see no reason.
+    try places.write(try block(["OTEL_EXPORTER_OTLP_METRICS_COMPRESSION": "gzip"]), to: .own)
+    #expect(places.wiring == .incomplete(["OTEL_EXPORTER_OTLP_METRICS_COMPRESSION"]))
+}
+
+@Test func ourOwnLinesWithAWrongPathAreNotSomebodyElses() throws {
+    // Named bug this catches: "Claude Code sends telemetry to somewhere else",
+    // said to somebody who left the placeholder of the documents in the path.
+    let places = try Places()
+    defer { places.remove() }
+    let endpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+    for path in ["unix:///Users/YOU/Library/Application Support/coffee-bar/metrics.sock",
+                 "unix:///Users/person/Library/Application%20Support/coffee-bar/metrics.sock"] {
+        try places.write(try block([endpoint: path]), to: .own)
+        #expect(places.wiring == .incomplete([endpoint]), "\(path)")
+    }
+    try places.write(try block([endpoint: nil]), to: .own)
+    #expect(places.wiring == .incomplete([endpoint]))
+}
+
+@Test func namesThatSendNothingAnywhereAreNobodysTelemetry() throws {
+    let places = try Places()
+    defer { places.remove() }
+    let quiet: [[String: Any]] = [
+        ["env": ["CLAUDE_CODE_ENABLE_TELEMETRY": "0"]],
+        ["env": ["CLAUDE_CODE_ENABLE_TELEMETRY": "false", "OTEL_METRICS_EXPORTER": "otlp",
+                 "OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4318"]],
+        ["env": ["CLAUDE_CODE_ENABLE_TELEMETRY": "1", "OTEL_METRICS_EXPORTER": "none"]],
+        ["env": ["OTEL_METRIC_EXPORT_INTERVAL": "30000"]],
+        ["otelHeadersHelper": "/usr/local/bin/headers"],
+    ]
+    for settings in quiet {
+        try places.write(settings, to: .own)
+        #expect(places.wiring == .notWired, "\(settings)")
+    }
+    // The printed lines turn logs off, so somebody who sends logs is asked
+    // nothing. Without the first name it may be on in the shell.
+    for exporter in ["OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER", "OTEL_TRACES_EXPORTER"] {
+        try places.write(["env": [exporter: "otlp"]], to: .own)
+        #expect(places.wiring == .foreign([exporter]))
+    }
 }
 
 @Test func metricsThatGoSomewhereElseAreLeftAlone() throws {
@@ -86,13 +128,15 @@ private func block(_ changes: [String: String?] = [:]) throws -> [String: Any] {
     try places.write(["env": ["OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4318",
                               "CLAUDE_CODE_ENABLE_TELEMETRY": "1", "FOO": "1"]], to: .own)
     #expect(places.wiring == .foreign(["CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT"]))
-    // The socket of another copy of this app is somewhere else too.
-    try places.write(try block(["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "unix:///tmp/metrics.sock"]), to: .own)
-    guard case .foreign(let names) = places.wiring else {
-        Issue.record("\(places.wiring)")
-        return
+    // Neither a socket nor the name of ours is a sign that it is this app's.
+    for endpoint in ["unix:///tmp/metrics.sock", "https://example.com/coffee-bar/metrics.sock"] {
+        try places.write(try block(["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": endpoint]), to: .own)
+        guard case .foreign(let names) = places.wiring else {
+            Issue.record("\(endpoint): \(places.wiring)")
+            continue
+        }
+        #expect(names.count == 11)
     }
-    #expect(names.count == 10)
 }
 
 @Test func anOrganisationThatSetsTelemetryDecides() throws {
@@ -149,11 +193,35 @@ private func block(_ changes: [String: String?] = [:]) throws -> [String: Any] {
     #expect(places.wiring == .unreadable("managed-settings.json"))
 }
 
-@Test func theUsersOwnFileThatCannotBeReadIsNamed() throws {
+@Test func aMacWithoutManagedSettingsIsTheUsualOne() throws {
+    // Named bug this catches: "managed-settings.d could not be read" on every
+    // Mac that no organisation manages, where the folder does not exist.
+    let places = try Places()
+    defer { places.remove() }
+    let managed = places.url(.managed).deletingLastPathComponent()
+    let dropIns = places.url(.dropIn).deletingLastPathComponent()
+    for folder in [dropIns, managed] {
+        try? FileManager.default.removeItem(at: places.url(.own))
+        try FileManager.default.removeItem(at: folder)
+        #expect(places.wiring == .notWired)
+        try places.write(block(), to: .own)
+        #expect(places.wiring == .wired)
+    }
+    // One that is there and says nothing could hide a decision.
+    try FileManager.default.createDirectory(at: dropIns, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: dropIns.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dropIns.path) }
+    #expect(places.wiring == .unreadable("managed-settings.d"))
+}
+
+@Test func theUsersOwnFileThatCannotBeReadIsAnotherMatter() throws {
+    // It decides nothing for anybody, and its owner may be editing it.
     let places = try Places()
     defer { places.remove() }
     try places.write("{ \"env\": {", to: .own)
-    #expect(places.wiring == .unreadable("settings.json"))
+    #expect(places.wiring == .ownUnreadable)
+    try places.write("[]", to: .managed)
+    #expect(places.wiring == .unreadable("managed-settings.json"))
 }
 
 @Test func theLiveReaderLooksWhereClaudeCodeLooks() {

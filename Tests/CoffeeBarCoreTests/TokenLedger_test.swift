@@ -183,7 +183,7 @@ func aFileThisVersionCannotTrustIsRefused(_ json: String) {
         2026-12-25,claudeCode,'=HYPERLINK(1),"a,""b""\",main,output,3,
         2026-12-25,claudeCode,coffee-bar,haiku,main,cacheRead,12,
         2026-12-25,,coffee-bar,,,,,1.25
-        2026-12-25,,(several),,,,,2.00
+        2026-12-25,,(several or unknown),,,,,2.00
 
         """)
 }

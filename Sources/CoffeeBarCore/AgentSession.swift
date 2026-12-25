@@ -119,6 +119,9 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public let tool: AgentTool
     public let sessionID: String
     public internal(set) var cwd: URL?
+    /// The first folder an event named. `cwd` follows every `cd` of the agent,
+    /// and this one stays.
+    public internal(set) var startFolder: URL?
     public internal(set) var repoName: String?
     public let pid: pid_t?
     public internal(set) var state: SessionState
@@ -159,8 +162,8 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// session id and must not merge.
     public var id: String { "\(tool.rawValue):\(sessionID)" }
 
-    public init(tool: AgentTool, sessionID: String, cwd: URL?, repoName: String?,
-                pid: pid_t?, state: SessionState, stateEnteredAt: Date,
+    public init(tool: AgentTool, sessionID: String, cwd: URL?, startFolder: URL? = nil,
+                repoName: String?, pid: pid_t?, state: SessionState, stateEnteredAt: Date,
                 lastEventAt: Date, lastEventAwake: TimeInterval,
                 openCalls: Set<String> = [], backgroundTasks: Int = 0,
                 backgroundIsGuess: Bool = false, promptedAwake: TimeInterval? = nil, attentionSince: Date?,
@@ -168,6 +171,7 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
         self.tool = tool
         self.sessionID = sessionID
         self.cwd = cwd
+        self.startFolder = startFolder
         self.repoName = repoName
         self.pid = pid
         self.state = state

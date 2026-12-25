@@ -81,10 +81,28 @@ private func fall(from first: Int, to second: Int, full: (Int, Int) = (7_500, 7_
 
 @Test func aWorktreeIsItsRepository() {
     func name(_ path: String) -> String? {
-        SessionLabel.repository(for: URL(fileURLWithPath: path, isDirectory: true))
+        SessionLabel.repository(for: URL(fileURLWithPath: path, isDirectory: true), home: "/Users/u")
     }
     #expect(name("/Users/u/src/coffee-bar") == "coffee-bar")
     #expect(name("/Users/u/src/coffee-bar/.worktrees/token-tap") == "coffee-bar")
     #expect(name("/Users/u/src/coffee-bar/.claude/worktrees/x") == "coffee-bar")
     #expect(name("/") == nil)
+}
+
+@Test func theHomeFolderIsNoRepository() {
+    // Named bug this catches: the account name of the user as a repository, in a
+    // file they hand to somebody else.
+    for home in ["/Users/jane.doe", "/Users/jane.doe/"] {
+        func name(_ path: String) -> String? {
+            SessionLabel.repository(for: URL(fileURLWithPath: path, isDirectory: true), home: home)
+        }
+        for path in ["/Users/jane.doe", "/Users/jane.doe/", "/Users", "/",
+                     "/Users/jane.doe/.claude/worktrees/w1"] {
+            #expect(name(path) == nil, "\(path)")
+        }
+        #expect(name("/Users/jane.doe/notes") == "notes")
+        // Not this user's home, and only the start of its name is the same.
+        #expect(name("/Users/jane") == "jane")
+        #expect(name("/Users/jane.doe2") == "jane.doe2")
+    }
 }

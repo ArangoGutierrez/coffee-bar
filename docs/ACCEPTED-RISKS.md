@@ -131,7 +131,9 @@ starts is reported in the panel.
 **Behaviour.** Any program that you run can write to the metrics socket, or read
 the secret for the Codex port, and add counts. Counts that an agent sends while
 coffee-bar does not run are lost. So are up to 60 seconds of counts when
-coffee-bar is killed and does not quit.
+coffee-bar is killed and does not quit. A program on this Mac that opens
+connections to the Codex port without pause can push a count out before its
+secret was read.
 
 **Why accepted.** The numbers inform and decide nothing: no hold, no sleep and no
 limit reads them. A program that runs as you can change the file they are kept

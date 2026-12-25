@@ -412,8 +412,9 @@ counts up by day, tool, model and repository, and puts beside them the battery
 the Mac lost while an agent worked. Preferences prints the lines to paste, with
 your own paths in them. This page shows what they are.
 
-**Claude Code.** For `~/.claude/settings.json`. If the file has an `env` block
-already, add the lines to it. Claude Code does not expand `$HOME` or `~` here, so
+**Claude Code.** For `~/.claude/settings.json`. If the file has settings already,
+leave the outer braces away, and if it has an `env` block, add the lines inside
+that one. Claude Code does not expand `$HOME` or `~` here, so
 the path has to be written out:
 
 ```json
@@ -426,6 +427,7 @@ the path has to be written out:
     "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "grpc",
     "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "unix:///Users/YOU/Library/Application Support/coffee-bar/metrics.sock",
     "OTEL_EXPORTER_OTLP_METRICS_INSECURE": "true",
+    "OTEL_EXPORTER_OTLP_METRICS_COMPRESSION": "none",
     "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
     "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
     "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false"
@@ -438,8 +440,10 @@ hooks, so wire those too.
 
 **Codex.** Turn on **Count Codex tokens** in Preferences. Codex cannot use a unix
 socket, so this opens port 8788 on 127.0.0.1, which nothing outside this Mac can
-reach. The lines for `~/.codex/config.toml` carry a secret that the switch made,
-and a request without it is refused:
+reach. The lines carry a secret that the switch made, and a request without it is
+refused. Add them at the end of `~/.codex/config.toml`, because every line below
+them belongs to them. If the file has an `[otel]` table already, change only its
+`metrics_exporter` line:
 
 ```toml
 [otel]
@@ -451,12 +455,15 @@ metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:8788/v1/metrics"
 
 Codex sends these numbers to OpenAI when no such lines are there. With them it
 sends them to coffee-bar instead. If the port is taken, the panel says so, and
-Preferences lets you choose another one. Copy the lines again after that.
+Preferences lets you choose another one. Replace the `metrics_exporter` line after
+that.
 
 What to know about the numbers:
 
 - The panel shows today. **Details…** shows up to 90 days, writes a CSV file, and
   deletes everything.
+- A count goes to the folder its session started in, wherever the agent changes
+  to. Work in your home folder has no repository.
 - Codex does not say which repository it works in, so it has one line of its own.
 - The battery is what the whole Mac lost while an agent worked, screen included.
   It is not what the agent used. On a charger nothing is recorded.

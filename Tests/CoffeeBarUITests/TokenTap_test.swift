@@ -56,8 +56,18 @@ final class TokenMemoryStore: TokenStoring, @unchecked Sendable {
     struct Refused: Error {}
     var file: TokenLedger?
     var unreadable = false, refusesSave = false, refusesSetAside = false, refusesDelete = false
-    private(set) var saves = 0, asides = 0
+    var isElsewhere = false, refusesClaim = false
+    /// The days on which a file was set aside.
+    var copies: [Day] = []
+    private(set) var saves = 0, asides = 0, claims = 0
+    private(set) var forgets: [Day] = []
 
+    func claim() throws -> Bool {
+        claims += 1
+        if refusesClaim { throw Refused() }
+        return !isElsewhere
+    }
+    func holdsSomething() -> Bool { file != nil || unreadable || !copies.isEmpty }
     func load() throws -> TokenLedger {
         if unreadable { throw TokenLedgerError.unknownVersion(9) }
         return file ?? TokenLedger()
@@ -65,16 +75,22 @@ final class TokenMemoryStore: TokenStoring, @unchecked Sendable {
     func save(_ ledger: TokenLedger) throws {
         if refusesSave { throw Refused() }
         saves += 1
-        file = ledger
+        file = ledger.isEmpty ? nil : ledger
     }
     func setAside(on day: Day) throws -> URL? {
         if refusesSetAside { throw Refused() }
         asides += 1
+        copies.append(day)
+        unreadable = false
         return URL(fileURLWithPath: "/x/tokens-set-aside-\(day.text).json")
+    }
+    func forgetCopies(before day: Day) {
+        forgets.append(day)
+        copies.removeAll { $0 < day }
     }
     func delete() throws {
         if refusesDelete { throw Refused() }
-        file = nil
+        (file, unreadable, copies) = (nil, false, [])
     }
 }
 
@@ -126,22 +142,23 @@ final class TokenBench {
                 wiringReads += 1
                 return self.wiring
             },
-            zone: { TimeZone(identifier: "GMT")! }, now: { [unowned self] in self.now })
+            home: "/Users/x", zone: { TimeZone(identifier: "GMT")! }, now: { [unowned self] in self.now })
         tap.readSettings()
         claude.open()
     }
 
-    func session(_ id: String = recordedSession, in directory: String?, tool: AgentTool = .claudeCode,
-                 state: SessionState = .working) -> AgentSession {
+    /// `start` is where it started, and `directory` where it is now.
+    func session(_ id: String = recordedSession, in start: String?, now directory: String? = nil,
+                 tool: AgentTool = .claudeCode, state: SessionState = .working) -> AgentSession {
         AgentSession(tool: tool, sessionID: id, cwd: directory.map { URL(fileURLWithPath: $0) },
-                     repoName: nil, pid: nil, state: state, stateEnteredAt: now, lastEventAt: now,
+                     startFolder: start.map { URL(fileURLWithPath: $0) }, repoName: nil, pid: nil, state: state, stateEnteredAt: now, lastEventAt: now,
                      lastEventAwake: 0, attentionSince: nil, turnCount: 0)
     }
 
-    func tick(after seconds: TimeInterval = 0, holding: Set<String> = [], source: PowerSource = .ac) {
+    func tick(after seconds: TimeInterval = 0, working: Set<String> = [], source: PowerSource = .ac) {
         time += seconds
         now += seconds
-        tap.tick(sessions: sessions, holding: holding, source: source, at: time)
+        tap.tick(sessions: sessions, working: working, source: source, at: time)
     }
 
     var today: TokenSummary { tap.summary(of: .today) }
@@ -162,6 +179,9 @@ final class TokenBench {
     bench.tap.readSettings()
     #expect(bench.claude.starts == 1, "it runs already")
 
+    // One that cannot be read stops nothing, but starts nothing either.
+    #expect(TokenBench(wiring: .ownUnreadable).claude.starts == 0)
+
     for (index, other) in [TapWiring.notWired, .incomplete(["A"]), .foreign(["A"]), .managed(["A"]),
                            .unreadable("a.json")].enumerated() {
         bench.wiring = other
@@ -173,6 +193,28 @@ final class TokenBench {
         #expect(bench.claude.isRunning)
         bench.claude.open()
     }
+}
+
+@MainActor
+@Test func aHalfWrittenSettingsFileLosesNoCounts() throws {
+    // Sessions that run already go on sending here, and do not repeat what
+    // nobody took. So an editor that is half way through a save closes nothing.
+    let bench = TokenBench()
+    bench.wiring = .ownUnreadable
+    bench.tap.readSettings()
+    #expect(bench.claude.stops == 0)
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.today.total == claudeTotal)
+    #expect(bench.tap.isCounting)
+    #expect(bench.tap.wiring == .ownUnreadable, "Preferences still has to say it")
+    // It is read again, and the lines are gone.
+    bench.wiring = .notWired
+    bench.tap.readSettings()
+    #expect(bench.claude.stops == 1)
+    #expect(!bench.tap.isCounting)
+    bench.wiring = .ownUnreadable
+    bench.tap.readSettings()
+    #expect(bench.claude.starts == 1, "a file nobody can read opened the socket")
 }
 
 @MainActor
@@ -292,6 +334,34 @@ final class TokenBench {
 }
 
 @MainActor
+@Test func aCountStaysWithTheFolderItsSessionStartedIn() throws {
+    // Named bug this catches: repositories called "Sources" and "tmp", because
+    // the agent changed the directory for one command.
+    let bench = TokenBench()
+    for now in ["/Users/x/src/coffee-bar", "/Users/x/src/coffee-bar/Sources", "/tmp"] {
+        bench.sessions = [bench.session(in: "/Users/x/src/coffee-bar", now: now)]
+        bench.tick()
+        bench.claude.send(try tokenFixture("claude.bin"))
+    }
+    #expect(bench.today.repositories.map(\.name) == ["coffee-bar"])
+    #expect(bench.today.repositories.map(\.tokens) == [3 * claudeTotal])
+}
+
+@MainActor
+@Test func theHomeFolderIsNotWrittenDownAsARepository() throws {
+    let bench = TokenBench()
+    let session = bench.session(in: "/Users/x")
+    bench.sessions = [session]
+    bench.tick(working: [session.id], source: .battery)
+    bench.claude.send(try tokenFixture("claude.bin"))
+    bench.battery.raw -= 200
+    bench.tick(after: 60, working: [session.id], source: .battery)
+    #expect(bench.today.repositories.map(\.name) == [nil])
+    #expect(bench.today.total == claudeTotal)
+    #expect(abs(bench.today.sharedBatteryPercent - 2) < 0.001)
+}
+
+@MainActor
 @Test func aCountOfAnUnknownSessionIsKeptWithoutARepository() throws {
     let bench = TokenBench()
     // Another tool may use the same ID.
@@ -376,17 +446,17 @@ final class TokenBench {
     let bench = TokenBench()
     let session = bench.session(in: "/Users/x/src/coffee-bar")
     bench.sessions = [session, bench.session("idle", in: "/Users/x/src/other", state: .done)]
-    bench.tick(holding: [session.id], source: .battery)
+    bench.tick(working: [session.id], source: .battery)
     bench.battery.raw -= 200
-    bench.tick(after: 60, holding: [session.id], source: .battery)
+    bench.tick(after: 60, working: [session.id], source: .battery)
     #expect(bench.today.repositories.map(\.name) == ["coffee-bar"])
     #expect(abs(bench.today.batteryPercent - 2) < 0.001)
 
     // On a charger there is nothing to share out.
     bench.battery.raw -= 200
-    bench.tick(after: 60, holding: [session.id], source: .ac)
+    bench.tick(after: 60, working: [session.id], source: .ac)
     bench.battery.raw -= 200
-    bench.tick(after: 60, holding: [session.id], source: .battery)
+    bench.tick(after: 60, working: [session.id], source: .battery)
     #expect(abs(bench.today.batteryPercent - 2) < 0.001)
 }
 
@@ -397,7 +467,7 @@ final class TokenBench {
     let session = bench.session(in: "/Users/x/src/coffee-bar")
     bench.sessions = [session]
     for _ in 0..<3 {
-        bench.tick(after: 60, holding: [session.id], source: .battery)
+        bench.tick(after: 60, working: [session.id], source: .battery)
         bench.battery.raw -= 200
     }
     #expect(bench.today.batteryPercent == 0)
@@ -407,15 +477,15 @@ final class TokenBench {
 
     // The drop from while it was off is not counted afterwards either.
     bench.tap.setCountsCodex(true)
-    bench.tick(after: 60, holding: [session.id], source: .battery)
+    bench.tick(after: 60, working: [session.id], source: .battery)
     bench.tap.setCountsCodex(false)
-    bench.tick(after: 1, holding: [session.id], source: .battery)
+    bench.tick(after: 1, working: [session.id], source: .battery)
     bench.battery.raw -= 200
     bench.tap.setCountsCodex(true)
-    bench.tick(after: 60, holding: [session.id], source: .battery)
+    bench.tick(after: 60, working: [session.id], source: .battery)
     #expect(bench.today.batteryPercent == 0)
     bench.battery.raw -= 100
-    bench.tick(after: 60, holding: [session.id], source: .battery)
+    bench.tick(after: 60, working: [session.id], source: .battery)
     #expect(abs(bench.today.batteryPercent - 1) < 0.001)
 }
 
@@ -470,6 +540,130 @@ final class TokenBench {
     bench.tick(after: 60)
     #expect(bench.store.file?.csv.contains("2027-03-25") == true)
     #expect(bench.store.file?.csv.contains("2026-12-25") == false)
+}
+
+/// One day that is kept on 25 December 2026, and the last one that is not.
+@MainActor
+private func oldLedger() -> TokenLedger {
+    var kept = TokenLedger()
+    let sample = TokenSample(tool: .codex, model: "m", kind: .output, source: nil, sessionID: nil, count: 7)
+    kept.add(sample, repository: nil, on: Day(year: 2026, month: 9, day: 26))
+    kept.add(sample, repository: nil, on: Day(year: 2026, month: 9, day: 27))
+    return kept
+}
+
+@MainActor
+@Test func theFileForgetsAlsoWhenNobodyCountsAnyMore() throws {
+    // Named bug this catches: 90 days are promised, and the file was written
+    // again only when a new count came.
+    let bench = TokenBench(wiring: .notWired) { $0.file = oldLedger() }
+    bench.tick()
+    #expect(bench.store.file?.csv.contains("2026-09-27") == true)
+    #expect(bench.store.file?.csv.contains("2026-09-26") == false)
+    #expect(bench.store.saves == 1)
+    bench.tick(after: 11 * 3_600)
+    #expect(bench.store.saves == 1, "nothing changed")
+    // The day turns, and what was the oldest day goes. With it goes the file.
+    bench.tick(after: 3_600)
+    #expect(bench.store.file == nil)
+    #expect(bench.store.forgets == [Day(year: 2026, month: 9, day: 27), Day(year: 2026, month: 9, day: 28)])
+}
+
+@MainActor
+@Test func aCopyThatWasSetAsideCanStillBeDeleted() {
+    // The notice about it is gone after a restart, and so was the button.
+    let first = Day(year: 2026, month: 9, day: 27)
+    let bench = TokenBench(wiring: .notWired) { $0.copies = [first] }
+    #expect(bench.tap.notices == [])
+    #expect(bench.tap.canDelete)
+    bench.tap.deleteAll()
+    #expect(!bench.tap.canDelete)
+    #expect(bench.store.copies == [])
+
+    // One that nobody deletes goes by itself when its 90 days are over.
+    let left = TokenBench(wiring: .notWired) { $0.copies = [first] }
+    left.tick(after: 11 * 3_600)
+    #expect(left.store.copies == [first])
+    left.tick(after: 3_600)
+    #expect(left.store.copies == [])
+    #expect(!left.tap.canDelete)
+}
+
+@MainActor
+@Test func aSecondCopyOfTheAppCountsNothingAndOverwritesNothing() throws {
+    let bench = TokenBench { $0.isElsewhere = true }
+    #expect(bench.claude.starts == 0)
+    #expect(bench.tap.notices == [TokenText.anotherCopyCounts])
+    #expect(!bench.tap.isCounting)
+    #expect(!bench.tap.canDelete)
+    bench.tap.setCountsCodex(true)
+    #expect(bench.codex.allSatisfy { $0.receiver.starts == 0 })
+    #expect(bench.tap.notices == [TokenText.anotherCopyCounts], "said once for both")
+    bench.sessions = [bench.session(in: "/Users/x/src/coffee-bar")]
+    bench.tick(working: [bench.sessions[0].id], source: .battery)
+    bench.battery.raw -= 200
+    bench.tick(after: 60, working: [bench.sessions[0].id], source: .battery)
+    bench.tap.save()
+    #expect(bench.store.saves == 0)
+    #expect(bench.today.batteryPercent == 0)
+
+    // Nor does it touch the files of the first copy, which counts on.
+    var theirs = TokenLedger()
+    theirs.add(TokenSample(tool: .codex, model: "m", kind: .output, source: nil, sessionID: nil, count: 7),
+               repository: nil, on: Day(year: 2026, month: 12, day: 25))
+    bench.store.file = theirs
+    bench.tap.deleteAll()
+    bench.tick(after: 12 * 3_600)
+    #expect(bench.store.file == theirs)
+    #expect(bench.store.forgets == [])
+
+    // The first copy quits.
+    bench.store.isElsewhere = false
+    bench.tap.readSettings()
+    #expect(bench.claude.starts == 1)
+    #expect(bench.codex.map(\.receiver.starts) == [1])
+    #expect(bench.tap.notices == [])
+    bench.claude.open()
+    bench.claude.send(try tokenFixture("claude.bin"))
+    bench.tick(after: 60)
+    let file = try #require(bench.store.file)
+    #expect(file.csv.contains("2026-12-25,codex,,m,,output,7,"), "it wrote over what the other copy had counted")
+    #expect(file.csv.contains("2026-12-26,claudeCode,"))
+}
+
+@MainActor
+@Test func whoeverDoesNotCountHearsNothingOfAnotherCopy() {
+    let bench = TokenBench(wiring: .notWired) { ($0.isElsewhere, $0.file) = (true, oldLedger()) }
+    #expect(bench.store.claims == 1)
+    #expect(bench.tap.notices == [])
+    #expect(!bench.tap.isShown)
+}
+
+@MainActor
+@Test func aFolderThatCannotBeUsedIsSaid() {
+    let bench = TokenBench { $0.refusesClaim = true }
+    #expect(bench.tap.notices == [TokenText.folderNotUsable])
+    #expect(bench.claude.starts == 0)
+    #expect(!bench.tap.isCounting)
+    bench.store.refusesClaim = false
+    bench.tap.readSettings()
+    #expect(bench.tap.notices == [])
+    #expect(bench.claude.starts == 1)
+}
+
+@MainActor
+@Test func nothingIsClaimedUntilSomebodyWantsToCount() {
+    // The lock is a file, and nothing is written before the user asks.
+    let bench = TokenBench(wiring: .notWired)
+    bench.tap.readSettings()
+    bench.tick()
+    #expect(bench.store.claims == 0)
+    #expect(bench.store.forgets == [])
+    bench.tap.setCountsCodex(true)
+    #expect(bench.store.claims == 1)
+    #expect(bench.codex.map(\.receiver.starts) == [1])
+    bench.tap.readSettings()
+    #expect(bench.store.claims == 1, "it has it already")
 }
 
 @MainActor
@@ -580,4 +774,28 @@ final class TokenBench {
     #expect(bench.tap.lastCounted == [:])
     bench.claude.send(try tokenFixture("claude.bin"))
     #expect(bench.tap.lastCounted == [.claudeCode: bench.now])
+}
+
+@MainActor
+@Test func whatWasSaidAboutAnOldConnectionIsForgotten() throws {
+    // Named bug this catches: "The last count came at 11:02" beside a port that
+    // was opened a minute ago, with lines the user has not pasted yet.
+    let bench = TokenBench()
+    bench.tap.setCountsCodex(true)
+    bench.codex[0].receiver.open()
+    bench.claude.send(try tokenFixture("claude.bin"))
+    bench.codex[0].receiver.send(try tokenFixture("codex.bin"))
+    bench.codex[0].receiver.send(Data([0xff]))
+    #expect(bench.tap.notices == [TokenText.notUnderstood(.codex)])
+    #expect(bench.tap.setCodexPort(9_000))
+    #expect(bench.tap.lastCounted == [.claudeCode: bench.now])
+    #expect(bench.tap.notices == [])
+
+    bench.claude.send(Data([0xff]))
+    #expect(bench.tap.notices == [TokenText.notUnderstood(.claudeCode)])
+    bench.wiring = .notWired
+    bench.tap.readSettings()
+    #expect(bench.tap.lastCounted == [:])
+    #expect(bench.tap.notices == [])
+    #expect(bench.today.total == claudeTotal + codexTotal, "the counts themselves stay")
 }

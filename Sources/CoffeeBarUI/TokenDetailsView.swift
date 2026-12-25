@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 struct TokenDetailsView: View {
     let tap: TokenTap
     @State private var period = TokenPeriod.today
-    @State private var asksToDelete = false
     @State private var exportFailed = false
 
     var body: some View {
@@ -35,7 +34,7 @@ struct TokenDetailsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.wiring == .wired,
+                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.claudeSendsHere,
                                                codexIsCounted: tap.codexTap != nil), id: \.name) {
                         TokenRowView(row: $0)
                     }
@@ -62,19 +61,13 @@ struct TokenDetailsView: View {
             if exportFailed { AdvisoryRow(line: TokenText.notExported) }
 
             HStack {
-                Button("Export CSV…", action: export)
+                Button("Export CSV…", action: export).disabled(tap.isEmpty)
                 Spacer()
-                Button("Delete all…", role: .destructive) { asksToDelete = true }
+                DeleteTokensButton(tap: tap)
             }
-            .disabled(tap.isEmpty && tap.notices.isEmpty)
         }
         .padding(20)
         .frame(minWidth: 380, idealWidth: 420, minHeight: 320, idealHeight: 440)
-        .confirmationDialog("Delete all token counts?", isPresented: $asksToDelete) {
-            Button("Delete all", role: .destructive) { tap.deleteAll() }
-        } message: {
-            Text(TokenText.deleteQuestion)
-        }
     }
 
     private func export() {

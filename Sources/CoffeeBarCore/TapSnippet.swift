@@ -21,6 +21,8 @@ public enum TapSnippet {
             "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "grpc",
             endpointVariable: endpoint(socketPath: socketPath),
             "OTEL_EXPORTER_OTLP_METRICS_INSECURE": "true",
+            // Wins over a setting for all signals. Nothing here unpacks.
+            "OTEL_EXPORTER_OTLP_METRICS_COMPRESSION": "none",
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
             // The session is how a count finds its repository.
             "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
@@ -73,8 +75,11 @@ public enum TapWiring: Equatable, Sendable {
     /// The organisation decides about telemetry, with these. It wins over
     /// anything the user pastes, so nothing is offered.
     case managed([String])
-    /// This file could not be read, so what it decides is not known.
+    /// This managed file could not be read, so what it decides is not known.
     case unreadable(String)
+    /// The user's own file could not be read. Sessions that run already go on
+    /// sending to where it said before.
+    case ownUnreadable
 }
 
 extension TapWiring {
@@ -89,15 +94,29 @@ extension TapWiring {
 
     /// What the user's own settings say.
     public static func reading(ownSettings settings: [String: Any], socketPath: String) -> TapWiring {
-        let names = telemetryNames(in: settings)
-        guard !names.isEmpty else { return .notWired }
         let env = (settings["env"] as? [String: Any]) ?? [:]
-        guard env[TapSnippet.endpointVariable] as? String == TapSnippet.endpoint(socketPath: socketPath) else {
-            return .foreign(names)
-        }
         let wrong = TapSnippet.claudeVariables(socketPath: socketPath)
             .filter { env[$0.key] as? String != $0.value }
             .map(\.key)
-        return wrong.isEmpty ? .wired : .incomplete(wrong.sorted())
+        if wrong.isEmpty { return .wired }
+
+        // The path may be wrong in lines that are this app's all the same.
+        let endpoint = env[TapSnippet.endpointVariable] as? String
+        let isOurs = endpoint.map { $0.hasPrefix("unix:") && $0.hasSuffix("/coffee-bar/metrics.sock") }
+            ?? (wrong == [TapSnippet.endpointVariable])
+        if isOurs { return .incomplete(wrong.sorted()) }
+        return sendsSomething(env) ? .foreign(telemetryNames(in: settings)) : .notWired
+    }
+
+    /// Whether these settings send telemetry to anywhere. The main switch may be
+    /// on in the shell, so only an explicit "off" counts as off.
+    private static func sendsSomething(_ env: [String: Any]) -> Bool {
+        if let main = env["CLAUDE_CODE_ENABLE_TELEMETRY"],
+           ["", "0", "false", "no", "off"].contains("\(main)".lowercased()) { return false }
+        return env.contains { name, value in
+            guard name.hasPrefix("OTEL_"), !["", "none"].contains("\(value)") else { return false }
+            return name.hasSuffix("_ENDPOINT")
+                || ["OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER", "OTEL_TRACES_EXPORTER"].contains(name)
+        }
     }
 }

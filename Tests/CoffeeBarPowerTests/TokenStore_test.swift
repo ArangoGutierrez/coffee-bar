@@ -139,11 +139,95 @@ private func ledger(_ count: Int) -> TokenLedger {
     _ = try scratch.store.setAside(on: Day(year: 2026, month: 12, day: 24))
     try scratch.store.save(ledger(8))
     try Data("socket".utf8).write(to: scratch.folder.appending(path: "ingest.sock.lock"))
+    // Left by an app that was stopped while it wrote. It is a ledger too.
+    try Data("{".utf8).write(to: scratch.folder.appending(path: "tokens.json.new"))
     try scratch.store.delete()
     #expect(scratch.names() == ["ingest.sock.lock"])
     #expect(try scratch.store.load() == TokenLedger())
     // Twice is not an error.
     try scratch.store.delete()
+}
+
+@Test func onlyOneCopyOfTheAppOwnsTheLedger() throws {
+    // Named bug this catches: a second copy that writes what it read an hour
+    // ago over what the first one counted since.
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    let second = scratch.store
+    do {
+        let first = scratch.store
+        #expect(try first.claim())
+        #expect(try first.claim(), "it has it already")
+        #expect(try !second.claim())
+        #expect(scratch.names() == ["tokens.lock"])
+        #expect(scratch.mode(scratch.folder.appending(path: "tokens.lock")) == 0o600)
+        #expect(scratch.mode(scratch.folder) == 0o700)
+        try first.save(ledger(7))
+        #expect(try !second.claim(), "a save let go of it")
+    }
+    // The first one has quit.
+    #expect(try second.claim())
+}
+
+@Test func theLockIsNotTakenThroughALink() throws {
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    try scratch.makeFolder()
+    let lock = scratch.folder.appending(path: "tokens.lock")
+    let other = scratch.folder.appending(path: "other")
+    try Data().write(to: other)
+    try FileManager.default.createSymbolicLink(at: lock, withDestinationURL: other)
+    #expect(throws: TokenStoreError.notAPlainFile) { try scratch.store.claim() }
+    try FileManager.default.removeItem(at: lock)
+    #expect(mkfifo(lock.path, 0o600) == 0)
+    #expect(throws: TokenStoreError.notAPlainFile) { try scratch.store.claim() }
+}
+
+@Test func itKnowsWhetherAnythingIsOnTheDisk() throws {
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    let day = Day(year: 2026, month: 12, day: 25)
+    #expect(!scratch.store.holdsSomething())
+    #expect(scratch.names() == [], "looking made something")
+    #expect(try scratch.store.claim())
+    #expect(!scratch.store.holdsSomething(), "the lock is nobody's data")
+    try scratch.store.save(ledger(7))
+    #expect(scratch.store.holdsSomething())
+    _ = try scratch.store.setAside(on: day)
+    #expect(scratch.names() == ["tokens-set-aside-2026-12-25.json", "tokens.lock"])
+    #expect(scratch.store.holdsSomething(), "a copy is data too")
+    try scratch.store.delete()
+    #expect(!scratch.store.holdsSomething())
+    // An app that was stopped while it wrote leaves this.
+    try Data("{".utf8).write(to: scratch.folder.appending(path: "tokens.json.new"))
+    #expect(scratch.store.holdsSomething())
+    // A link that leads nowhere is still in the way of a new file.
+    try scratch.store.delete()
+    try FileManager.default.createSymbolicLink(atPath: scratch.file.path, withDestinationPath: "/nowhere")
+    #expect(scratch.store.holdsSomething())
+}
+
+@Test func aLedgerWithNothingInItIsNoFile() throws {
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    try scratch.store.save(TokenLedger())
+    #expect(scratch.names() == [])
+    try scratch.store.save(ledger(7))
+    try scratch.store.save(TokenLedger())
+    #expect(scratch.names() == [])
+}
+
+@Test func copiesSetAsideAreForgottenByTheirDay() throws {
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    try scratch.makeFolder()
+    let names = ["tokens-set-aside-2026-09-26.json", "tokens-set-aside-2026-09-26-2.json",
+                 "tokens-set-aside-2026-09-27.json", "tokens-set-aside-2027-01-01.json",
+                 "tokens-set-aside-notes.json", "tokens-set-aside-(mine).json", "tokens.json",
+                 "other-2020-01-01.json"]
+    for name in names { try Data().write(to: scratch.folder.appending(path: name)) }
+    scratch.store.forgetCopies(before: Day(year: 2026, month: 9, day: 27))
+    #expect(scratch.names() == names.dropFirst(2).sorted())
 }
 
 @Test func aSaveThatFailsLeavesTheLastOne() throws {
@@ -157,7 +241,24 @@ private func ledger(_ count: Int) -> TokenLedger {
                                             withIntermediateDirectories: true)
     #expect(throws: TokenStoreError.system(EISDIR)) { try blocked.save(ledger(9)) }
     #expect(scratch.names() == ["inner", "tokens.json"], "it left a temporary file")
+
+    // The ledger itself, while its new version cannot be written.
+    try FileManager.default.createDirectory(at: scratch.folder.appending(path: "tokens.json.new/x"),
+                                            withIntermediateDirectories: true)
+    #expect(throws: TokenStoreError.system(EEXIST)) { try scratch.store.save(ledger(9)) }
     #expect(try scratch.store.load() == ledger(7))
+}
+
+@Test func aHalfWrittenFileDoesNotStopTheNextSave() throws {
+    // Named bug this catches: one crash during a save, and no count is ever
+    // saved again.
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    try scratch.makeFolder()
+    try Data("{".utf8).write(to: scratch.folder.appending(path: "tokens.json.new"))
+    try scratch.store.save(ledger(7))
+    #expect(try scratch.store.load() == ledger(7))
+    #expect(scratch.names() == ["tokens.json"])
 }
 
 @Test func theLedgerIsBesideTheSockets() {

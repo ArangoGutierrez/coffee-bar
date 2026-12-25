@@ -1278,6 +1278,13 @@ private func makeModel(listener: any IngestListening,
     reader.set(source: .battery, percent: 80)
     work("Stop")
     #expect(loses(200, in: 60) == 0, "a session that waits for its user was given the battery")
+
+    // A prompt holds the Mac too, and nobody works while it waits.
+    listener.deliver(HookEvent(hookEventName: "Notification", sessionID: recordedSession,
+                               notification: .permissionPrompt))
+    #expect(model.isServing)
+    #expect(loses(0, in: 1) == 0)
+    #expect(loses(200, in: 60) == 0, "a session at a permission prompt was given the battery")
 }
 
 @MainActor

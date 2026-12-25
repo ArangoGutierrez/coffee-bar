@@ -1996,6 +1996,23 @@ private func httpsAddresses(in code: String) -> [String] {
             """)
     }
 
+    // The listeners themselves. `NWListener(using: .tcp, on: 9999)` answers on
+    // every network this Mac is in, and names no address and no parameters.
+    var listeners: [String: Int] = [:]
+    for file in files {
+        let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        let made = code.components(separatedBy: "NWListener(").count - 1
+        let withParameters = code.components(separatedBy: "NWListener(using: parameters)").count - 1
+        if made > 0 { listeners[file.lastPathComponent] = made }
+        #expect(made == withParameters && !code.contains("NWListener.init"), """
+            \(file.lastPathComponent) makes a listener from something else than the \
+            parameters that name its one local endpoint.
+            """)
+    }
+    #expect(listeners == ["PrivateSocket.swift": 1, loopbackEntitlement.file: 1], """
+        The listeners are \(listeners). SECURITY.md names two files with one each.
+        """)
+
     #expect(sawParameters, """
         no scanned file built NWParameters, so this guard checked nothing. \
         Either the ingest listener stopped using Network.framework, or the \
@@ -2924,5 +2941,9 @@ private func httpsAddresses(in code: String) -> [String] {
         The restore belongs on the window's own disappearance, which is the only \
         event that knows it has gone. A call ANYWHERE ELSE in the file does not \
         satisfy this — an unreachable one is what this scoping was added to catch.
+        """)
+    #expect(restore.contains("if TokenDetailsWindow.shared.window == nil {"), """
+        Closing Preferences takes the Dock icon and the menu away from the token \
+        window, which may still be open.
         """)
 }

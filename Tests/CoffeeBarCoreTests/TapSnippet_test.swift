@@ -22,6 +22,7 @@ private let socket = "/Users/person/Library/Application Support/coffee-bar/metri
             "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL": "grpc",
             "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "unix:///Users/person/Library/Application Support/coffee-bar/metrics.sock",
             "OTEL_EXPORTER_OTLP_METRICS_INSECURE": "true",
+            "OTEL_EXPORTER_OTLP_METRICS_COMPRESSION": "none",
             "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
             "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
             "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false"
@@ -35,7 +36,7 @@ private let socket = "/Users/person/Library/Application Support/coffee-bar/metri
     let object = try #require(try JSONSerialization.jsonObject(
         with: Data(TapSnippet.claudeCode(socketPath: path).utf8)) as? [String: [String: String]])
     #expect(object["env"]?["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] == "unix://" + path)
-    #expect(object["env"]?.count == 10)
+    #expect(object["env"]?.count == 11)
 }
 
 @Test func theCodexLinesAreExactlyTheMeasuredOnes() {

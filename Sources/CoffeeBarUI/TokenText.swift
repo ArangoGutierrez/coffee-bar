@@ -10,8 +10,11 @@ enum TokenText {
     // MARK: - What went wrong
 
     static let anotherCopyCounts = """
-        Another copy of coffee-bar receives the token counts of Claude Code. This one counts \
-        none until that copy quits.
+        Another copy of coffee-bar counts the tokens. This one counts none until that copy quits.
+        """
+    static let folderNotUsable = """
+        coffee-bar cannot use its folder, ~/Library/Application Support/coffee-bar, so no \
+        tokens are counted. It keeps trying.
         """
     static let socketNotOpen = """
         The socket for the token counts of Claude Code is not open, so they are not counted. \
@@ -20,7 +23,8 @@ enum TokenText {
     static func portTaken(_ port: UInt16) -> String {
         """
         Port \(port) is taken by another program, so Codex tokens are not counted. Choose \
-        another port in Preferences and copy the lines again.
+        another port in Preferences, then replace the metrics_exporter line in \
+        ~/.codex/config.toml.
         """
     }
     static func portNotOpen(_ port: UInt16) -> String {
@@ -101,7 +105,7 @@ enum TokenText {
     static func repositoryRows(_ summary: TokenSummary) -> [TokenRow] {
         let shared = summary.sharedBatteryPercent
         return summary.repositories.map(row) + (shared > 0
-            ? [TokenRow(name: "Several at the same time", tokens: "", battery: percent(shared))] : [])
+            ? [TokenRow(name: "Several, or unknown", tokens: "", battery: percent(shared))] : [])
     }
 
     private static func row(_ repository: TokenSummary.Repository) -> TokenRow {
@@ -117,33 +121,38 @@ enum TokenText {
         func count(_ tool: AgentTool, _ isCounted: Bool) -> TokenRow {
             let text = summary.tokens[tool]?.formatted(.number.locale(locale))
             return TokenRow(name: name(of: tool), tokens: text ?? (isCounted ? "none yet" : "not counted"),
-                            battery: "")
+                            battery: "", isCount: text != nil)
         }
         return [count(.claudeCode, claudeIsCounted), count(.codex, codexIsCounted),
-                TokenRow(name: name(of: .cursor), tokens: "not reported locally", battery: "")]
+                TokenRow(name: name(of: .cursor), tokens: "not reported locally", battery: "", isCount: false)]
     }
 
     static let batteryNote = """
-        The battery is what the whole Mac lost while an agent worked, screen included. Codex \
-        does not say which repository it works in.
+        The battery is what the whole Mac lost while an agent worked, screen included. 100% is \
+        one full charge, so several days can add up to more. Codex does not say which \
+        repository it works in.
         """
 
-    static let deleteQuestion = """
-        This deletes the counts of the last 90 days, the battery beside them and every file \
-        that was set aside. It cannot be undone. Counting goes on.
+    static func deleteQuestion(isCounting: Bool) -> String {
         """
+        This deletes the counts of the last 90 days, the battery beside them and every file \
+        that was set aside. It cannot be undone.\(isCounting ? " Counting goes on." : "")
+        """
+    }
     static let notExported = "The file could not be written."
 
     // MARK: - Preferences
 
     static let whatIsKept = """
-        A count per day, tool, model and repository, kept on this Mac for 90 days. No prompt, \
-        no answer, no account and no session is kept.
+        A count per day, tool, model and repository, kept on this Mac for 90 days. As soon as \
+        one tool is counted, also what the battery lost while an agent worked in a repository, \
+        for every agent that coffee-bar follows. No prompt, no answer, no account and no \
+        session is kept.
         """
 
     static func offersClaudeLines(_ wiring: TapWiring) -> Bool {
         switch wiring {
-        case .notWired, .incomplete: true
+        case .notWired, .incomplete, .ownUnreadable: true
         case .wired, .foreign, .managed, .unreadable: false
         }
     }
@@ -153,16 +162,18 @@ enum TokenText {
         case .notWired:
             return """
                 Claude Code does not send its counts here. Copy these lines into \
-                ~/.claude/settings.json. If the file has an env block already, add them to it.
+                ~/.claude/settings.json. If the file exists already, put the env block inside the \
+                braces that are there. If it has an env block too, add the lines to that one, in \
+                place of any with the same name.
                 """
         case .wired:
             guard let lastCounted else {
                 return """
-                    The lines are in place. No count has arrived yet: Claude Code reads them when \
-                    a session starts, and sends its counts once a minute.
+                    The lines are in place. No count has arrived since coffee-bar started. Claude \
+                    Code reads them when a session starts, and sends its counts once a minute.
                     """
             }
-            return "Claude Code sends its counts here. The last count came at \(lastCounted)."
+            return "Claude Code sends its counts here. The last count came \(lastCounted)."
         case .incomplete(let names):
             return """
                 The lines in ~/.claude/settings.json are not complete, so tokens are not counted. \
@@ -183,7 +194,24 @@ enum TokenText {
                 \(name.isEmpty ? "A settings file" : name) could not be read, so coffee-bar cannot \
                 tell where Claude Code sends telemetry. Its tokens are not counted.
                 """
+        case .ownUnreadable:
+            return """
+                ~/.claude/settings.json could not be read, so coffee-bar cannot tell whether \
+                Claude Code sends its counts here. If you have just pasted the lines, check that \
+                the file has one pair of outer braces and one env block, with a comma between \
+                two lines.
+                """
         }
+    }
+
+    /// For "The last count came …". The app runs for days, so a time alone could
+    /// be anybody's.
+    static func time(of date: Date, now: Date, zone: TimeZone, locale: Locale = .current) -> String {
+        let time = "at " + ServingModel.clockTime(date, locale: locale, timeZone: zone)
+        guard Day(date, in: zone) != Day(now, in: zone) else { return time }
+        var day = Date.FormatStyle(locale: locale, timeZone: zone).day().month(.abbreviated)
+        day.timeZone = zone
+        return "on \(date.formatted(day)) " + time
     }
 
     private static func list(_ names: [String]) -> String { names.joined(separator: ", ") }
@@ -210,11 +238,12 @@ enum TokenText {
         case .open:
             guard let lastCounted else {
                 return """
-                    Port \(port) is open. No count has arrived yet: copy these lines into \
-                    ~/.codex/config.toml and start a new session.
+                    Port \(port) is open. No count has arrived since coffee-bar started. Add these \
+                    lines at the end of ~/.codex/config.toml and start a new session. If the file \
+                    has an [otel] table already, change only its metrics_exporter line.
                     """
             }
-            return "Codex sends its counts here. The last count came at \(lastCounted)."
+            return "Codex sends its counts here. The last count came \(lastCounted)."
         }
     }
 }
@@ -225,10 +254,12 @@ struct TokenRow: Equatable {
     /// Empty where nothing is known. An empty place is not a zero.
     let tokens: String
     let battery: String
+    /// `false` where `tokens` says in words why there is no number.
+    var isCount = true
 
     /// Two bare numbers say nothing to somebody who hears them.
     var spoken: String {
-        ([name] + (tokens.isEmpty ? [] : ["\(tokens) tokens"])
+        ([name] + (tokens.isEmpty ? [] : [isCount ? "\(tokens) tokens" : tokens])
             + (battery.isEmpty ? [] : ["\(battery) of the battery"])).joined(separator: ", ")
     }
 }

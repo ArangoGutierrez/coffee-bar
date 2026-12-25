@@ -6,12 +6,20 @@ import Darwin
 import Foundation
 
 public protocol TokenStoring: Sendable {
+    /// Makes this process the only one that may read and write the ledger, until
+    /// it ends. `false` while another copy of the app is that one.
+    func claim() throws -> Bool
+    /// Whether the ledger, or a copy that was set aside, is on the disk.
+    func holdsSomething() -> Bool
     /// Empty when nothing was saved yet.
     func load() throws -> TokenLedger
+    /// An empty ledger leaves no file.
     func save(_ ledger: TokenLedger) throws
     /// Keeps a file that cannot be read under another name, so that counting can
     /// go on without destroying it. `nil` when there is no file.
     func setAside(on day: Day) throws -> URL?
+    /// Removes the copies that were set aside before `day`.
+    func forgetCopies(before day: Day)
     /// The ledger, and every copy that was set aside.
     func delete() throws
 }
@@ -36,12 +44,70 @@ public struct TokenStore: TokenStoring {
     static let largestFile = 64 * 1024 * 1024
     private static let asidePrefix = "tokens-set-aside-"
 
+    /// The lock of `claim`, held for as long as the descriptor is open.
+    private final class Claim: @unchecked Sendable {
+        private let lock = NSLock()
+        private var descriptor: Int32 = -1
+        deinit { if descriptor >= 0 { close(descriptor) } }
+
+        func take(_ path: String) throws -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard descriptor < 0 else { return true }
+            // Without `O_NONBLOCK` this waits until the other copy quits.
+            let opened = open(path, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard opened >= 0 else {
+                switch errno {
+                case EWOULDBLOCK: return false
+                case ELOOP, ENOTSUP: throw TokenStoreError.notAPlainFile
+                default: throw TokenStoreError.system(errno)
+                }
+            }
+            var status = stat()
+            guard fstat(opened, &status) == 0, status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+                close(opened)
+                throw TokenStoreError.notAPlainFile
+            }
+            descriptor = opened
+            return true
+        }
+    }
+
+    private let claimed = Claim()
     private let path: String
     private var folder: String { (path as NSString).deletingLastPathComponent }
     private var temporary: String { path + ".new" }
 
     public init(path: String = TokenStore.defaultPath) {
         self.path = path
+    }
+
+    public func claim() throws -> Bool {
+        try makeFolder()
+        return try claimed.take((folder as NSString).appendingPathComponent("tokens.lock"))
+    }
+
+    public func holdsSomething() -> Bool {
+        var status = stat()
+        return !copies.isEmpty || [path, temporary].contains { lstat($0, &status) == 0 }
+    }
+
+    private func makeFolder() throws {
+        let files = FileManager.default
+        try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+    }
+
+    /// The names of the files that were set aside.
+    private var copies: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+            .filter { $0.hasPrefix(Self.asidePrefix) && $0.hasSuffix(".json") }
+    }
+
+    private func remove(_ files: [String]) throws {
+        for file in files where unlink(file) != 0 && errno != ENOENT {
+            throw TokenStoreError.system(errno)
+        }
     }
 
     public func load() throws -> TokenLedger {
@@ -67,14 +133,12 @@ public struct TokenStore: TokenStoring {
     /// Writes a new file and moves it over the old one, so there is a whole
     /// ledger at every moment. A link at the path is replaced, never followed.
     public func save(_ ledger: TokenLedger) throws {
+        guard !ledger.isEmpty else { return try remove([path, temporary]) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(ledger)
 
-        let files = FileManager.default
-        try files.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
-
+        try makeFolder()
         // One may be left from an app that was stopped while it wrote.
         unlink(temporary)
         let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -103,12 +167,17 @@ public struct TokenStore: TokenStoring {
         throw TokenStoreError.system(EEXIST)
     }
 
-    public func delete() throws {
-        let copies = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
-            .filter { $0.hasPrefix(Self.asidePrefix) && $0.hasSuffix(".json") }
-            .map { (folder as NSString).appendingPathComponent($0) }
-        for file in [path, temporary] + copies where unlink(file) != 0 && errno != ENOENT {
-            throw TokenStoreError.system(errno)
+    public func forgetCopies(before day: Day) {
+        // The day in the name, because a copy keeps the dates of the file it was.
+        let old = copies.filter { name in
+            let written = name.dropFirst(Self.asidePrefix.count).prefix(day.text.count)
+            return written.allSatisfy { $0.isNumber || $0 == "-" } && written < day.text
         }
+        // One that cannot be removed now is tried again on the next day.
+        try? remove(old.map { (folder as NSString).appendingPathComponent($0) })
+    }
+
+    public func delete() throws {
+        try remove([path, temporary] + copies.map { (folder as NSString).appendingPathComponent($0) })
     }
 }

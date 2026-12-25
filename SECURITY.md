@@ -88,15 +88,23 @@ transcript.** Reading transcripts for them was rejected by design. A metrics
 message has no prompt and no reply in it. It does carry who you are: Claude Code
 puts your account email, your user ID and your organisation ID beside every
 number. coffee-bar keeps what is on a list and drops the rest where it is
-decoded. Of the metrics, it reads `claude_code.token.usage` and
-`codex.turn.token_usage`. Of what is attached to a number, it reads `type`,
-`token_type`, `model`, `query_source` and `session.id`. The session ID is used
-to find the repository and is never written.
+decoded. Of the metrics, it reads `claude_code.token.usage`,
+`codex.turn.token_usage` and `codex.memory.phase1.token_usage`. Of what is
+attached to a number, it reads `type`, `token_type`, `model`, `query_source` and
+`session.id`. Of a model that is named by a path, it keeps the last part, because
+the rest can hold a cloud account or a folder of yours. The session ID is used to
+find the repository and is never written. The repository is the name of the
+folder the session started in. Your home folder is named after you, so work in it
+is counted without a repository.
 
 What it writes is `~/Library/Application Support/coffee-bar/tokens.json`, mode
 `0600`: a count per day, tool, model, repository, kind of token and part of the
-agent, and the battery that went meanwhile, for 90 days. It writes nothing until
-you set the counting up, and **Delete all** in the details removes it.
+agent, and the battery that went meanwhile, for 90 days. A file that it cannot
+read is not overwritten: it is kept beside the new one as
+`tokens-set-aside-<day>.json`, also for 90 days. `tokens.lock` is an empty file
+that keeps a second copy of the app from writing. None of them exists until you
+set the counting up. **Delete all token counts**, in Preferences and in the
+details, removes every count and every file that was set aside.
 
 This is a privacy commitment and it binds future work.
 
@@ -199,8 +207,10 @@ when you turn the switch on and shows in the lines for your Codex settings. A
 request without it gets a 401 before its body is read, and a request that a
 browser sent is refused whatever it carries. Turning the switch off closes the
 port and discards the secret. The secret is in the preferences of coffee-bar and
-in `~/.codex/config.toml`, where any program that you run can read it. It guards
-a list of numbers and nothing else.
+in `~/.codex/config.toml`, where any program that you run can read it. The button
+that copies the lines keeps them off your other devices and marks them as a
+secret, which clipboard managers may respect. The secret guards a list of numbers
+and nothing else.
 
 Both unix sockets follow the same rules.
 `PrivateSocket` holds an exclusive local file lock for the listener lifetime.
@@ -214,7 +224,7 @@ only when none does. A socket that a process holds, or a symlink that leads to
 any socket, is preserved and start is refused. The same applies when the process
 list cannot be read. A symlink that leads nowhere is removed, and only the link.
 
-Four facts back the network claim, all checkable from a clone:
+Five facts back the network claim, all checkable from a clone:
 
 - **One file reaches the network, and it is named.** `UpdateChecker.swift` is
   the only file in `Sources/` allowed to name `URLSession`, and it names none of
@@ -225,7 +235,9 @@ Four facts back the network claim, all checkable from a clone:
   `NWConnection(host:`, `NWConnection(to:`, `NWConnectionGroup`, `.hostPort(`,
   `NWEndpoint.hostPort`, `AF_INET`, `sockaddr_in`, `inet_pton` and `inet_addr`
   across every target the `coffee-bar` binary links, and relieves that one file
-  of `URLSession` alone. `URLRequest` staying banned
+  of `URLSession` alone. It relieves one other file, `LoopbackOTLPReceiver.swift`,
+  of `.hostPort(`, and `theOnlyListenerIsPinnedToAFilesystemEndpoint` lets that
+  file name 127.0.0.1 once and nothing else. `URLRequest` staying banned
   there is what leaves no request object on which a header could be set, which
   is the structural half of the no-identifier promise above.
 - **One host, pinned.** `theOnlyEntitledFileReachesOnlyThePinnedHost` reads
@@ -236,9 +248,8 @@ Four facts back the network claim, all checkable from a clone:
   number: this section used to cite one, and the next edit above it made the
   citation point at unrelated code.
 - **What listens is bound to the filesystem, not to a port.**
-  `PrivateSocket.swift` imports `Network` and builds an `NWListener`, then sets
-  `parameters.requiredLocalEndpoint = .unix(path: path)` before starting it, so
-  it answers on a unix socket and never on an IP endpoint. One other file builds
+  `PrivateSocket.swift` imports `Network` and builds an `NWListener`, after it sets
+  `parameters.requiredLocalEndpoint = .unix(path: path)`, so it answers on a unix socket and never on an IP endpoint. One other file builds
   a listener: `LoopbackOTLPReceiver.swift`, for Codex, which refuses a unix
   socket. It may name one address, 127.0.0.1, and it listens only while **Count
   Codex tokens** is on in Preferences. That is off until you turn it on.

@@ -56,9 +56,13 @@ public struct TapWiringReader: Sendable {
                 decided.formUnion(TapWiring.telemetryNames(in: settings))
             }
             guard decided.isEmpty else { return .managed(decided.sorted()) }
-            return try read(ownSettings).map { .reading(ownSettings: $0, socketPath: socketPath) } ?? .notWired
         } catch {
             return .unreadable((error as? Unreadable)?.name ?? "")
+        }
+        do {
+            return try read(ownSettings).map { .reading(ownSettings: $0, socketPath: socketPath) } ?? .notWired
+        } catch {
+            return .ownUnreadable
         }
     }
 

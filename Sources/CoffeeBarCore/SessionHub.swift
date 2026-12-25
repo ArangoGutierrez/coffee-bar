@@ -247,6 +247,7 @@ public enum SessionHub {
         if let cwd = event.cwd {
             let url = URL(fileURLWithPath: cwd, isDirectory: true)
             session.cwd = url
+            if session.startFolder == nil { session.startFolder = url }
             session.repoName = url.lastPathComponent
         }
 

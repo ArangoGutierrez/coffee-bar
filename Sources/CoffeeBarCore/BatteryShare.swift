@@ -52,7 +52,7 @@ public struct BatteryShare: Sendable {
     ///
     /// The loss belongs to whoever worked at the EARLIER reading, because that
     /// is the time it happened in. `working` has one entry per session that
-    /// holds the Mac, `nil` where the repository is not known.
+    /// works, `nil` where the repository is not known.
     public mutating func sample(charge: BatteryCharge?, source: PowerSource,
                                 working: [String?], at time: TimeInterval) -> Loss? {
         guard let charge, charge.full > 0, source == .battery else {

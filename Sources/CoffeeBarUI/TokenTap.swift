@@ -41,7 +41,14 @@ public final class TokenTap {
     private(set) var lastCounted: [AgentTool: Date] = [:]
     let socketPath: String
 
+    /// Whether this copy of the app may read and write the ledger. Only one may,
+    /// or each would save over what the other one counted.
+    private enum Ownership { case notAsked, mine, anotherCopy, refused }
+    private var ownership = Ownership.notAsked
     private var ledger = TokenLedger()
+    private var isOnDisk = false
+    /// Whether Claude Code sends here, as far as its settings could be read.
+    private(set) var claudeSendsHere = false
     private var misread: Set<AgentTool> = []
     private var claudeIntake: TokenIntake
     private var codexIntake: TokenIntake?
@@ -57,6 +64,7 @@ public final class TokenTap {
     @ObservationIgnored private let settings: any SettingsStoring
     @ObservationIgnored private let battery: any BatteryChargeReading
     @ObservationIgnored private let readWiring: () -> TapWiring
+    @ObservationIgnored private let home: String
     @ObservationIgnored private let zone: () -> TimeZone
     @ObservationIgnored private let now: () -> Date
 
@@ -74,6 +82,7 @@ public final class TokenTap {
                   settings: UserDefaultsSettingsStore(),
                   battery: BatteryChargeReader(),
                   wiring: { TapWiringReader().claudeWiring(socketPath: path) },
+                  home: NSHomeDirectory(),
                   zone: { .autoupdatingCurrent },
                   now: { Date() })
     }
@@ -81,7 +90,8 @@ public final class TokenTap {
     init(socketPath: String, claude: any OTLPReceiving,
          codex: @escaping (CodexTap) -> any OTLPReceiving,
          store: any TokenStoring, settings: any SettingsStoring, battery: any BatteryChargeReading,
-         wiring: @escaping () -> TapWiring, zone: @escaping () -> TimeZone, now: @escaping () -> Date) {
+         wiring: @escaping () -> TapWiring, home: String, zone: @escaping () -> TimeZone,
+         now: @escaping () -> Date) {
         self.socketPath = socketPath
         claudeIntake = TokenIntake(claude)
         makeCodexReceiver = codex
@@ -89,10 +99,10 @@ public final class TokenTap {
         self.settings = settings
         self.battery = battery
         readWiring = wiring
+        self.home = home
         self.zone = zone
         self.now = now
         today = Day(now(), in: zone())
-        load()
     }
 
     // MARK: - What the model calls
@@ -102,24 +112,27 @@ public final class TokenTap {
     public func readSettings() {
         let answer = readWiring()
         if answer != wiring { wiring = answer }
-        if wiring == .wired {
-            claudeIntake.keepOpen { [weak self] in self?.receive($0, from: .claudeCode) }
-        } else {
-            claudeIntake.close()
+        switch wiring {
+        case .wired: claudeSendsHere = true
+        // Somebody may be half way through writing it, and the sessions that run
+        // already send here whatever it says.
+        case .ownUnreadable: break
+        case .notWired, .incomplete, .foreign, .managed, .unreadable: claudeSendsHere = false
         }
-        followCodexSettings()
+        follow()
     }
 
-    /// `holding` has the IDs of the sessions that hold the Mac. `time` is on the
-    /// clock that counts sleep, because what the battery loses in a sleep is
-    /// nobody's work.
-    public func tick(sessions: [AgentSession], holding: Set<String>, source: PowerSource,
+    /// `working` has the IDs of the sessions that work. One that waits at a
+    /// prompt holds the Mac too, and is not among them. `time` is on the clock
+    /// that counts sleep, because what the battery loses in a sleep is nobody's
+    /// work.
+    public func tick(sessions: [AgentSession], working: Set<String>, source: PowerSource,
                      at time: TimeInterval) {
         self.sessions = sessions
         turnTheDay()
         if isCounting {
-            let working = sessions.filter { holding.contains($0.id) }.map(Self.repository)
-            if let loss = share.sample(charge: battery.read(), source: source, working: working, at: time) {
+            let folders = sessions.filter { working.contains($0.id) }.map(repository)
+            if let loss = share.sample(charge: battery.read(), source: source, working: folders, at: time) {
                 ledger.addBattery(loss.percent, to: loss.owner, on: today)
                 unsaved = true
             }
@@ -136,7 +149,6 @@ public final class TokenTap {
     public func save() {
         if case .inTheWay = oldFile { return }
         guard unsaved else { return }
-        ledger.prune(today: today)
         do {
             try store.save(ledger)
             unsaved = false
@@ -144,11 +156,14 @@ public final class TokenTap {
         } catch {
             saveFailed = true
         }
+        isOnDisk = store.holdsSomething()
     }
 
     // MARK: - What the windows show and do
 
-    var isCounting: Bool { wiring == .wired || codexTap != nil }
+    var isCounting: Bool { isWanted && ownership == .mine }
+    /// Also true for a copy that was set aside, which no other thing shows.
+    var canDelete: Bool { isOnDisk || !isEmpty }
     var codexIntakeState: TokenIntake.State { codexIntake?.state ?? .closed }
     var isEmpty: Bool { ledger.isEmpty }
     var isShown: Bool { isCounting || !isEmpty || !notices.isEmpty }
@@ -167,6 +182,13 @@ public final class TokenTap {
         case .inTheWay: out.append(TokenText.fileInTheWay)
         case nil: break
         }
+        if isWanted {
+            switch ownership {
+            case .anotherCopy: out.append(TokenText.anotherCopyCounts)
+            case .refused: out.append(TokenText.folderNotUsable)
+            case .notAsked, .mine: break
+            }
+        }
         if saveFailed { out.append(TokenText.notSaved) }
         if deleteFailed { out.append(TokenText.notDeleted) }
         if case .failed(let reason) = claudeIntake.state {
@@ -182,17 +204,18 @@ public final class TokenTap {
 
     func setCountsCodex(_ counts: Bool) {
         if counts { settings.turnCodexTapOn() } else { settings.turnCodexTapOff() }
-        followCodexSettings()
+        follow()
     }
 
     /// `false` when a user may not open that port.
     func setCodexPort(_ port: Int) -> Bool {
         guard settings.setCodexPort(port) else { return false }
-        followCodexSettings()
+        follow()
         return true
     }
 
     func deleteAll() {
+        guard ownership == .mine else { return }
         do {
             try store.delete()
             ledger = TokenLedger()
@@ -201,9 +224,50 @@ public final class TokenTap {
         } catch {
             deleteFailed = true
         }
+        isOnDisk = store.holdsSomething()
     }
 
     // MARK: - Inside
+
+    private var isWanted: Bool { claudeSendsHere || codexTap != nil }
+
+    /// Does what the settings ask for, once this copy of the app may.
+    private func follow() {
+        let wanted = settings.codexTap()
+        if wanted != codexTap {
+            codexIntake?.close()
+            codexIntake = wanted.map { TokenIntake(makeCodexReceiver($0)) }
+            codexTap = wanted
+            forgetConnection(of: .codex)
+        }
+        takeTheLedger()
+
+        if claudeSendsHere, ownership == .mine {
+            claudeIntake.keepOpen { [weak self] in self?.receive($0, from: .claudeCode) }
+        } else {
+            claudeIntake.close()
+            if !claudeSendsHere { forgetConnection(of: .claudeCode) }
+        }
+        if ownership == .mine {
+            codexIntake?.keepOpen { [weak self] in self?.receive($0, from: .codex) }
+        }
+    }
+
+    /// What was said about a connection is not true of the next one.
+    private func forgetConnection(of tool: AgentTool) {
+        if lastCounted[tool] != nil { lastCounted[tool] = nil }
+        if misread.contains(tool) { misread.remove(tool) }
+    }
+
+    /// Asked again at each reading of the settings, because the copy that has it
+    /// may have quit. Nothing is touched while nobody counts and nothing is kept.
+    private func takeTheLedger() {
+        guard ownership != .mine, isWanted || store.holdsSomething() else { return }
+        let answer: Ownership
+        do { answer = try store.claim() ? .mine : .anotherCopy } catch { answer = .refused }
+        if answer != ownership { ownership = answer }
+        if answer == .mine { load() }
+    }
 
     private func load() {
         do {
@@ -217,22 +281,25 @@ public final class TokenTap {
                 oldFile = .inTheWay
             }
         }
-        ledger.prune(today: today)
+        forgetOldDays()
     }
 
     private func turnTheDay() {
         let day = Day(now(), in: zone())
-        if day != today { today = day }
+        guard day != today else { return }
+        today = day
+        forgetOldDays()
     }
 
-    private func followCodexSettings() {
-        let wanted = settings.codexTap()
-        if wanted != codexTap {
-            codexIntake?.close()
-            codexIntake = wanted.map { TokenIntake(makeCodexReceiver($0)) }
-            codexTap = wanted
-        }
-        codexIntake?.keepOpen { [weak self] in self?.receive($0, from: .codex) }
+    /// Also while nobody counts: the 90 days are promised for what is kept, and
+    /// not for as long as something new comes.
+    private func forgetOldDays() {
+        guard ownership == .mine else { return }
+        let before = ledger
+        ledger.prune(today: today)
+        if ledger != before { unsaved = true }
+        store.forgetCopies(before: TokenLedger.firstDay(today: today))
+        isOnDisk = store.holdsSomething()
     }
 
     private func receive(_ message: Data, from tool: AgentTool) {
@@ -249,14 +316,16 @@ public final class TokenTap {
         guard !read.samples.isEmpty else { return }
         for sample in read.samples {
             let session = sessions.first { $0.tool == sample.tool && $0.sessionID == sample.sessionID }
-            ledger.add(sample, repository: session.flatMap(Self.repository), on: today)
+            ledger.add(sample, repository: session.flatMap(repository), on: today)
         }
         lastCounted[tool] = now()
         unsaved = true
     }
 
-    private static func repository(of session: AgentSession) -> String? {
-        session.cwd.flatMap(SessionLabel.repository)
+    /// By the folder it started in. An agent that changes the directory for one
+    /// command has not changed what it works on.
+    private func repository(of session: AgentSession) -> String? {
+        session.startFolder.flatMap { SessionLabel.repository(for: $0, home: home) }
     }
 }
 
