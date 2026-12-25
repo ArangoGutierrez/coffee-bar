@@ -342,6 +342,18 @@ by this decision:
 - Detection is text search, not parse: `OTEL_` anywhere in the JSON counts, including
   in a comment or a deny rule. Conservative, but noisy.
 
+## What an agent may change: DECIDED 2026-12-25
+
+Until v0.4.0 the socket could be read and nothing could be changed through it
+(issue #9). That rule is replaced. An agent may ask for one thing: that the Mac
+stays awake, for a time and a reason that the user sees. It may ask through an
+MCP server, a command, or both in a Claude Code plugin.
+
+The reason for the old rule still holds, and it is why the new one stops there. A
+request cannot move the control, the floor or the lid, and the user's Off, floor
+and **Revoke** end it. `Tests/CoffeeBarIngestTests/ControlChannel_test.swift` pins
+that there are two such routes and what they take.
+
 ## Design principle: no hidden durations
 
 **If the UI does not expose a time control, the behaviour is indefinite.**

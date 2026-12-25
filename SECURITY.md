@@ -259,7 +259,7 @@ Five facts back the network claim, all checkable from a clone:
   socket. It may name one address, 127.0.0.1, and it listens only while **Count
   Codex tokens** is on in Preferences. That is off until you turn it on.
 - **What connects is bound to the filesystem too.** `connect(` is called twice
-  in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar-hook` shim, both
+  in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar` command, both
   on `sockaddr_un`: a filesystem path, never an IP address or a host name.
 - `Package.swift` declares no external package dependencies, so no third-party
   code is fetched or linked, and none of it can open a socket on coffee-bar's

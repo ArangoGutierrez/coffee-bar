@@ -40,11 +40,11 @@ appears nowhere in that list and cannot be demoted by this build. That is a deli
 bound on the blast radius: an app that silently demoted a compile job would be uninstalled
 the same day.
 
-**The tracked-agent deny rule carries no data yet.** `DemotionPolicy` is given
-`agentPIDs`, and the set is empty in every shipped build, because no hook payload carries a
-pid and `SessionHub` constructs every session with `pid: nil`. A user who names an agent's
-own process in their demotable set is therefore not protected by that rule. The other eight
-rules still apply.
+**The tracked-agent deny rule knows only agents that say who they are.** `DemotionPolicy` is
+given the processes of the sessions, and a session has one only when its hooks run
+`coffeebar hook`, which sends it. The `curl` line sends none. A user who wired that line and
+names an agent's own process in their demotable set is therefore not protected by that rule.
+The other eight rules still apply.
 
 **Behaviour.** `ProcGovernor` demotes processes coffee-bar does not own. A
 demotion applied to a foreign process is state on THAT process, so it outlives whatever
@@ -85,7 +85,8 @@ reports a process that stayed slow after a crash, or enumeration widens past
   only, so that call holds nothing until its session sends another event.
 
 **Why accepted.** Each one needs a fact that no hook sends. The other direction is
-worse: to hold on a guess keeps a closed laptop awake in a bag for hours.
+worse: to hold on a guess keeps a closed laptop awake in a bag for hours. An agent
+that knows better can [ask for the time](QUICKSTART.md#let-an-agent-ask).
 
 **What it holds for although it may be over.** The same missing facts cost time in
 the other direction, and there a limit on silence is what ends it:
@@ -103,8 +104,26 @@ the other direction, and there a limit on silence is what ends it:
 `aCallBesideAnUnansweredPromptDoesNotHoldForHours` and
 `aCountThatNothingConfirmsHoldsForOneHour`, pin today's behaviour.
 
-**Reopen when.** An agent can ask for a hold itself, or a hook reports an approval
-or the tasks an interrupted turn leaves behind.
+**Reopen when.** A hook reports an approval, or the tasks an interrupted turn
+leaves behind.
+
+## Any program of yours can hold the Mac (v0.4.0)
+
+**Behaviour.** Whatever runs as you, and is not in a sandbox that forbids it, can
+ask coffee-bar to keep the Mac awake for up to 4 hours, and ask again before the
+time is over. The name and the reason in the panel are what that program wrote.
+
+**Why accepted.** Such a program needs no coffee-bar for this: `caffeinate` comes
+with macOS and asks nobody. Through coffee-bar the request has a name and an end,
+Off and the battery floor win over it, and **Revoke** ends it and refuses every
+new one for an hour. A request reaches nothing else: not the lid, not the floor
+and not the position of the control.
+
+**Guard.** `Tests/CoffeeBarCoreTests/LeaseBook_test.swift` holds the limits, and
+`offEndsEveryRequestAndRefusesTheNext`, `theFloorEndsEveryRequestForGood` and
+`revokeEndsOneAndSaysHowLongItRefuses` hold that the user wins.
+
+**Reopen when.** Requests can do more than keep the Mac awake.
 
 ## Somebody else can take the Codex port (v0.4.0)
 

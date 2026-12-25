@@ -104,19 +104,19 @@ A Homebrew install lands in the Homebrew prefix rather than `/Applications`, and
 the install prints the command that links it there; the path above is the one you
 get from the disk image or from linking a brew build.
 
-## The hook shim
+## The command for agents
 
     swift build
-    .build/debug/coffeebar-hook --help
+    .build/debug/coffeebar --help
 
-`coffeebar-hook` is the command you wire into an agent's hooks instead of a
-`curl` line. It reads one hook payload on standard input and posts it to a
-running coffee-bar. `--tool` selects the agent, and therefore the ingest
-endpoint the payload is attributed to.
+`coffeebar` asks a running coffee-bar for time awake, reads its state, serves both
+to an agent as MCP tools, and passes on the events of an agent's hooks. The app
+bundle carries it next to the app's own program. Nothing puts it on your `PATH`,
+so a wired hook names it by its absolute path. See [Quick start](QUICKSTART.md).
 
-Nothing installs it on your `PATH`. The Homebrew formula builds the app bundle
-and does not place this binary anywhere, so a wired hook names the built
-binary by its absolute path. See [Quick start](QUICKSTART.md).
+`--socket PATH` points it at another copy of the app than the installed one. The
+package still builds `coffeebar-hook`, the hook under its earlier name, for
+settings that name it.
 
 ## Running the tests
 

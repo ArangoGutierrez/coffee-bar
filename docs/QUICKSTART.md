@@ -3,13 +3,13 @@
 Three steps: install it, wire the hooks, check it is listening.
 
 coffee-bar learns what your agent sessions are doing from agent hooks and from
-nothing else — it never polls, and it never inspects a running process. It never
-writes your settings file for you. Until you add them, the app runs but no
-session event reaches it.
+nothing else: it never polls them, and it looks at a process only to notice that
+it has ended. It never writes your settings file for you. Until you add the
+hooks, the app runs but no session event reaches it.
 
 This page wires Claude Code, which is the agent it documents. Codex and Cursor
-have adapters in the code and no documented wiring yet. The `coffeebar-hook`
-shim below posts to their endpoints, but their own configuration files are a
+have adapters in the code and no documented wiring yet. The `coffeebar hook`
+command below posts to their endpoints, but their own configuration files are a
 different shape from Claude Code's and this page documents neither.
 
 ## 1. Install
@@ -229,17 +229,13 @@ exception is a last turn that left a command or a subagent running. That work
 ends with Claude Code, and nothing says so, so the Mac stays awake until
 [the limit for such work](#what-auto-holds-for).
 
-### Alternative: wire it with `coffeebar-hook`
+### Alternative: wire it with `coffeebar hook`
 
 Every command above is the same long line, and it hardcodes both the socket path
 and the endpoint. Codex and Cursor post to a different endpoint, so wiring all
 three agents by hand means keeping three long lines apart and getting none of
-them wrong. `coffeebar-hook` is one binary that reads the payload on standard
-input and posts it for you.
-
-Nothing installs it on your `PATH` yet. Build it with the rest of the project —
-see [Building](BUILDING.md) — and use the absolute path to the binary that
-`swift build` produced:
+them wrong. `coffeebar` comes with the app, and `coffeebar hook` reads the
+payload on standard input and posts it for you:
 
 ```json
     "PreToolUse": [
@@ -248,7 +244,7 @@ see [Building](BUILDING.md) — and use the absolute path to the binary that
         "hooks": [
           {
             "type": "command",
-            "command": "/ABSOLUTE/PATH/TO/coffeebar-hook --tool=claude-code --socket=\"$HOME/Library/Application Support/coffee-bar/ingest.sock\""
+            "command": "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar hook --tool=claude-code"
           }
         ]
       }
@@ -256,34 +252,33 @@ see [Building](BUILDING.md) — and use the absolute path to the binary that
 ```
 
 Use that same command for every event you wire, changing only the event name it
-sits under.
+sits under. After a Homebrew install the program is at
+`/opt/homebrew/opt/coffee-bar/CoffeeBar.app/Contents/MacOS/coffeebar`. The health
+check recognises this command as well as the `curl` line.
 
-**Keep the `--socket` argument even though it names the default.** The health
-check recognises a hook as its own by finding any of `HookHealth.commandMarkers`
-in the command you wired: the socket path, or the shim's own binary name. The
-command above carries both, so the panel still recognises it if you drop the
-argument. Keeping it costs nothing and leaves the command recognisable by either
-marker rather than by one.
+It does one thing that the `curl` line cannot: it says which process the agent is.
+When that process ends, so does its session, also when the agent was killed. With
+the `curl` line a killed agent holds the Mac until
+[the limit on silence](#what-auto-holds-for).
 
 `--tool` takes `claude-code`, `codex` or `cursor`, and it decides which endpoint
-the payload goes to. That is the whole reason the shim exists: a payload cannot
-say which agent produced it, so the sender declares it by choosing the endpoint.
-An unrecognised name posts nothing rather than guessing.
+the payload goes to. A payload cannot say which agent produced it, so the sender
+declares it by choosing the endpoint. An unrecognised name posts nothing rather
+than guessing.
 
-The shim exits 0 whatever happens, and writes nothing to standard output —
-an agent reads a hook's standard output as a decision. When coffee-bar is not
+The command exits 0 whatever happens, and writes nothing to standard output: an
+agent reads a hook's standard output as a decision. When coffee-bar is not
 running it drops the payload in silence, because that is the normal state and a
 complaint on every tool call would be worse than useless. A refusal is reported
 on standard error by its status code and never by its content. Run
-`coffeebar-hook --help` for the rest.
+`coffeebar hook --help` for the rest. A build from source also makes
+`coffeebar-hook`, which is the same hook under its earlier name.
 
 **Measured on the machine that wrote this page**, as the best of 5 runs of 100
-posts each against a running coffee-bar. The shim took 1.16 s, so about 12 ms a
-post. The `curl` line took 1.66 s over the same work, measured before
-`-o /dev/null` joined it. About 5 ms of either
-is the cost of starting any process at all: 100 runs of `/usr/bin/true` took
-0.54 s. Your machine will differ, and a loaded machine differs a lot — measure
-it rather than trusting these.
+posts each against a running coffee-bar: about 8 ms a post, and about 9 ms with
+the `curl` line. About 4 ms of either is the cost of starting any process at all.
+Your machine will differ, and a loaded machine differs a lot. Measure it rather
+than trusting these.
 
 **What has been exercised, and what has not.** All three `--tool` values were
 run end to end against a real ingest socket, each with its own recorded payload,
@@ -351,6 +346,60 @@ hold. How much silence is allowed depends on the last thing a session reported:
   Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
   The [activity bridge](#generic-activity-bridge) has the 1-hour limit when each
   call carries a `tool_use_id`, and 15 minutes when it does not.
+
+## Let an agent ask
+
+Hooks tell coffee-bar that an agent works. They cannot tell it about a build that
+goes on after the agent is gone, or about a wait for something on another machine.
+For that an agent can ask, and it can read what the Mac has to give before it
+starts something large.
+
+### Give your agent the tools
+
+Preferences has the lines under **Requests from agents**, with the path of your
+copy. For Claude Code it is one command:
+
+```bash
+claude mcp add --scope user coffee-bar -- /Applications/CoffeeBar.app/Contents/MacOS/coffeebar mcp
+```
+
+Codex takes a table in `~/.codex/config.toml`, and Cursor an entry in
+`~/.cursor/mcp.json`. The agent then has three tools:
+
+| Tool | What it does |
+|---|---|
+| `keep_awake` | Holds the Mac awake for 1 to 240 minutes, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work |
+| `release` | Ends such a request as soon as the work is done |
+| `power_status` | Says what holds the Mac and why, how much battery is left, what the lid does, and whether there is room for heavy work or the Mac is already busy, hot or short of memory |
+
+A request ends by itself after its time. If it names a process, it also ends
+within half a minute after that process does. If it names none, the same happens
+when the session of the agent ends.
+
+### From a script
+
+The same three things work from a shell:
+
+```bash
+/Applications/CoffeeBar.app/Contents/MacOS/coffeebar hold --for 90m --reason "nightly build" --pid $$
+```
+
+`coffeebar release ID` ends it, and `coffeebar status` prints the state; with
+`--json` it prints what the app sent. The command exits 0 when it is done, 3 when
+coffee-bar refuses, 4 when there is no coffee-bar to ask, and 64 for a mistake in
+the command.
+
+An agent that runs its commands in a sandbox cannot use the command, because the
+sandbox keeps it from the socket. It exits 4 and says so. The tools are the way
+from there: agents start their MCP servers outside of that sandbox.
+
+### What you decide
+
+- **Off** refuses every request, and so does the battery floor. Both end the ones
+  there are.
+- **Revoke** in the panel ends one request and refuses new ones for an hour.
+  **Allow** ends that early.
+- A request never changes the lid, the floor or the position of the control.
 
 ## Optional: lid-closed mode
 

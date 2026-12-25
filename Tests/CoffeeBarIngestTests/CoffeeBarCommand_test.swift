@@ -200,6 +200,20 @@ private final class ScriptedApp: @unchecked Sendable {
     }
 }
 
+@Test func aStatusOfAnotherSchemaIsNotReadAsThisOne() throws {
+    // The same keys may mean something else there.
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    try sandbox.makeDirectory()
+    let known = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+    let body = known.replacing("\"schemaVersion\":2", with: "\"schemaVersion\":3")
+    try #require(body != known)
+    let app = try ScriptedApp(at: sandbox.path) { _ in "HTTP/1.1 200 OK\r\n\r\n" + body }
+    defer { app.stop() }
+    let ran = try coffeebar(["status"], socket: sandbox.path)
+    #expect(ran.status == 4 && ran.error.contains("another version"), "\(ran)")
+}
+
 @Test func anOlderAppIsNamedAsOneAndNotAsSilence() throws {
     // What v0.3.1 answers: it has no route to hold, and its status is schema 1.
     let sandbox = SocketSandbox()

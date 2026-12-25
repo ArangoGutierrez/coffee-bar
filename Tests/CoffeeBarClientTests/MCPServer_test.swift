@@ -145,15 +145,17 @@ func anOlderClientGetsItsRevisionOrTheNewestOldOne(_ asked: String, _ given: Str
     let answered = try result(server.answer(call("keep_awake", #"{"minutes":90,"reason":"release build"}"#)))
     #expect(answered["isError"] as? Bool == false)
     #expect(try said(answered).hasPrefix("The Mac is held awake until "))
-    #expect(try said(answered).hasSuffix("Closing the lid still puts it to sleep."))
+    #expect(try said(answered).hasSuffix("Closing the lid still puts it to sleep. It ends with this session. "
+        + "For work that goes on after that, name its process with pid."))
     #expect(app.asked == [.hold(try LeaseRequest(id: "made-up", holder: "Codex", reason: "release build",
                                                  seconds: 5_400, pid: 41))])
 }
 
 @Test func aRequestCanNameItsIDAndTheProcessItWaitsFor() throws {
-    let app = App()
+    let app = App(.answered(.granted(id: "b1", seconds: 60, lidCausesSleep: nil)))
     var server = started(app)
-    _ = server.answer(call("keep_awake", #"{"minutes":1,"reason":"x","id":"b1","pid":977}"#))
+    let answered = try result(server.answer(call("keep_awake", #"{"minutes":1,"reason":"x","id":"b1","pid":977}"#)))
+    #expect(try said(answered).hasSuffix("The id is b1."), "this one outlives the session")
     _ = server.answer(call("release", #"{"id":"b1"}"#))
     #expect(app.asked == [.hold(try LeaseRequest(id: "b1", holder: "Codex", reason: "x", seconds: 60, pid: 977)),
                           .release(id: "b1")])

@@ -184,6 +184,7 @@ struct MCPServer {
 
     // MARK: - The tools
 
+    private static let bound = " It ends with this session. For work that goes on after that, name its process with pid."
     private static let tools = JSONValue.list(MCPTool.allCases.map(\.definition))
 
     private func call(_ parameters: JSONValue, for client: JSONValue?) throws(Refusal) -> [String: JSONValue] {
@@ -210,7 +211,10 @@ struct MCPServer {
                 }
             }
             switch control.send(request) {
-            case .answered(let answer): return (Words.of(answer, at: Date()), !answer.isYes)
+            case .answered(let answer):
+                // An agent took such a request for one that outlives it.
+                let isBound = tool == .keepAwake && answer.isYes && arguments["pid"] == nil
+                return (Words.of(answer, at: Date()) + (isBound ? Self.bound : ""), !answer.isYes)
             case .nothing(let silence): return (Words.of(silence), true)
             }
         } catch {

@@ -73,10 +73,14 @@ local activity bridge. A timed manual hold is available for other apps.
 - Opens at login once you ask it to, and installs nothing until you do.
 - Says when a newer version is published. It downloads no update and never
   replaces itself.
-- Answers `/status` on the same unix socket the hooks post to, so an agent can
-  read what coffee-bar is doing: the switch position, whether a hold is live,
-  and how many sessions are working or waiting on you. Read-only, and it
-  carries no session identity, no working directory and no message text.
+- [Lets an agent ask](docs/QUICKSTART.md#let-an-agent-ask) for the Mac to stay
+  awake, through an MCP server or the `coffeebar` command: for up to 4 hours at a
+  time, with a reason that you see in the panel. You can revoke it, and Off and
+  the battery floor always win.
+- Tells an agent what it needs to know before heavy work: how much battery is
+  left, whether the Mac is already busy, hot or short of memory, and whether
+  closing the lid stops the work. The answer carries no session identity, no
+  working directory and no message text.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: a quick start at the first launch, and
