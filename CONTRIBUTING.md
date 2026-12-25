@@ -105,6 +105,7 @@ $ /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
 ## Run the tests
 
 ```
+$ set -o pipefail
 $ swift test 2>&1 | tee test.log
 ✔ Test run with 417 tests in 10 suites passed after 31.569 seconds.
 ...
@@ -113,8 +114,10 @@ $ scripts/check-test-log.sh test.log
 ```
 
 There is one line like the first for each test bundle, or one for all with an older
-toolchain. The script finds a run that ended early: `swift test` exits 0 when a test
-ends its own process, and the tests after it have not run. CI does the same.
+toolchain. Both have to succeed. `swift test` exits 1 when a test fails, and without
+`pipefail` the shell would tell you how `tee` ended. The script finds a run that ended
+early: `swift test` exits 0 when a test ends its own process, and the tests after it have
+not run. CI does the same.
 
 Filter to one suite while you work. The filter matches the suite type name, not
 the file name:

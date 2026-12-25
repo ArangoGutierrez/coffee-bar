@@ -3,9 +3,10 @@
 Three steps: install it, wire the hooks, check it is listening.
 
 coffee-bar learns what your agent sessions are doing from agent hooks and from
-nothing else: it never polls them, and it looks at a process only to notice that
-it has ended. It never writes your settings file for you. Until you add the
-hooks, the app runs but no session event reaches it.
+nothing else: it never polls them, and of the process of a session it only notices
+that it has ended. It never writes your settings file for you. Until you add the
+hooks, the app runs but no session event reaches it. Only if you list apps that may
+[make room for an agent](#optional-make-room-for-the-agents) does it look at what else runs.
 
 This page wires Claude Code, which is the agent it documents. Codex and Cursor
 have adapters in the code and no documented wiring yet. The `coffeebar hook`
@@ -535,6 +536,9 @@ hold first and unregisters second, so your sleep setting is never left changed
 with nothing to put it back.
 
 ### On an unsigned build
+
+**Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
+refuses the helper that came with them. The button works from v0.4.0 on.
 
 **The button is disabled**, and a Homebrew install is unsigned by design: the
 formula compiles the source on your machine, so the bundle carries no team

@@ -208,6 +208,8 @@ signed app that was downloaded. Measured on a Homebrew-installed build: only
 `com.apple.provenance` is present, and the app launches. So the formula worked before
 there was a notarised disk image.
 
-There is one since v0.3.0, for people who would rather not build. Without a Developer
-ID of your own it is also the only build with the button for lid-closed mode. The tap
-has no cask for it.
+There is one since v0.1.1, for people who would rather not build. Without a Developer
+ID of your own it is also the only build with a button for lid-closed mode that works,
+and that from v0.4.0 on: the images of v0.3.0 and v0.3.1 have the button, but the helper
+in them is signed under a name that their app refuses. Use the two commands of
+[the quick start](QUICKSTART.md#on-an-unsigned-build) with those. The tap has no cask.

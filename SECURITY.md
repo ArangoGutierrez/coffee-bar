@@ -439,10 +439,11 @@ change it. It is a preference of the app, so any program that runs as you can. T
 - **To do this it reads what runs.** Of each app: its identifier, its name, its process
   number, where it is, whether it is in the Dock and which one is in front. Of each
   process: its number, the process that started it and the path of its program, to find
-  what belongs to an app and what is an agent. Of the processes that it slows down, or
-  that a listed app started meanwhile: the name, the owner, the group, when it started,
-  whether it is slow already, and the number that macOS gives to everything one app
-  started. And which processes keep the Mac or the screen awake.
+  what belongs to an app and what is an agent. While something is slowed down, also the
+  name, the owner and the group of every process and whether it is slow already. Of each
+  one that is slow, no matter who did that: when it started, and the number that macOS
+  gives to everything one app started. And which processes keep the Mac or the screen
+  awake.
   It never reads the arguments of a process, its windows or its memory. macOS asks you
   for no permission, because each of these is open to every program that runs as you.
 - **What it writes is short.** The identifiers on your list, in the preferences of the
@@ -451,8 +452,9 @@ change it. It is a preference of the app, so any program that runs as you can. T
   `~/Library/Application Support/coffee-bar/state/quit-apps.json`, mode `0600`, until the
   app runs again, you keep it open or you choose **Leave closed**. Of each process that
   it slowed down: the number, the name, when it started, when it was slowed down, how it
-  was before and the number of what its app started, in `demotion-journal.json` beside
-  it, until that is undone. None of it leaves the Mac.
+  was before, the number of what its app started and the identifier of this start of the
+  Mac, in `demotion-journal.json` beside it, until that is undone. None of it leaves the
+  Mac.
 
 ### It never elevates its own privilege
 
