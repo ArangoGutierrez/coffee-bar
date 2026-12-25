@@ -128,6 +128,34 @@ private final class Bench {
         #expect(bench.desk.file.map(\.id) == [music.id, browser.id], "Browser can still quit when the user answers")
     }
 
+    /// An agent runs under Mail and tests a page in a browser of its own. Mail is what the
+    /// agent runs in and not what it started.
+    @Test func whatAnAgentStartsIsNotTheAppOfTheUser() async {
+        let bench = Bench.offering(listed: [browser.id])
+        bench.desk.table = [.init(pid: 4_301, parent: mail.pid, path: "/x/claude"),
+                            .init(pid: 4_202, parent: 4_301, path: "/x/Browser")]
+        await bench.room.quit()?.value
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_202))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.map(\.id) == [browser.id])
+        bench.desk.table = [.init(pid: 4_203, parent: 1, path: "/x/Browser")]
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_203))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.isEmpty, "the user opened this one")
+    }
+
+    /// The user opens the browser again and lets an agent work in it.
+    @Test func anAppInWhichAnAgentRunsIsTheAppOfTheUser() async {
+        let bench = Bench.offering(listed: [browser.id])
+        await bench.room.quit()?.value
+        #expect(bench.desk.file.map(\.id) == [browser.id])
+        bench.desk.table = [.init(pid: 4_203, parent: 1, path: "/x/Browser"),
+                            .init(pid: 4_301, parent: 4_203, path: "/x/claude")]
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_203))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.isEmpty)
+    }
+
     @Test func aClickQuitsNothingThatTheUserWentBackToMeanwhile() async {
         let bench = Bench.offering()
         bench.room.applicationCameToFront(music.pid)

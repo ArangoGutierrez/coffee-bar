@@ -5,14 +5,21 @@ import Foundation
 import Testing
 @testable import CoffeeBarCore
 
-private let music = RunningApp(id: "com.example.music", name: "Music", pid: 10)
-private let browser = RunningApp(id: "com.example.browser", name: "Browser", pid: 20)
+private let music = RunningApp(id: "com.example.music", name: "Music", pid: 10, path: "/Applications/Music.app")
+private let browser = RunningApp(id: "com.example.browser", name: "Browser", pid: 20,
+                                 path: "/Applications/Browser.app")
 private let mail = RunningApp(id: "com.example.mail", name: "Mail", pid: 30)
 private let closed = Date(timeIntervalSince1970: 1_000_000)
 
+/// Another process of Browser, from the same place unless a test says otherwise.
+private func copy(_ pid: Int32, path: String = "/Applications/Browser.app") -> RunningApp {
+    RunningApp(id: browser.id, name: "Browser", pid: pid, path: path)
+}
+
 /// What is written down when a click quits `app`.
-private func quit(_ app: RunningApp, at date: Date = closed, pids: [Int32]? = nil) -> QuitApp {
-    QuitApp(id: app.id, name: app.name, quitAt: date, path: app.path, pids: pids ?? [app.pid])
+private func quit(_ app: RunningApp, at date: Date = closed, pids: [Int32]? = nil,
+                  others: [Int32] = []) -> QuitApp {
+    QuitApp(id: app.id, name: app.name, quitAt: date, path: app.path, pids: pids ?? [app.pid], others: others)
 }
 
 /// A Mac on which an agent works and memory is short, unless a test says
@@ -24,13 +31,15 @@ private struct Desk {
     var listed: Set<String> = [music.id, browser.id]
     var isNeeded = true, isShort = true
     var busy: Set<Int32> = []
+    /// What an agent started. It is busy too, as in the app.
+    var ofAgents: Set<Int32> = []
     var time: TimeInterval = 5_000
 
     mutating func pass(_ seconds: TimeInterval) -> RoomKeeper.Offer? {
         time += seconds
-        keeper.look(at: apps, front: front, listed: listed, isNeeded: isNeeded, isShort: isShort, time: time) {
-            [busy] in busy.contains($0.pid)
-        }
+        keeper.look(at: apps, front: front, listed: listed, isNeeded: isNeeded, isShort: isShort, time: time,
+                    isOfAgent: { [ofAgents] in ofAgents.contains($0.pid) },
+                    isBusy: { [busy, ofAgents] in busy.union(ofAgents).contains($0.pid) })
         return keeper.offer
     }
 
@@ -150,33 +159,108 @@ private struct Desk {
 }
 
 @Test func anotherCopyOfAnAppDoesNotMakeItForgotten() {
-    // An agent drives a browser of its own, and it is the same app.
-    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+    // The other one plays something, so it is not asked.
     var desk = Desk()
-    (desk.apps, desk.busy) = ([browser, copy, mail], [copy.pid])
+    (desk.apps, desk.busy) = ([browser, copy(21), mail], [21])
     _ = desk.pass(0)
     #expect(desk.pass(600) == .quit([browser]))
     desk.keeper.asked([browser], at: closed, time: desk.time)
-    desk.apps = [copy, mail]
+    desk.apps = [copy(21), mail]
     #expect(desk.pass(1) == nil)
-    #expect(desk.keeper.quitApps == [quit(browser, pids: [20, 21])])
+    #expect(desk.keeper.quitApps == [quit(browser, others: [21])])
     desk.isNeeded = false
     #expect(desk.pass(400) == nil, "macOS would only show the copy that runs")
     desk.apps = [mail]
-    #expect(desk.pass(1) == .reopen([quit(browser, pids: [20, 21])]))
-    desk.apps = [RunningApp(id: browser.id, name: "Browser", pid: 22), mail]
+    #expect(desk.pass(1) == .reopen([quit(browser, others: [21])]))
+    desk.apps = [copy(22), mail]
     #expect(desk.pass(1) == nil)
     #expect(desk.keeper.quitApps == [])
 }
 
-@Test func theUseOfOneCopyCountsForTheOthers() {
-    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+@Test func aCopyThatAnAgentStartsDoesNotMakeTheAppForgotten() {
+    var desk = Desk.waiting()
+    _ = desk.pass(600)
+    desk.keeper.asked([browser], at: closed, time: desk.time)
+    // The agent tests a page in a browser of its own, and then in another one.
+    (desk.apps, desk.ofAgents) = ([copy(22), mail], [22])
+    _ = desk.pass(60)
+    (desk.apps, desk.ofAgents) = ([copy(23), mail], [23])
+    _ = desk.pass(60)
+    // The agent ends before its browser does, and nothing says any more whose it was.
+    (desk.ofAgents, desk.isNeeded) = ([], false)
+    _ = desk.pass(300)
+    #expect(desk.keeper.quitApps == [quit(browser)])
+    desk.apps = [mail]
+    #expect(desk.pass(1) == .reopen([quit(browser)]))
+}
+
+@Test func aCopyThatAnAgentStartsIsNoUseByTheUser() {
     var desk = Desk()
-    (desk.apps, desk.front, desk.listed) = ([browser, copy, mail], copy.pid, [browser.id])
+    (desk.apps, desk.listed) = ([browser, mail], [browser.id])
+    _ = desk.pass(0)
+    (desk.apps, desk.ofAgents) = ([browser, copy(21), mail], [21])
+    _ = desk.pass(500)
+    #expect(desk.pass(100) == .quit([browser]))
+    // The user looks at what the agent does there.
+    desk.keeper.applicationCameToFront(21, time: desk.time)
+    desk.keeper.applicationCameToFront(mail.pid, time: desk.time + 5)
+    #expect(desk.pass(604) == nil)
+    #expect(desk.pass(1) == .quit([browser]))
+    desk.ofAgents = []
+    #expect(desk.pass(1) == .quit([browser]), "nobody would want the one of the agent back")
+}
+
+@Test func twoCopiesFromTwoPlacesAreBothOpenedAgain() {
+    let beta = copy(21, path: "/Applications/Browser Beta.app")
+    var desk = Desk()
+    (desk.apps, desk.listed) = ([browser, beta, mail], [browser.id])
+    _ = desk.pass(0)
+    #expect(desk.pass(600) == .quit([browser, beta]))
+    desk.keeper.asked([browser, beta], at: closed, time: desk.time)
+    (desk.apps, desk.isNeeded) = ([mail], false)
+    let both = [quit(browser, others: [21]), quit(beta, others: [20])]
+    #expect(desk.pass(400) == .reopen(both))
+    desk.apps = [copy(30_001), mail]
+    _ = desk.pass(1)
+    #expect(desk.keeper.quitApps == [both[1]], "the other one has not opened yet")
+    desk.apps = [copy(30_001), copy(30_002, path: "/Users/someone/Browser.app"), mail]
+    _ = desk.pass(1)
+    #expect(desk.keeper.quitApps == [], "the user has it from another place now")
+}
+
+@Test func aCopyThatIsQuitLaterDoesNotReplaceTheOther() {
+    let beta = copy(21, path: "/Applications/Browser Beta.app")
+    var desk = Desk()
+    (desk.apps, desk.listed, desk.busy) = ([browser, beta, mail], [browser.id], [21])
+    _ = desk.pass(0)
+    _ = desk.pass(600)
+    desk.keeper.asked([browser], at: closed, time: desk.time)
+    (desk.apps, desk.busy) = ([beta, mail], [])
+    #expect(desk.pass(1) == .quit([beta]))
+    desk.keeper.asked([beta], at: closed, time: desk.time)
+    #expect(desk.keeper.quitApps == [quit(browser, others: [21]), quit(beta)])
+}
+
+@Test func afterARestartOnlyWhatWasAskedCountsAsAsked() {
+    var desk = Desk()
+    desk.keeper = RoomKeeper(quitApps: [quit(browser, others: [21])])
+    (desk.apps, desk.front) = ([copy(21), mail], 21)
+    _ = desk.pass(0)
+    desk.front = mail.pid
+    _ = desk.pass(601)
+    #expect(desk.keeper.quitApps == [quit(browser, others: [21])], "the user looked at the other copy")
+    (desk.apps, desk.isNeeded) = ([mail], false)
+    #expect(desk.pass(300) == .reopen([quit(browser, others: [21])]))
+}
+
+@Test func theUseOfOneCopyCountsForTheOthers() {
+    let other = copy(21)
+    var desk = Desk()
+    (desk.apps, desk.front, desk.listed) = ([browser, other, mail], other.pid, [browser.id])
     _ = desk.pass(0)
     #expect(desk.pass(600) == nil, "the panel would say that the app in front is not used")
     desk.front = mail.pid
-    #expect(desk.pass(600) == .quit([browser, copy]))
+    #expect(desk.pass(600) == .quit([browser, other]))
 }
 
 @Test func anAppThatStillAsksWhenCoffeeBarStartsAgainIsKeptInMind() {
@@ -198,18 +282,18 @@ private struct Desk {
 }
 
 @Test func aCopyThatTheUserKeepsDoesNotMakeTheOtherForgotten() {
-    let copy = RunningApp(id: browser.id, name: "Browser", pid: 21)
+    let other = copy(21)
     var desk = Desk()
-    desk.apps = [browser, copy, mail]
+    desk.apps = [browser, other, mail]
     _ = desk.pass(0)
-    #expect(desk.pass(600) == .quit([browser, copy]))
-    desk.keeper.asked([browser, copy], at: closed, time: desk.time)
+    #expect(desk.pass(600) == .quit([browser, other]))
+    desk.keeper.asked([browser, other], at: closed, time: desk.time)
     desk.isNeeded = false
-    desk.keeper.applicationCameToFront(copy.pid, time: desk.time)
+    desk.keeper.applicationCameToFront(other.pid, time: desk.time)
     desk.keeper.applicationCameToFront(mail.pid, time: desk.time)
     _ = desk.pass(600)
     #expect(desk.keeper.quitApps == [quit(browser, pids: [20, 21])], "Browser still asks whether to save")
-    desk.apps = [copy, mail]
+    desk.apps = [other, mail]
     #expect(desk.pass(1) == nil)
     desk.apps = [mail]
     #expect(desk.pass(1) == .reopen([quit(browser, pids: [20, 21])]))
@@ -270,7 +354,7 @@ private struct Desk {
     (desk.apps, desk.isNeeded) = ([mail], false)
     _ = desk.pass(1)
     // The user opened it by hand, so it is another process.
-    desk.apps.append(RunningApp(id: music.id, name: "Music", pid: 11))
+    desk.apps.append(RunningApp(id: music.id, name: "Music", pid: 11, path: music.path))
     #expect(desk.pass(400) == .reopen([quit(browser)]))
     desk.keeper.leaveClosed()
     #expect(desk.keeper.offer == nil && desk.keeper.quitApps.isEmpty)

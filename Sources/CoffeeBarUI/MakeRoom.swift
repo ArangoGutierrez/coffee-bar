@@ -185,11 +185,14 @@ public final class MakeRoom {
         guard !listed.isEmpty || !keeper.isIdle else { return publish() }
         lazy var table = processes.processTable()
         lazy var family = table.family(ofAgents: need.agents)
+        lazy var started = table.startedByAgents(need.agents)
         lazy var awake = wakeful()
         keeper.look(at: applications.runningApplications(), front: applications.frontmostApplicationPID(),
-                    listed: listed, isNeeded: need.isNeeded, isShort: need.isShort, time: now()) { app in
+                    listed: listed, isNeeded: need.isNeeded, isShort: need.isShort, time: now(),
+                    isOfAgent: { started.contains($0.pid) },
+                    isBusy: { app in
             family.contains(app.pid) || !awake.isDisjoint(with: table.descendants(of: app.pid).union([app.pid]))
-        }
+        })
         publish()
     }
 
