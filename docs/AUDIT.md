@@ -37,7 +37,7 @@ five. The hook payloads behind A1 and A2 were captured from Claude Code 2.1.358.
 | A3 | Medium | **`PermissionDenied` is read backwards.** It fires when the auto mode classifier refuses a call, and the agent carries on. The app drops the hold and shows "waiting for permission". | Reproduced |
 | A4 | Medium | **A real permission prompt is invisible.** `Notification` with `permission_prompt` is not wired. The Mac is held for 15 minutes for nobody, and the session never appears under "Waiting on you". | Reproduced |
 | A5 | Medium | **A tool call longer than 15 minutes loses its hold.** `StalePolicy` assumes 600 s is the longest possible call. MCP tools and a raised `BASH_MAX_TIMEOUT_MS` exceed it. | Reproduced |
-| A6 | Medium | An interrupt or an API error sends no `Stop`, so the hold lasts up to 15 minutes after the work ended. `Interrupt` and `StopFailure` exist and are not wired. | Traced |
+| A6 | Medium | An interrupt or an API error sends no `Stop`, so the hold lasts up to 15 minutes after the work ended. `Interrupt` and `StopFailure` exist and are not wired. In a captured run, stopping a running call sent `Interrupt` and neither `PostToolUse` nor `Stop`. | Reproduced |
 | A7 | Medium | Sessions live only in memory. After a relaunch, a long tool call is unheld until its next event. The chosen Serving position is lost too, so Off comes back as Auto. | Reported |
 | A8 | Medium | Time asleep counts as silence. A live session can be retired on wake. | Reported |
 
@@ -124,9 +124,10 @@ that take power or memory the work needs.
 
 ### Why an MCP tool and not only a command
 
-Measured in this session: a sandboxed agent command cannot connect to the ingest socket,
-while the same request outside the sandbox succeeds. A command alone would fail for the
-agents that are configured most carefully.
+Measured with one Claude Code session whose shell commands were sandboxed: an MCP tool
+reached a private unix socket and got its answer, and `curl` to the same socket from the
+shell failed to connect. A command alone would fail for the agents that are configured most
+carefully.
 
 ### Why not SIGSTOP
 
