@@ -66,7 +66,7 @@ private func signBundleScript() -> URL {
     repoRoot().appending(path: "scripts/sign-bundle.sh")
 }
 
-/// A minimal but REAL app bundle carrying the two executables `PRODUCTS` ships.
+/// A minimal but REAL app bundle carrying the executables `PRODUCTS` ships.
 ///
 /// `/bin/echo` rather than a stub file: `codesign` refuses a non-Mach-O, and a
 /// fixture the tool would not accept proves nothing about the tool.
@@ -76,7 +76,7 @@ private func makeFixtureApp(at root: URL) throws {
     try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
 
-    for name in ["coffee-bar", "coffee-bar-probe"] {
+    for name in ["coffee-bar", "coffee-bar-probe", "coffeebar"] {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/echo"),
                                          to: macOS.appending(path: name))
     }
@@ -219,8 +219,8 @@ private func nestedBinaries(of app: URL) throws -> [URL] {
         // ANTI-VACUITY. An empty directory would satisfy the loop below without
         // signing anything, and the fixture is built rather than found.
         let binaries = try nestedBinaries(of: app)
-        #expect(binaries.map { $0.lastPathComponent } == ["coffee-bar", "coffee-bar-probe"],
-                "the fixture no longer carries the two executables PRODUCTS ships: \(binaries)")
+        #expect(binaries.map { $0.lastPathComponent } == ["coffee-bar", "coffee-bar-probe", "coffeebar"],
+                "the fixture no longer carries the executables PRODUCTS ships: \(binaries)")
 
         // Named bug 1 lives here, and nowhere else in this function.
         for binary in binaries {

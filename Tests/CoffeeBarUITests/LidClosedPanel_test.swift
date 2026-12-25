@@ -597,6 +597,10 @@ private func declaredExecutables() throws -> [String] {
         prints "\(ServingModel.lidClosedCommand)" regardless.
         """)
 
+    // The line that gives an agent the tool names this program in the bundle.
+    #expect(products.contains("coffeebar") && ControlSnippet.commandName == "coffeebar",
+            "scripts/build-app.sh bundles \(products.sorted()), without the command agents run")
+
     // A product name the manifest does not declare fails the BUILD, not this
     // check — but it fails it at release time, on the maintainer's machine,
     // after a tag. Catching a typo here costs one comparison.

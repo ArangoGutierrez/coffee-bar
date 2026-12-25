@@ -163,7 +163,7 @@ private func makeFixtureApp(at root: URL) throws {
     try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
 
-    for name in ["coffee-bar", "coffee-bar-probe"] {
+    for name in ["coffee-bar", "coffee-bar-probe", "coffeebar"] {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/echo"),
                                          to: macOS.appending(path: name))
     }
@@ -261,7 +261,7 @@ private struct WithProducedImage: SuiteTrait, TestScoping {
         // set equality for the reason build-app.sh:350 already gives.
         let shipped = try FileManager.default.contentsOfDirectory(
             atPath: mount.appending(path: "CoffeeBar.app/Contents/MacOS").path).sorted()
-        #expect(shipped == ["coffee-bar", "coffee-bar-probe"],
+        #expect(shipped == ["coffee-bar", "coffee-bar-probe", "coffeebar"],
                 "Contents/MacOS holds \(shipped)")
 
         let verify = try run(["hdiutil", "verify", dmg.path])

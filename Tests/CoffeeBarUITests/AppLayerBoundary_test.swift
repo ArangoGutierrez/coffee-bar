@@ -169,8 +169,10 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
+    "Sources/CoffeeBarUI/AgentSetup.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
+    "Sources/CoffeeBarUI/CopyLines.swift",
     "Sources/CoffeeBarUI/FloorSleep.swift",
     "Sources/CoffeeBarUI/FloorSlider.swift",
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
@@ -1051,7 +1053,8 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Both windows draw it, and only where there is a counter.
     for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
-                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)")] {
+                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)"),
+                         ("PreferencesView.swift", "AgentSetup()")] {
         let source = try #require(files.first { $0.lastPathComponent == file })
         #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
                 "\(file) does not show the counter")

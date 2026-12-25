@@ -102,8 +102,8 @@ for bin in "${APP}/Contents/MacOS"/*; do
     fi
     BIN_COUNT=$((BIN_COUNT + 1))
 done
-[ "${BIN_COUNT}" -ge 2 ] \
-    || die "signed ${BIN_COUNT} binary; the bundle should carry coffee-bar and coffee-bar-probe"
+[ "${BIN_COUNT}" -ge 3 ] \
+    || die "signed ${BIN_COUNT} binaries; the bundle should carry coffee-bar, coffee-bar-probe and coffeebar"
 echo "==> signing the bundle"
 codesign --force --options runtime ${TS_FLAG} --sign "${SIGN_IDENTITY}" "${APP}" \
     || die "cannot sign ${APP}"

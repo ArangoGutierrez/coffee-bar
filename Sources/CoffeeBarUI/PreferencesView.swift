@@ -646,6 +646,8 @@ public struct PreferencesView: View {
                     }
                 }
 
+                AgentSetup()
+
                 // Issue #29, and the section that spends this application's one
                 // outbound request.
                 //
