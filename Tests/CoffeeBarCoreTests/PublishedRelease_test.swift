@@ -16,13 +16,13 @@ struct PublishedReleaseTests {
     /// A checkout that announces 9.9.9, and a place that publishes `images`, name to content.
     private func check(latest: String = #"{"version": "9.9.9"}"#, stated: String? = digest,
                        install: String = "", size: String = "5 bytes",
-                       images: [String: String] = [:], curl: String? = nil) throws -> (run: ScriptRun, base: String) {
+                       images: [String: String] = [:], curl: String? = nil, marks: String = "`") throws -> (run: ScriptRun, base: String) {
         try withTemporaryFolder { folder in
             let site = folder.appending(path: "site")
             try FileManager.default.createDirectory(at: site, withIntermediateDirectories: true)
             try Data(latest.utf8).write(to: site.appending(path: "latest.json"))
             try Data(install.utf8).write(to: site.appending(path: "install.html"))
-            let row = stated.map { "| SHA-256 | `\($0)` |\n" } ?? ""
+            let row = stated.map { "| SHA-256 | \(marks)\($0)\(marks) |\n" } ?? ""
             try Data("""
                 # Changelog
 
@@ -112,6 +112,14 @@ struct PublishedReleaseTests {
 
             """)
         #expect(run.status == 1)
+    }
+
+    /// Whoever fills in the digest may leave out the marks around it.
+    @Test func theDigestIsReadWithoutTheMarksAroundIt() throws {
+        let images = ["v9.9.9/coffee-bar-9.9.9.dmg": "image"]
+        #expect(try check(images: images, marks: "").run.output == "published: coffee-bar-9.9.9.dmg matches CHANGELOG.md\n")
+        let longer = try check(stated: Self.digest + "0", images: images, marks: "").run
+        #expect(longer.output == "error: CHANGELOG.md states no SHA-256 for 9.9.9\n")
     }
 
     /// The entry below has a digest, and it belongs to another image.

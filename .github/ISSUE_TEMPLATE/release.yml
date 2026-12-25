@@ -387,6 +387,10 @@ body:
               the table of `CHANGELOG.md`. `pages.yml` refuses to deploy while that
               word is left anywhere.
         - [ ] Set the date of both headings to the day of the release.
+        - [ ] Update every other line that states the version. The test
+              `everyLineThatStatesTheReleaseNamesTheOneInLatestJSON` names each
+              one in `README.md`, `SECURITY.md`, `docs/QUICKSTART.md` and `site/`
+              as soon as `site/latest.json` has the new version.
         - [ ] Update `site/latest.json`. Every installed copy reads it and offers
               the version it names, so `pages.yml` refuses to deploy until the DMG
               of that version is public and has the digest `CHANGELOG.md` states:

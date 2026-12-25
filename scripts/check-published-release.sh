@@ -32,7 +32,7 @@ UNFILLED="$(cd "${ROOT}" && grep -rl 'SET-AT-RELEASE' CHANGELOG.md site | sort |
 STATED="$(awk -v heading="## [${VERSION}]" '
     index($0, "## [") == 1 { inside = (index($0, heading) == 1) }
     inside && /^\| SHA-256 \|/ { print; exit }
-' "${ROOT}/CHANGELOG.md" | sed -nE 's/.*`([0-9a-f]{64})`.*/\1/p')"
+' "${ROOT}/CHANGELOG.md" | tr -d '`' | sed -nE 's/^\| SHA-256 \| *([0-9a-f]{64}) *\|.*/\1/p')"
 [ -n "${STATED}" ] || die "CHANGELOG.md states no SHA-256 for ${VERSION}"
 
 IMAGE="coffee-bar-${VERSION}.dmg"
