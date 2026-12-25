@@ -175,6 +175,12 @@ Neither bundle is notarised. A copy that reaches another Mac carrying
 for this machine either way. `scripts/release-dmg.sh` is what signs, notarises
 and staples a release.
 
+**A release image is built from its own tag.** The script refuses when the tag of
+that version is missing or names another commit, when a tracked file is changed,
+when a new file lies where the build would read it, and when it is handed an app
+built earlier. `NOTARIZE=0` asks none of that. It makes a candidate for a hardware
+test, and nobody should be given one.
+
 **Two executables mean two signatures.** `Contents/MacOS/` holds `coffee-bar` and
 `coffee-bar-probe`, and signing the bundle covers the main executable — a nested
 Mach-O is sealed by the bundle signature but is not itself signed by it. The

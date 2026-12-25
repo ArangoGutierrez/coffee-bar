@@ -132,22 +132,26 @@ body:
     attributes:
       label: Phase 2 — build, sign, notarise
       value: |
-        - [ ] Build the app. Before the tag exists, `git describe` cannot supply
-              the version, so pass it explicitly:
+        - [ ] Hardware acceptance passed on a candidate built from this commit. A
+              candidate needs no tag and is not notarised:
               ```
-              COFFEE_BAR_VERSION=X.Y.Z scripts/build-app.sh
+              NOTARIZE=0 VERSION=X.Y.Z scripts/release-dmg.sh
               ```
-        - [ ] Record the architectures. **Do not assume universal** — v0.1.1
+        - [ ] The signed tag exists on THIS Mac and is not pushed yet (the first
+              step of phase 3). The script builds a release only from the commit
+              its tag names, and refuses any changed file:
+              ```
+              scripts/release-dmg.sh
+              ```
+              It builds, signs, notarises and staples the app, then makes the DMG
+              around the stapled app and does the same for the DMG. If something
+              has to change after this, delete the local tag, commit, tag again and
+              build again. A pushed tag is never moved.
+        - [ ] Record the architectures. **Do not assume universal**: v0.1.1
               shipped `arm64` only, and the notes had to say so:
               ```
               lipo -archs build/CoffeeBar.app/Contents/MacOS/coffee-bar
               ```
-        - [ ] Sign the app, notarise it, and staple it.
-        - [ ] **WARNING: staple the APP before the DMG is rebuilt around it.** A
-              DMG notarised on its own leaves the dragged-out app dependent on an
-              online check.
-        - [ ] Rebuild the DMG around the stapled app, then notarise and staple
-              the DMG.
         - [ ] `notarytool submit --wait` outlives the 10-minute command cap. Run
               it in the background; history is authoritative:
               ```
@@ -240,7 +244,7 @@ body:
         stays wrong until phase 5 merges. Have the phase 5 commit written and
         reviewed BEFORE you tick the push step.
 
-        - [ ] Create the signed, annotated tag:
+        - [ ] Create the signed, annotated tag, before phase 2 builds the image:
               ```
               git tag -s vX.Y.Z -m "vX.Y.Z — <summary>"
               git tag -v vX.Y.Z          # expect: Good "git" signature
