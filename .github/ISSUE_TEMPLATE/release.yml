@@ -372,12 +372,21 @@ body:
               requires the sidebar to be byte-identical everywhere, so a partial
               edit fails that guard as well as the version guard above.
         - [ ] Update or add the DMG download link.
+        - [ ] Update `site/latest.json`. Every installed copy reads it and offers
+              the version it names, so `pages.yml` refuses to deploy until the DMG
+              of that version is public and has the digest `CHANGELOG.md` states:
+              ```
+              scripts/check-published-release.sh
+              ```
+              When the deploy was refused because it came too early, publish the
+              release first and then run the `Pages` workflow again by hand.
         - [ ] **Run the suite by hand before merging the site change.**
-              `.github/workflows/pages.yml` checks only that `site/index.html` is
-              non-empty and that the `DO NOT PUBLISH THIS SECTION` marker is
-              absent. It never runs `swift test`, so `DocsClaims_test.swift` —
-              the guard that reads the page — does not gate the publish. That is
-              how a leaked username reached the live site.
+              `.github/workflows/pages.yml` checks that `site/index.html` is
+              non-empty, that the `DO NOT PUBLISH THIS SECTION` marker is absent
+              and that the announced DMG is public. It never runs `swift test`,
+              so the guard that reads the page, `DocsClaims_test.swift`, does not
+              gate the publish. That is how a leaked username reached the live
+              site.
               ```
               swift test
               ```
