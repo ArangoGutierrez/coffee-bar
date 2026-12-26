@@ -788,7 +788,7 @@ hold in the shipped code, and they are recorded in `docs/ROADMAP.md` under
    that disappears under a hold ends that hold: the watchdog remembers what it
    read last, and restores sleep when the file is gone and the setting is not.
    That memory only ever turns sleep on. Where sleep was turned off already before
-   the hold, it does nothing.
+   the hold, it does nothing while the path is still safe.
 3. The privileged side creates the directory and the file with explicit modes
    (`0700` and `0600`). Neither is left to whichever process created the path
    first.
