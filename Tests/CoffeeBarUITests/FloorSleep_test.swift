@@ -666,18 +666,86 @@ private let lidHoldIsOver = """
     #expect(rig.model.lidHoldEnded == lidHoldIsOver)
 }
 
+private let sleepStayedOff = """
+    The time of lid-closed mode was up, but sleep stayed turned off on this Mac. \
+    To turn sleep on again: sudo pmset -a disablesleep 0
+    """
+private let sleepIsUnread = """
+    The time of lid-closed mode was up, but coffee-bar could not read whether sleep is still turned off.
+    """
+
 @MainActor
-@Test func aLidHoldThatOutlivesItsTimeIsReported() async {
-    // The helper cannot restore sleep, or was switched off under Login Items.
+@Test(arguments: [(true, sleepStayedOff), (nil, sleepIsUnread)] as [(Bool?, String)])
+func aLidHoldThatOutlivesItsTimeIsReportedUntilItIsOver(sleepIsDisabled: Bool?, line: String) async {
+    // The helper cannot restore sleep, or was switched off under Login Items. Named
+    // bug this catches: the line told the user for a day to repair what they had
+    // repaired, and one failed `pmset` after a wake ended the watch without a word.
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: sleepIsDisabled)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
+    rig.clock.advance(121)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded == line })
+
+    rig.flag.set(false)
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded == lidHoldIsOver })
+    let reads = rig.flag.reads
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(!(await waitFor(turns: 5) { rig.flag.reads > reads }))
+}
+
+@MainActor
+@Test func aLidHoldThatNeverEndsIsReportedForADay() async {
     let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
     _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
     rig.clock.advance(121)
     rig.model.refresh()
-    #expect(await waitFor { rig.model.lidHoldEnded != nil })
-    #expect(rig.model.lidHoldEnded == """
-        The time of lid-closed mode was up, but sleep stayed turned off on this Mac. \
-        To turn sleep on again: sudo pmset -a disablesleep 0
-        """)
+    #expect(await waitFor { rig.model.lidHoldEnded == sleepStayedOff })
+    // The second report is about the same thing, so the day goes on.
+    rig.clock.advance(43_200)
+    rig.model.refresh()
+    #expect(await waitFor { rig.flag.reads == 2 })
+    rig.clock.advance(43_201)
+    rig.model.refresh()
+    #expect(rig.model.lidHoldEnded == nil)
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(!(await waitFor(turns: 5) { rig.flag.reads > 2 || rig.model.lidHoldEnded != nil }))
+}
+
+@MainActor
+@Test(arguments: [HelperRevertOutcome.reverted(wasArmed: true), .unanswered("Nobody answered")])
+func aLidHoldThatTheUserEndsAfterItsTimeIsNoLongerReported(answer: HelperRevertOutcome) async throws {
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
+    rig.clock.advance(121)
+    rig.model.refresh()
+    try #require(await waitFor { rig.model.lidHoldEnded == sleepStayedOff })
+    let ended = Task { await rig.model.endLidHold() }
+    try #require(await waitFor { await removal.calls == 1 })
+    rig.flag.set(false)
+    await removal.answerFirst(answer)
+    _ = await ended.value
+    #expect(rig.model.lidHoldEnded == nil)
+}
+
+@MainActor
+@Test func theFloorDoesNotSayThatSleepIsBackWhenItIsNot() async throws {
+    // The helper has nothing armed, and something else keeps sleep turned off.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
+    rig.clock.advance(121)
+    rig.model.refresh()
+    try #require(await waitFor { rig.model.lidHoldEnded == sleepStayedOff })
+    rig.reader.set(source: .battery, percent: 10)
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.answerFirst(.reverted(wasArmed: false))
+    #expect(!(await waitFor(turns: 20) { rig.model.lidHoldEnded != sleepStayedOff }))
 }
 
 @MainActor

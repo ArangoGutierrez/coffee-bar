@@ -2414,7 +2414,9 @@ public final class ServingModel {
     /// mode starts again, or for a day: whoever shut the lid reads it much later.
     public private(set) var lidHoldEnded: String?
     private var lidHoldEndedAt: TimeInterval?
-    /// When a hold that this app armed is over, while nothing says that it is.
+    /// When a hold that this app armed is over, while nothing says that it is. With a
+    /// line in `lidHoldEnded` at the same time, that line is about a hold whose time
+    /// was up and that did not end.
     private var lidHoldDeadline: TimeInterval?
     /// When the Mac may be asked again whether the hold is over. `pmset` runs as a child.
     private var nextLidHoldCheck: TimeInterval = 0
@@ -2444,7 +2446,7 @@ public final class ServingModel {
             let reason = Self.sentence(given)
             switch sleepIsOff {
             case false?:
-                lidHoldDeadline = nil
+                forgetLidHold()
                 return "The Mac sleeps when you close the lid. But the helper did not confirm it: \(reason)"
             case true?: return "Lid-closed mode did not end: \(reason) Try again. \(Self.turnSleepOn)"
             case nil: return "Lid-closed mode did not end: \(reason) \(unread)"
@@ -2455,12 +2457,20 @@ public final class ServingModel {
     /// `revert`, asked by the user. What they end is no news to them, also while the
     /// answer is on its way.
     private func endingLidHold(_ revert: () async -> HelperRevertOutcome) async -> HelperRevertOutcome {
-        let deadline = lidHoldDeadline
+        let (deadline, line) = (lidHoldDeadline, lidHoldEnded)
         lidHoldDeadline = nil
         let outcome = await revert()
-        if case .reverted = outcome { return outcome }
-        lidHoldDeadline = deadline
+        // A line that came meanwhile is news all the same.
+        if lidHoldEnded == line { lidHoldDeadline = deadline }
+        if case .reverted = outcome { forgetLidHold() }
         return outcome
+    }
+
+    /// The user ended the hold, so nothing about it is news any more.
+    private func forgetLidHold() {
+        guard lidHoldDeadline != nil else { return }
+        lidHoldDeadline = nil
+        lidHoldEnded = nil
     }
 
     /// Notices a lid hold that ended without this app. The Mac says that it did, and
@@ -2474,16 +2484,15 @@ public final class ServingModel {
         Task { [weak self, sleepHold] in
             let isOff = try? await sleepHold.sleepIsDisabled()
             guard let self, lidHoldDeadline == deadline else { return }
+            if isOff == false { return announce(Self.lidHoldIsOver) }
             // The helper looks every few seconds, so it gets a minute.
-            let isLate = monotonicNow() >= deadline + 60
-            switch isOff {
-            case false?: announce(Self.lidHoldIsOver)
-            case true?:
-                guard isLate else { return }
-                announce("The time of lid-closed mode was up, but sleep stayed turned off on this Mac. "
-                         + Self.turnSleepOn)
-            case nil: if isLate { lidHoldDeadline = nil }
-            }
+            guard monotonicNow() >= deadline + 60 else { return }
+            let line = "The time of lid-closed mode was up, but " + (isOff == nil
+                ? "coffee-bar could not read whether sleep is still turned off."
+                : "sleep stayed turned off on this Mac. " + Self.turnSleepOn)
+            // The deadline stays, so the Mac is asked until this is no longer true.
+            if lidHoldEnded == nil { lidHoldEndedAt = monotonicNow() }
+            lidHoldEnded = line
         }
     }
 
@@ -2635,7 +2644,7 @@ public final class ServingModel {
             return .refused(Self.sleepUnreadableRefusal(error))
         }
         // The hold is over, also when the helper did not answer.
-        lidHoldDeadline = nil
+        forgetLidHold()
 
         do {
             try removal.unregisterHelper()
@@ -3002,7 +3011,10 @@ public final class ServingModel {
     /// `FloorSleepGate` decides it. Unknown power releases and never sleeps.
     private func reconcileSafety() {
         guard floorSleep != nil else { return }
-        if let ended = lidHoldEndedAt, monotonicNow() - ended > 86_400 { lidHoldEnded = nil }
+        if lidHoldEnded != nil, let ended = lidHoldEndedAt, monotonicNow() - ended > 86_400 {
+            lidHoldEnded = nil
+            lidHoldDeadline = nil
+        }
         let floor = reading.source == .battery && reading.percent.map { $0 <= controller.floorInForce } == true
         let condition: SafetyCondition = floor ? .floor : (reading.isKnown ? .normal : .unknown)
         if condition != safetyCondition {
@@ -3066,7 +3078,9 @@ public final class ServingModel {
             // Whatever became of this attempt meanwhile: the hold is gone. The helper
             // has a floor of its own and looks more often, so it is mostly the one that
             // ended it, and has nothing left to end when it is asked.
-            if case .reverted(let wasArmed) = outcome, wasArmed || self?.lidHoldDeadline != nil {
+            // Unless its time was up and sleep stayed off, which the panel says already.
+            let isExpected = self?.lidHoldDeadline != nil && self?.lidHoldEnded == nil
+            if case .reverted(let wasArmed) = outcome, wasArmed || isExpected {
                 self?.announce(wasArmed ? ended : Self.lidHoldIsOver)
             }
             self?.finishSafetyRevert(outcome, attempt: attempt)
