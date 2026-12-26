@@ -452,8 +452,11 @@ public struct WatchdogService: Sendable {
     public func evaluate(now: Date,
                          monotonicNow: TimeInterval,
                          lastHeartbeat: Date? = nil) throws -> WatchdogDecision {
-        try reader.withTransaction {
+        try locked {
             try evaluateLocked(now: now, monotonicNow: monotonicNow, lastHeartbeat: lastHeartbeat)
+        } orUnsafe: { refusal in
+            try restoreWithoutLock(after: refusal)
+            return .revert(.journalRefused)
         }
     }
 
@@ -568,7 +571,46 @@ public struct WatchdogService: Sendable {
     /// Returns whether anything was armed.
     @discardableResult
     public func revertNow() throws -> Bool {
-        try reader.withTransaction { try revertLocked() }
+        try locked { try revertLocked() } orUnsafe: { refusal in
+            try restoreWithoutLock(after: refusal)
+            return true
+        }
+    }
+
+    /// Runs `body` under the journal's lock. `orUnsafe` answers when there can be
+    /// no lock at all, because the path or the lock file is not to be trusted. It
+    /// never answers for an error of `body`, nor for a lock that somebody holds.
+    private func locked<T>(_ body: () throws -> T,
+                           orUnsafe: (any Error) throws -> T) throws -> T {
+        var isLocked = false
+        do {
+            return try reader.withTransaction {
+                isLocked = true
+                return try body()
+            }
+        } catch JournalTransactionError.busy {
+            throw JournalTransactionError.busy
+        } catch where !isLocked {
+            return try orUnsafe(error)
+        }
+    }
+
+    /// Ends a hold whose path became unsafe while it was armed.
+    ///
+    /// Every limit of a hold is behind the lock, so refusing the path and stopping
+    /// there left the Mac awake for good, also after a reboot. Putting sleep back
+    /// needs no lock: `arm` refuses the same path, and an `arm` that was already
+    /// past that check is undone by the next tick.
+    ///
+    /// Nothing in the directory is trusted or touched. The journal stays as
+    /// evidence, and the setting goes to `false` and not to the recorded value.
+    /// Throws `refusal` when there is nothing to restore, so the fault keeps being
+    /// reported on every tick until somebody repairs the path.
+    private func restoreWithoutLock(after refusal: any Error) throws {
+        let isArmed = (try? reader.journalNodeExists()) ?? true
+        guard isArmed, (try? power.isEnabled()) != false else { throw refusal }
+        try power.set(false)
+        notifier.notify("cannot trust the path of the journal, so restored sleep: \(refusal)")
     }
 
     private func revertLocked() throws -> Bool {

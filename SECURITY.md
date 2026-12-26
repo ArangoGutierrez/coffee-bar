@@ -775,7 +775,8 @@ hold in the shipped code, and they are recorded in `docs/ROADMAP.md` under
 2. The helper refuses a journal whose ownership or mode does not match
    expectation. With a safe transaction lock, it quarantines the journal and
    restores the safe value described below. If the directory or lock is unsafe,
-   it preserves the journal, reports the fault, and requires path repair.
+   it also restores normal sleep, which needs no lock. It then leaves the journal
+   where it is, and refuses to arm again until the path is repaired.
 3. The privileged side creates the directory and the file with explicit modes
    (`0700` and `0600`). Neither is left to whichever process created the path
    first.
