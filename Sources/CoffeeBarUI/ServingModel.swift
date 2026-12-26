@@ -1182,8 +1182,9 @@ public final class ServingModel {
     /// When the floor puts the Mac to sleep. The numbers come from the rule, so
     /// the sentence cannot promise a wait that the rule does not keep.
     private nonisolated static let floorSleepRule =
-        "If nobody has used the Mac for \(Int(FloorSleepGate.requiredIdle / 60)) minutes, "
-        + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep."
+        "In Auto and On, if nobody has used the Mac for \(Int(FloorSleepGate.requiredIdle / 60)) minutes, "
+        + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep, "
+        + "also when another app asks to stay awake."
 
     /// Under the floor's slider in Preferences.
     nonisolated static let floorSleepNote =
@@ -1655,6 +1656,7 @@ public final class ServingModel {
         // as `false` — see `SettingsStoring`.
         self.holdDisplayAwakeStorage =
             settings.bool(forKey: SettingsKey.holdDisplayAwake) ?? false
+        self.sleepsAtFloorStorage = settings.bool(forKey: SettingsKey.sleepsAtFloor) ?? true
         // Read once, here, for the reason above. `?? BatteryFloor.default` is
         // the product's documented floor, and the `??` is load bearing: a key
         // nobody wrote reads as `nil` here rather than as 0, and a 0 floor
@@ -2065,6 +2067,19 @@ public final class ServingModel {
     /// The backing store for `quietEverythingElse`, seeded from the settings in
     /// `init`. Private, for the reason `holdDisplayAwakeStorage` is.
     private var quietEverythingElseStorage: Bool
+
+    /// Whether the battery floor may put an idle Mac to sleep. Off does not touch
+    /// what the floor releases.
+    public var sleepsAtFloor: Bool {
+        get { sleepsAtFloorStorage }
+        set {
+            sleepsAtFloorStorage = newValue
+            settings.setBool(newValue, forKey: SettingsKey.sleepsAtFloor)
+            refresh()
+        }
+    }
+    private var sleepsAtFloorStorage: Bool
+    nonisolated static let floorSleepLabel = "Put an idle Mac to sleep at the battery floor"
 
     /// What the quiet-others control is CALLED.
     ///
@@ -3016,6 +3031,14 @@ public final class ServingModel {
     /// Only `reconcileSafety` calls it, straight after a power reading.
     private func considerFloorSleep() {
         guard let floorSleep, safetyCondition == .floor, !safetyRevertWaiting else { return }
+        // Off leaves the Mac alone. But an On click that the floor ended can land
+        // on Off, and nobody chose that for a Mac kept awake until now.
+        guard sleepsAtFloorStorage, controller.intent != .stop || controller.cancelledServe != nil else {
+            floorGate.end()
+            hideFloorWarning()
+            sleepError = nil
+            return
+        }
         switch floorGate.evaluate(now: monotonicNow(), inputAge: floorSleep.input.secondsSinceInput()) {
         case .wait:
             hideFloorWarning()

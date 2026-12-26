@@ -595,11 +595,12 @@ policy:
   floor above. That check is guarded by `inputs.onBattery` and sits at rung 5 of
   `WatchdogDecision.decide`, one rung ABOVE the TTL, so it ends a hold whatever
   the TTL says — the hazardous case, a closed machine in a bag, normally runs on
-  battery and is bounded by charge rather than by time. **A charge nobody can
-  read ends the hold too.** When the capacity keys are missing or report a
+  battery and is bounded by charge rather than by time. **A charge that nobody can
+  read for longer than a minute ends the hold too.** When the capacity keys are missing or report a
   maximum of zero, `SystemPowerReader` yields a nil percentage, and a floor
   cannot be enforced against that. The rung above the floor reverts instead, and
-  `unknownBatteryEndsTheHold` pins it. Until 0.4.0 that input kept holding, which
+  `unknownBatteryEndsTheHold` pins it. The minute is `SteadyPowerReader`'s: one lost reading
+  counts as the last good one. Until 0.4.0 that input kept holding, which
   left the TTL as the only bound on a machine whose battery reporting was broken.
   On AC it is the TTL,
   and nothing else in the ordinary course; a thermal abort and a reboot remain.

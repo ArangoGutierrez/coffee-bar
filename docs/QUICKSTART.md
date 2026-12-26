@@ -750,6 +750,7 @@ frontmost.
 | Display | Preferences | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Preferences | How much battery a hold may spend. |
 | The list under Focus | Preferences | Which apps coffee-bar may offer to quit or slow down. Empty until you add one. |
+| Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
 | Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
@@ -758,16 +759,22 @@ On battery, coffee-bar does not hold at or below 15%. It releases its holds at
 once and asks the helper to restore Coffee Bar's lid setting. This applies in
 Off, Auto, and On.
 
-At the battery floor it also puts the Mac to sleep, but only when nobody is
-there. After 5 minutes without a key press or a pointer move it shows a
+At the battery floor it also puts the Mac to sleep, in Auto and On, but only when
+nobody is there. After 5 minutes without a key press or a pointer move it shows a
 60-second countdown in the top right corner, then asks macOS to sleep, even if
 another app has a wake assertion. Press a key or move the pointer to cancel. The
 button in the window puts it off for 15 minutes and keeps nothing awake. After a
 wake, the 5 minutes start again. coffee-bar learns how long ago the last input
 was and nothing about what it was, so macOS asks you for no permission.
 
+**Put an idle Mac to sleep at the battery floor** in Preferences turns this off.
+The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than
+that, so look at your number when you update: an idle Mac now goes to sleep there.
+
 macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
-again. Missing battery data releases holds without asking for sleep. A failed
+again. When the battery cannot be read, the last good reading counts for up to a
+minute. After that coffee-bar releases its holds, On goes back to Auto or Off, and
+it does not ask for sleep. A failed
 helper call has a bounded wait and does not hold up the countdown. While another
 user is on the screen, coffee-bar cannot tell whether anybody is there, so it
 releases its holds and does not ask for sleep.

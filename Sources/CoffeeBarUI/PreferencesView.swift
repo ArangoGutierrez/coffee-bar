@@ -143,6 +143,7 @@ public struct PreferencesView: View {
                         .monospacedDigit()
                 }
 
+                Toggle(ServingModel.floorSleepLabel, isOn: $model.sleepsAtFloor)
                 Text(ServingModel.floorSleepNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)

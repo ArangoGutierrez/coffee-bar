@@ -85,9 +85,11 @@ private final class SpyHolder: AssertionHolding, @unchecked Sendable {
     func release() { lock.lock(); held = false; lock.unlock() }
 }
 
-private struct NoSettings: SettingsStoring {
-    func bool(forKey key: String) -> Bool? { nil }
-    func setBool(_ value: Bool, forKey key: String) {}
+private final class NoSettings: SettingsStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var switches: [String: Bool] = [:]
+    func bool(forKey key: String) -> Bool? { lock.withLock { switches[key] } }
+    func setBool(_ value: Bool, forKey key: String) { lock.withLock { switches[key] = value } }
     func integer(forKey key: String) -> Int? { nil }
     func setInteger(_ value: Int, forKey key: String) {}
     func stringArray(forKey key: String) -> [String]? { nil }
@@ -158,6 +160,7 @@ private final class FloorRig {
     let input: FakeInput
     let sleep = SleepRequestSpy()
     let window = RecordingWarning()
+    let settings = NoSettings()
     let holder = SpyHolder()
     let flag: FakeSleepFlag
     let reader: FakeReader
@@ -178,7 +181,7 @@ private final class FloorRig {
             floorSleep: FloorSleep(sleep: sleep, input: input, warning: window),
             health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
             registration: StubRegistration(active: helperIsActive), removal: removal,
-            sleepHold: flag, settings: NoSettings(), monotonicNow: { clock.read() }, awakeNow: { clock.read() },
+            sleepHold: flag, settings: settings, monotonicNow: { clock.read() }, awakeNow: { clock.read() },
             safetyTimeout: safetyTimeout)
     }
 
@@ -316,12 +319,73 @@ private final class FloorRig {
 }
 
 @MainActor
-@Test func offIsTreatedLikeEveryOtherPosition() {
+@Test func offNeverSleepsTheMac() {
+    // Named bug this catches: "Off" put the Mac to sleep under somebody's
+    // `caffeinate make`, at a floor they had set to stop coffee-bar's own holds.
     let rig = FloorRig()
     rig.model.intent = .stop
+    rig.run(3_600)
+    #expect(rig.window.shown.isEmpty)
+    #expect(rig.sleep.requests == 0)
+
+    rig.model.intent = .auto
     rig.run(61)
-    #expect(rig.window.shown.first?.secondsRemaining == 60)
     #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func turningOffDuringTheCountdownClosesTheWindow() {
+    let rig = FloorRig()
+    rig.run(30)
+    #expect(rig.window.current != nil)
+    rig.model.intent = .stop
+    #expect(rig.window.current == nil)
+    rig.run(120)
+    #expect(rig.sleep.requests == 0)
+}
+
+@MainActor
+@Test func anOnClickThatTheFloorEndsFromOffStillSleepsTheMac() {
+    // The user asked for On, and the floor put the control back on Off. Nobody
+    // chose Off for a Mac that coffee-bar kept awake down to its floor.
+    let rig = FloorRig(percent: 80)
+    rig.model.intent = .stop
+    rig.model.intent = .serve
+    rig.model.refresh()
+    #expect(rig.model.isServing)
+    rig.reader.set(source: .battery, percent: 15)
+    rig.run(91)
+    #expect(rig.model.intent == .stop)
+    #expect(rig.sleep.requests == 1)
+}
+
+@MainActor
+@Test func theSwitchStopsTheSleepAndNotTheRelease() {
+    let rig = FloorRig(percent: 80)
+    #expect(rig.model.sleepsAtFloor, "the floor protects a laptop that was left alone, unless somebody says no")
+    rig.model.intent = .serve
+    rig.reader.set(source: .battery, percent: 10)
+    rig.run(60)
+    #expect(rig.window.current != nil)
+
+    rig.model.sleepsAtFloor = false
+    #expect(rig.window.current == nil)
+    #expect(rig.settings.bool(forKey: SettingsKey.sleepsAtFloor) == false)
+    rig.run(3_600)
+    #expect(rig.sleep.requests == 0)
+    #expect(!rig.holder.isHeld)
+}
+
+@MainActor
+@Test func theSwitchIsRememberedAndItsKeyNeverChanges() {
+    #expect(SettingsKey.sleepsAtFloor == "sleepsAtFloor")
+    let settings = NoSettings()
+    settings.setBool(false, forKey: "sleepsAtFloor")
+    let model = ServingModel(
+        holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80), floorSleep: nil,
+        health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
+        registration: StubRegistration(active: false), removal: SuspendedRevert(), settings: settings)
+    #expect(!model.sleepsAtFloor)
 }
 
 @MainActor
@@ -333,6 +397,8 @@ private final class FloorRig {
     #expect(FloorSleepWarning.explanation.contains("coffee-bar"))
     #expect(FloorSleepWarning.explanation.contains("battery floor"))
     #expect(FloorSleepWarning.explanation.contains("Press a key"))
+    // Somebody whose `caffeinate` runs has asked for the opposite.
+    #expect(FloorSleepWarning.explanation.contains("also when another app keeps it awake"))
 }
 
 // MARK: - The real input reading

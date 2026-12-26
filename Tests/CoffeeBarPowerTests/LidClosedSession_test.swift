@@ -2408,6 +2408,8 @@ private struct UnsafePathHold {
             notifier: notifier, environment: FakeEnvironment())
     }
 
+    // The gap SECURITY.md "One gap stays open on purpose" names: a directory the
+    // store did not create.
     func openDirectory() throws {
         try FileManager.default.setAttributes([.posixPermissions: 0o777],
                                               ofItemAtPath: url.deletingLastPathComponent().path)
