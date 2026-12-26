@@ -133,6 +133,13 @@ private let ingestPathEntries = [
     "Sources/CoffeeBarIngest/SocketHolders.swift",
 ]
 
+/// Outside of that target, the two files that hold a message of token counts before
+/// anything is taken out of it. Such a message carries the address of the account.
+private let tokenMessageEntries = [
+    "Sources/CoffeeBarCore/OTLPMetrics.swift",
+    "Sources/CoffeeBarUI/TokenTap.swift",
+]
+
 /// Where a value could leave this process as text.
 ///
 /// A denylist, and the second line of defence rather than the first — see the
@@ -663,7 +670,7 @@ private func ingestPathEntriesFound() throws -> [String] {
     // writes every Stop payload verbatim to the unified log — and all 383
     // checks stayed green, `PrivacyBoundary_test` among them, because the line
     // names no forbidden field and the bytes never become a typed property.
-    let files = try ingestPathSources()
+    let files = try ingestPathSources() + tokenMessageEntries.map { packageRoot.appending(path: $0) }
 
     // Anchored on the file the finding is about. A scan that reached the wrong
     // directory, or nothing at all, satisfies every check below.

@@ -83,7 +83,12 @@ private final class Desk: RunningApplicationsProviding, AppControlling, QuitApps
     func save(_ apps: [QuitApp]) throws {}
 }
 
-private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 }
+private final class Clock: @unchecked Sendable {
+    var now: TimeInterval = 10_000
+    /// How much of `now` the Mac slept through.
+    private(set) var slept: TimeInterval = 0
+    func sleep(_ seconds: TimeInterval) { now += seconds; slept += seconds }
+}
 
 @MainActor private final class Bench {
     let reader = Reader(), holder = Holder(), listener = Listener(), settings = Settings()
@@ -98,7 +103,7 @@ private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 
                         pause: {})
         model = ServingModel(holder: holder, reader: reader, health: Hooks(), settings: settings,
                              listener: listener, now: { Date(timeIntervalSince1970: clock.now) },
-                             monotonicNow: { clock.now }, awakeNow: { clock.now },
+                             monotonicNow: { clock.now }, awakeNow: { clock.now - clock.slept },
                              room: room, processes: processes, machine: Machine())
     }
 
@@ -248,6 +253,26 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.model.refresh()
     #expect(!bench.model.isServing)
     #expect(bench.status.leases.isEmpty)
+}
+
+@Test @MainActor func theTimeOfARequestRunsWhileTheMacSleeps() throws {
+    // Named bug this catches: on the clock that stops with the Mac, a request goes
+    // on past the time that its caller and the panel were told.
+    let bench = Bench()
+    _ = bench.model.answer(try ask(for: 600))
+    bench.clock.sleep(540)
+    #expect(bench.status.leases.map(\.secondsLeft) == [60])
+    bench.clock.sleep(60)
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.status.leases.isEmpty)
+
+    _ = bench.model.answer(try ask("b"))
+    bench.model.revokeLease("b")
+    bench.clock.sleep(3_540)
+    #expect(bench.model.answer(try ask("c")) == .refused(.paused, seconds: 60))
+    bench.clock.sleep(60)
+    #expect(bench.model.answer(try ask("c")) == .granted(id: "c", seconds: 600, lidCausesSleep: true))
 }
 
 @Test @MainActor func anExtensionIsAnsweredWithTheTimeThatIsLeft() throws {

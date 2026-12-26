@@ -129,8 +129,8 @@ private actor TimeoutGate {
 }
 
 @MainActor
-private func waitFor(_ predicate: @MainActor () async -> Bool) async -> Bool {
-    for _ in 0..<200 {
+private func waitFor(turns: Int = 200, _ predicate: @MainActor () async -> Bool) async -> Bool {
+    for _ in 0..<turns {
         if await predicate() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }
@@ -416,8 +416,15 @@ private final class FloorRig {
     #expect(SystemInputAge.age(400, session: nil) == nil)
 }
 
-@Test func theRealReadingIsATimeOrNothing() {
-    guard let age = SystemInputAge().secondsSinceInput() else { return }
+/// Whether the login session that runs the tests is the one on the screen.
+private let isOnTheScreen = (CGSessionCopyCurrentDictionary() as? [String: Any])?[
+    "kCGSSessionOnConsoleKey"] as? Bool == true
+
+@Test(.enabled(if: isOnTheScreen, "no login session of this user is on the screen"))
+func theRealReadingIsATime() throws {
+    // Named bug this catches: a reading that never answers. `FloorSleepGate` waits
+    // on `nil`, so the floor would never warn and never put the Mac to sleep.
+    let age = try #require(SystemInputAge().secondsSinceInput())
     #expect(age.isFinite && age >= 0)
 }
 
@@ -668,6 +675,29 @@ func theUserCanEndALidHoldAndReadsWhatCameOfIt(
     rig.clock.advance(61)
     rig.model.refresh()
     #expect(await waitFor { await removal.calls == 1 }, "the helper was not asked again")
+}
+
+@MainActor
+@Test func aHelperThatAgreedIsAskedAgainAfterFiveMinutes() async throws {
+    // The user can arm the mode again while the charge is still under the floor.
+    let removal = SuspendedRevert()
+    let rig = FloorRig(idleFor: 0, helperIsActive: true, removal: removal)
+    var completions = 0
+    rig.model.onSafetyCompletion = { completions += 1 }
+    rig.model.refresh()
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.completeFirst()
+    try #require(await waitFor { completions == 1 })
+
+    rig.input.touch()
+    rig.clock.advance(299)
+    rig.model.refresh()
+    // A request that was made is there within a few turns.
+    #expect(!(await waitFor(turns: 20) { await removal.calls == 1 }), "asked again before its time")
+    rig.input.touch()
+    rig.clock.advance(1)
+    rig.model.refresh()
+    #expect(await waitFor { await removal.calls == 1 }, "a mode armed after the release was never ended")
 }
 
 // MARK: - The power reading changes under a revert
