@@ -773,7 +773,17 @@ private func waitUntilNothingAnswers(at path: String) {
     let collected = Collected()
     let second = UnixSocketIngestListener(socketPath: sandbox.path)
     defer { second.stop() }
-    try second.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+    // `stop()` gives back the socket first and the lock a moment later, on the main queue.
+    // The app meets that when it reopens a listener at once, and starts it again.
+    var refusal: (any Error)?
+    pump(until: {
+        do {
+            try second.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+            refusal = nil
+        } catch { refusal = error }
+        return refusal == nil
+    })
+    if let refusal { throw refusal }
     try requireReady(second)
 
     #expect(try post(#"{"hook_event_name":"Stop","session_id":"second"}"#,
