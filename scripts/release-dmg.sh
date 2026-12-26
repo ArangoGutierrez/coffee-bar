@@ -128,19 +128,21 @@ attach() {
     [ -n "${DEV}" ]
 }
 
-# Spotlight or another reader can hold a fresh volume for a moment, and `hdiutil` gives
-# up at once: "couldn't eject - Resource busy". The volume has left its mountpoint by
-# then, so only the device can be ejected at the next try. Without -force, which could
-# lose what was written last.
-detach() {
+# retry COMMAND...: for about ten seconds. Spotlight or another reader can hold a fresh
+# volume for a moment, and `hdiutil` gives up at once: "Resource busy".
+retry() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        if hdiutil detach "${DEV}" >/dev/null; then
-            DEV=""
-            return 0
-        fi
+        if "$@" >/dev/null; then return 0; fi
         sleep 1
     done
     return 1
+}
+
+# The volume can have left its mountpoint after a try that failed, so only the device
+# can be ejected at the next one. Without -force, which could lose what was written last.
+detach() {
+    retry hdiutil detach "${DEV}" || return 1
+    DEV=""
 }
 
 # --- 1. the bundle ----------------------------------------------------------
@@ -247,7 +249,7 @@ command cp "${ICON_SRC}" "${STAGE}/.VolumeIcon.icns" || die "cannot stage the vo
 # a source folder with the bit set produces a volume with it clear. The flag has
 # to be set on the MOUNTED volume, which means a read-write image first.
 RW="${WORK}/rw.dmg"
-hdiutil create -volname "${VOLNAME}" -srcfolder "${STAGE}" -ov -format UDRW "${RW}" >/dev/null \
+retry hdiutil create -volname "${VOLNAME}" -srcfolder "${STAGE}" -ov -format UDRW "${RW}" \
     || die "hdiutil create failed"
 
 mkdir -p "${MNT}"
