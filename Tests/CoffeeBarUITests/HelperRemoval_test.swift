@@ -730,6 +730,11 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
         can read it.
         """)
 
+    // The way to end a hold and keep the helper. Without it the only control that
+    // ends lid-closed mode uninstalls it.
+    #expect(gated.block.contains("Button(ServingModel.endLidHoldLabel)"))
+    #expect(gated.block.contains("helperStatus = await model.endLidHold()"))
+
     // The ARM button must NOT have been swept into the same condition. Gating it
     // on an existing registration is how the button that CREATES one becomes
     // unreachable, and it is a plausible way to write this change that no

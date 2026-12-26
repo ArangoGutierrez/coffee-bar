@@ -342,6 +342,10 @@ public struct PreferencesView: View {
                             // enabling this control safe: the branch above ends
                             // at the pasteboard, and this branch is closed to
                             // an unavailable build twice over.
+                            if let refusal = model.lidHoldRefusal() {
+                                helperStatus = refusal
+                                return
+                            }
                             armingInFlight = true
                             Task {
                                 let outcome = await model.afterReadingTheMac(
@@ -401,6 +405,15 @@ public struct PreferencesView: View {
                     // land while the other is in flight is how a helper gets
                     // unregistered between the register and the arm.
                     if model.registeredHelperIsActive {
+                        Button(ServingModel.endLidHoldLabel) {
+                            removalInFlight = true
+                            Task {
+                                helperStatus = await model.endLidHold()
+                                removalInFlight = false
+                            }
+                        }
+                        .disabled(armingInFlight || removalInFlight)
+
                         Button(ServingModel.removeHelperLabel) {
                             removalInFlight = true
                             Task {
@@ -416,7 +429,12 @@ public struct PreferencesView: View {
                 // The availability sentence always, the outcome only once there
                 // has been one. An empty line would read as "nothing happened",
                 // which is a claim this window cannot make about a root daemon.
-                Text(helperStatus ?? helperAvailability.explanation)
+                Text(helperStatus ?? model.lidHoldEnded ?? helperAvailability.explanation)
+                    // "Armed for 4 hours" is the answer to a click, and not true
+                    // any more once coffee-bar ended the hold.
+                    .onChange(of: model.lidHoldEnded) { _, ended in
+                        if ended != nil { helperStatus = nil }
+                    }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

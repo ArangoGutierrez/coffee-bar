@@ -1248,19 +1248,25 @@ public final class ServingModel {
     /// `aReleasedHoldFromOffNamesOffNotAuto` was added. Measured, not assumed.
     /// A third sentence here needs a third check.
     public var suppressionAdvisory: String? {
-        if suppression == .unknownPower { return "Power status is unavailable. coffee-bar released its hold." }
-        guard case .batteryFloor(let percent, let floor) = suppression else { return nil }
-        let reason = "At \(percent)% — coffee-bar does not hold at or below \(floor)%."
+        let reason: String
+        switch suppression {
+        case .batteryFloor(let percent, let floor):
+            reason = "At \(percent)% — coffee-bar does not hold at or below \(floor)%."
+        case .unknownPower:
+            reason = "coffee-bar cannot read the battery, so it holds nothing now."
+        case nil:
+            return nil
+        }
 
         switch cancelledServe {
         case nil:
             // Situation B stops here, with the line it has always had.
             return reason
         case .refused(let landed):
-            return reason + " Your On click was refused, so the control is back on "
+            return reason + " The hold you asked for was refused, so the control is back on "
                  + "\(Self.label(for: landed))."
         case .released(let landed):
-            return reason + " coffee-bar released the hold from your On click, "
+            return reason + " coffee-bar released the hold you asked for, "
                  + "so the control is back on \(Self.label(for: landed))."
         }
     }
@@ -1824,6 +1830,10 @@ public final class ServingModel {
             refresh()
         }
     }
+
+    /// Whether the panel offers the timed hold. Not under On, which has no end: a
+    /// click that reads like more would give it one.
+    var offersManualHold: Bool { controller.intent != .serve }
 
     /// A bounded hold for apps that cannot send task events. Power safety still applies.
     public func startManualHold(for duration: TimeInterval = HoldController.defaultManualHoldDuration) {
