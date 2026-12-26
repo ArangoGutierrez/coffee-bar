@@ -93,13 +93,14 @@ public enum SessionHub {
     /// in, as `claude --resume` in a second window does.
     ///
     /// Only that process can say that its work is over, so the event is not even
-    /// noted: an idle second window must not vouch for a call of the first one.
+    /// noted: an idle second window must not vouch for a call of the first one. A
+    /// second window that sent the newest event is the one that works.
     private static func isAnotherWindow(_ event: HookEvent, by transition: Transition,
                                         than session: AgentSession) -> Bool {
         guard transition.state == .starting || transition.state == .done,
               !session.state.isOver, session.processIsConfirmed,
               let process = event.process else { return false }
-        return process != session.process
+        return process != session.process && process != session.newestProcess
     }
 
     /// Whether this is the second copy of a start. It must not drop the work that
@@ -282,6 +283,7 @@ public enum SessionHub {
         if startsAfresh {
             // It came back, and maybe in another process.
             (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
+            session.newestProcess = nil
         }
         if let process = event.process { session.note(process) }
 
@@ -306,7 +308,10 @@ public enum SessionHub {
 
         // What is open then belongs to a subagent, and the count was reported.
         let isLate = transition.isReminder && before.turnIsOver
-        if startsAfresh || transition.startsTurn { session.turnIsOver = false }
+        // With nothing in the background there is no subagent, so a call that opens
+        // is a turn that began without a prompt.
+        let opensOwnCall = transition.calls == .opens && before.backgroundTasks == 0
+        if startsAfresh || transition.startsTurn || opensOwnCall { session.turnIsOver = false }
         if transition.state == .awaitingInput { session.turnIsOver = true }
 
         switch isLate ? .unchanged : transition.calls {

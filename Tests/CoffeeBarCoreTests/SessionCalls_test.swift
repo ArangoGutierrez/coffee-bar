@@ -155,6 +155,18 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
     #expect(!out.backgroundIsGuess)
 }
 
+@Test func anIdlePromptEndsACallThatNoBackgroundWorkCanHaveOpened() throws {
+    // Named bug this catches: a turn that starts without a prompt, over nothing in
+    // the background. Its call is the agent's own, so after Esc the idle prompt has
+    // to close it. It read as a subagent's, and held the Mac for four hours.
+    let ended = try apply(recorded("interrupt.json"), to: midTurn(backgroundTasks: 0), awake: 600)
+    let busy = try apply(call("PreToolUse", "own"), to: ended, awake: 620)
+    #expect(busy.openCalls == ["own"])
+    let out = try apply(recorded("notification-idle-prompt.json"), to: busy, awake: 680)
+    #expect(out.state == .awaitingInput)
+    #expect(out.openCalls.isEmpty)
+}
+
 @Test func anIdlePromptEndsATurnWhoseStopWasLost() throws {
     let ended = try apply(recorded("stop-background-task.json"), to: midTurn())
     let asked = try apply(recorded("user-prompt-submit.json"), to: ended)
