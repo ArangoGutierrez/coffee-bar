@@ -102,12 +102,12 @@ want that.
   helper** once, and then arm again. The window now asks the Mac when it hears no
   answer, and the build of an image stops when that identifier is wrong.
 - A second copy of coffee-bar can no longer take the socket from one that is only
-  busy.
+  busy. A socket that stops while the app runs is opened again.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
   and the watchdog until sleep is really restored, and says so while it is not.
-- Preferences can end a lid-closed hold without removing the helper, and says when
-  coffee-bar ended one. A hold whose record is no longer safe from other users ends
-  with normal sleep.
+- Preferences can end a lid-closed hold without removing the helper, and the panel
+  says when one ended by itself. A hold whose record is gone, or no longer safe from
+  other users, ends with normal sleep.
 - A probe that an earlier version left behind gives one short line in the panel.
   (#146)
 
