@@ -269,6 +269,19 @@ struct SettingsStoreTests {
         #expect(store.integer(forKey: SettingsKey.lidClosedHoldSeconds) == 3_600)
     }
 
+    @Test(arguments: [("NO", false), ("YES", true), ("0", false), ("1", true), ("maybe", false)])
+    func aSwitchWrittenAsTextIsStillASwitch(text: String, isOn: Bool) throws {
+        // Named bug this catches: `defaults write … sleepsAtFloor NO` without `-bool`
+        // stores text. That read as "never set", and never set is ON for this one.
+        let suite = try throwawaySuite()
+        defer { suite.remove() }
+        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
+        suite.defaults.set(text, forKey: SettingsKey.sleepsAtFloor)
+        #expect(store.bool(forKey: SettingsKey.sleepsAtFloor) == isOn)
+        suite.defaults.set(["YES"], forKey: SettingsKey.sleepsAtFloor)
+        #expect(store.bool(forKey: SettingsKey.sleepsAtFloor) == false)
+    }
+
     @Test func anUnsetQuietOthersSwitchIsOffAndNotOn() throws {
         // The bug this catches is `UserDefaults.bool(forKey:)` reaching this
         // setting, which answers `false` for a key nobody wrote — the same

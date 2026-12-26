@@ -136,7 +136,8 @@ struct CoffeeBarMenuBarApp: App {
         // visible in Console.app and nowhere else, which for a menu-bar app is
         // the same as invisible. The log stays for the case where the user
         // cannot open the panel at all.
-        // Not retried, and that is a decision rather than an omission.
+        // Not retried, and that is a decision rather than an omission. (One that did
+        // serve and then stopped is: `ServingModel.keepListening`.)
         // `listenerStarted` is set only on success, so `startMonitoring` is
         // already safe to call a second time — nothing calls it. What a retry
         // still needs is a way to tell a socket THIS process leaked from one

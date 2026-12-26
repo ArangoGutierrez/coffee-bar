@@ -544,7 +544,8 @@ helper stays for the next time.
 hold first and unregisters second, so your sleep setting is never left changed
 with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
 itself holds, and this hold belongs to the helper. It also ends when its time is
-up, at the battery floor, and when the Mac gets too hot.
+up, at the battery floor, and when the Mac gets too hot. The panel says so for a
+day, unless coffee-bar was opened again since you armed it.
 
 ### On an unsigned build
 

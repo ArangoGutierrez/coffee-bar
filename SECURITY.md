@@ -784,7 +784,9 @@ hold in the shipped code, and they are recorded in `docs/ROADMAP.md` under
    expectation. With a safe transaction lock, it quarantines the journal and
    restores the safe value described below. If the directory or lock is unsafe,
    it also restores normal sleep, which needs no lock. It then leaves the journal
-   where it is, and refuses to arm again until the path is repaired.
+   where it is, and refuses to arm again until the path is repaired. A journal
+   that disappears under a hold ends that hold: the watchdog remembers what it
+   read last, and restores sleep when the file is gone and the setting is not.
 3. The privileged side creates the directory and the file with explicit modes
    (`0700` and `0600`). Neither is left to whichever process created the path
    first.
@@ -838,13 +840,22 @@ the watchdog go only once sleep is what it was before, and until then the comman
 and the window both say that sleep is still disabled.
 
 If the directory or transaction lock is unsafe, recovery cannot run under the
-same lock as arming. The helper then leaves both the journal and global power
-setting unchanged and reports the fault. Repair is required before further lid
-changes. This can leave a previous lid hold active. A secure `0755` journal
-directory permits locked refusal recovery; a writable `0777` directory does
-not. Coffee Bar still releases its own wake assertions at the battery floor. If
-nobody has used the Mac for 5 minutes it also gives a 60-second warning and then
-asks macOS to sleep, and macOS can refuse that request.
+same lock as arming. The helper then turns sleep on again without the lock,
+because nothing can arm over the same path. It leaves the journal where it is,
+says so once, and reports the fault until somebody repairs the path. It does this
+only for a hold: with no journal, and none that it had read before, a
+`disablesleep` over an unsafe path is yours and stays. A secure `0755` journal
+directory permits locked refusal recovery; a writable `0777` directory does not.
+
+Whatever the helper can do, coffee-bar releases its own wake assertions at the
+battery floor. In Auto and On, if nobody has used the Mac for 5 minutes, it also
+gives a 60-second warning and then asks macOS to sleep, and macOS can refuse that
+request.
+
+A sound journal over a Mac whose `SleepDisabled` is off again keeps nothing, and
+the next `arm` replaces it. That is the state after
+`sudo pmset -a disablesleep 0`. A file that fails the checks is never replaced
+this way.
 
 ## Things that are not vulnerabilities
 

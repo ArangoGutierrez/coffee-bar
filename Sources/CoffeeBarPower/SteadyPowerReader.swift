@@ -34,7 +34,7 @@ public final class SteadyPowerReader: PowerReadingProviding, @unchecked Sendable
         if reading.isKnown {
             last = (reading, time)
         } else if let last, time - last.at <= Self.patience {
-            return last.reading
+            return PowerReading(source: last.reading.source, percent: last.reading.percent, isRemembered: true)
         }
         return reading
     }

@@ -319,6 +319,26 @@ private func cursorSessionID() throws -> String {
     #expect(named.first?.repoName == "alpha")
 }
 
+@Test func aCursorNameThatIsFarTooLongIsNotKept() throws {
+    // The limits of `HookEvent`, which the other tools' payloads go through.
+    func event(session: String = "c", folder: String? = nil, roots: [String] = []) throws -> CursorHookEvent {
+        var body: [String: Any] = ["hook_event_name": "stop", "conversation_id": session, "workspace_roots": roots]
+        body["cwd"] = folder
+        return try JSONDecoder().decode(CursorHookEvent.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+    let longest = String(repeating: "s", count: HookEvent.longestSessionID)
+    #expect(try event(session: longest).sessionID == longest)
+    #expect(throws: DecodingError.self) { try event(session: longest + "s") }
+
+    let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
+    #expect(try event(folder: deep).workingDirectory == deep)
+    #expect(try event(folder: deep + "d").workingDirectory == nil)
+    #expect(try event(roots: [deep]).workingDirectory == deep)
+    #expect(try event(roots: [deep + "d"]).workingDirectory == nil)
+    // One of two that is dropped does not make the other one the only one.
+    #expect(try event(roots: [deep + "d", "/src"]).workingDirectory == nil)
+}
+
 @Test func anExplicitCwdWinsOverTheWorkspaceRoot() throws {
     let raw = try cursorRaw("before-shell-execution.json")
     let cwd = try #require(raw["cwd"] as? String)

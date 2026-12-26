@@ -126,6 +126,23 @@ func aSecondWindowDoesNotEndTheWorkOfTheFirst(name: String) {
     #expect(ending([both], alive: [second])[0].state == .done)
 }
 
+@Test func theWindowThatWorksNowCanEndTheSession() {
+    // Named bug this catches: the second window sent a prompt and was closed. Its
+    // end was ignored as one of an idle window, and the session "worked" on for as
+    // long as the first window stayed open.
+    let first = [event("PreToolUse", from: agent, call: "a"), event("PostToolUse", from: agent, call: "a")]
+    let asked = sessions(after: first + [event("UserPromptSubmit", from: second)])
+    #expect(asked[0].state == .working && asked[0].process == agent)
+    let closed = SessionHub.apply(from: .claudeCode, event("SessionEnd", from: second), to: asked, now: t0)[0]
+    #expect(closed.state == .done)
+
+    // The first window worked since, so the second one is idle again.
+    let back = SessionHub.apply(from: .claudeCode, event("PreToolUse", from: agent, call: "build"), to: asked, now: t0)
+    let both = SessionHub.apply(from: .claudeCode, event("SessionEnd", from: second), to: back, now: t0)[0]
+    #expect(both.state == .working)
+    #expect(both.openCalls == ["build"])
+}
+
 @Test func theOwnProcessStillStartsAndEndsItsSession() {
     let working = sessions(after: [event("PreToolUse", from: agent, call: "a"), event("PreToolUse", from: agent)])
     let restarted = SessionHub.apply(from: .claudeCode, event("SessionStart", from: agent), to: working, now: t0)[0]

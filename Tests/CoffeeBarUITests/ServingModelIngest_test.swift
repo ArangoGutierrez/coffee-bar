@@ -98,19 +98,22 @@ private final class AlreadyServingListener: IngestListening, @unchecked Sendable
     var isReady: Bool { false }
 }
 
-/// Refuses the first `start()` and serves the second.
+/// Refuses the first `start()`, or the ones it is told to, and serves the others.
 ///
 /// `ServingModel.listenerStarted` is set only on success, deliberately, so a
 /// refused socket can be retried. This double is the only way to walk that path.
 private final class FlakyListener: IngestListening, @unchecked Sendable {
     private let lock = NSLock()
+    private let refused: Set<Int>
     private var attempts = 0
     private var ready = false
+    init(refusing refused: Set<Int> = [1]) { self.refused = refused }
+    var startCount: Int { lock.withLock { attempts } }
 
     func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws {
         lock.lock(); defer { lock.unlock() }
         attempts += 1
-        if attempts == 1 { throw IngestError.alreadyServing(AlreadyServingListener.takenPath) }
+        if refused.contains(attempts) { throw IngestError.alreadyServing(AlreadyServingListener.takenPath) }
         ready = true
     }
 
@@ -1129,6 +1132,70 @@ private func makeModel(listener: any IngestListening,
     #expect(model.ingestAdvisory != nil)
 
     model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aListenerThatStoppedByItselfIsStartedAgain() throws {
+    // Named bug this catches: the socket failed, or its node was deleted, hours
+    // after the start. Every hook failed from then on, and Auto let the Mac sleep
+    // under working agents until somebody opened coffee-bar again.
+    let listener = FlakyListener(refusing: [2])
+    let model = makeModel(listener: listener)
+    try model.startMonitoring(interval: 3600)
+    model.refresh()
+    #expect(model.ingestListening)
+
+    listener.stop()
+    model.refresh()
+    #expect(!model.ingestListening, "the panel did not say it")
+    // The old one needs a moment to let go of its lock, so not in the same pass.
+    #expect(listener.startCount == 1)
+    model.refresh()
+    #expect(listener.startCount == 2)
+    #expect(model.ingestAdvisory?.contains(AlreadyServingListener.takenPath) == true)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    model.refresh()
+    #expect(model.ingestListening)
+    #expect(model.ingestAdvisory == nil)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aSocketThatNeverServedIsNotTriedAgain() {
+    // `App.init` says why: another copy of coffee-bar has it.
+    let listener = FlakyListener()
+    let model = makeModel(listener: listener)
+    #expect(throws: IngestError.self) { try model.startMonitoring(interval: 3600) }
+    for _ in 0..<3 { model.refresh() }
+    #expect(listener.startCount == 1)
+    model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aSocketWhoseNodeIsDeletedIsServedAgain() async throws {
+    // The same over a real socket, whose old listener is still there.
+    let folder = URL(filePath: "/tmp/cb-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appending(path: "i.sock").path
+    let listener = UnixSocketIngestListener(socketPath: path)
+    defer { listener.stop() }
+    let model = makeModel(listener: listener)
+    func serves() async -> Bool {
+        for _ in 0..<200 {
+            model.refresh()
+            if model.ingestListening { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+    try model.startMonitoring(interval: 3600)
+    defer { model.timer?.invalidate() }
+    try #require(await serves())
+    try FileManager.default.removeItem(atPath: path)
+    #expect(await serves())
 }
 
 @MainActor

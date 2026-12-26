@@ -184,8 +184,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         // `try?` on the rest. An agent release that changes one of them must cost
         // that one fact and not the event: a `Stop` that fails to decode is a
         // turn that never ends.
-        cwd = (try? fields.decode(String.self, forKey: .cwd))
-            .flatMap { $0.utf8.count <= Int(PATH_MAX) ? $0 : nil }
+        cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
         source = try? fields.decode(String.self, forKey: .source)
         toolName = try? fields.decode(String.self, forKey: .toolName)
         // `reason` is prose on other events, so only these two words leave it.
@@ -336,4 +335,22 @@ public struct CursorHookEvent: Codable, Equatable, Sendable {
         self.cwd = cwd
         self.workspaceRoots = workspaceRoots
     }
+
+    /// The limits of `HookEvent.init(from:)`, for the same reasons.
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        hookEventName = try fields.decode(String.self, forKey: .hookEventName)
+        sessionID = try fields.decode(String.self, forKey: .sessionID)
+        guard sessionID.utf8.count <= HookEvent.longestSessionID else {
+            throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
+                                                   debugDescription: "The session id is too long.")
+        }
+        cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
+        // All or none: with one of two left out, the other would look like the only one.
+        workspaceRoots = (try? fields.decode([String].self, forKey: .workspaceRoots))
+            .flatMap { $0.allSatisfy(isPossiblePath) ? $0 : nil }
+    }
 }
+
+/// Whether macOS allows a path of this length.
+private func isPossiblePath(_ path: String) -> Bool { path.utf8.count <= Int(PATH_MAX) }
