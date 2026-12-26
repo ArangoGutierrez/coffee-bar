@@ -94,8 +94,14 @@ public struct TokenStore: TokenStoring {
     }
 
     public func holdsSomething() -> Bool {
+        !copies.isEmpty || Self.exists(path) || Self.exists(temporary)
+    }
+
+    /// A function and no closure: Swift 6.1, which builds the release, reads
+    /// `[path, temporary].contains { lstat($0, &status) == 0 }` as another `contains`.
+    private static func exists(_ file: String) -> Bool {
         var status = stat()
-        return !copies.isEmpty || [path, temporary].contains { lstat($0, &status) == 0 }
+        return lstat(file, &status) == 0
     }
 
     private func makeFolder() throws {
