@@ -819,8 +819,8 @@ private func fixtureHealth(_ name: String = "wired.json") -> HookHealthReader {
 
 @MainActor
 @Test func theAdvisoryNamesEveryMissingEventAndTheFileThatFixesIt() {
-    // `missing-two.json` wires SessionStart, PreToolUse and PostToolUse, gives
-    // Stop somebody else's command, and omits PermissionDenied entirely.
+    // `missing-two.json` gives Stop somebody else's command, omits
+    // PermissionDenied entirely, and wires every other event.
     //
     // TWO missing events, deliberately: one would leave the separator between
     // them unasserted, and the panel line is the only place that list is ever
@@ -958,9 +958,8 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
     // Code entries into `~/.claude/settings.json` — a file Cursor never reads,
     // naming events Cursor never sends.
     //
-    // The captured fixture is the real `~/.cursor/hooks.json`. Three of the five
-    // required event KEYS are in it and none of the commands is coffee-bar's, so
-    // all five are missing.
+    // The captured fixture is the historical six-event `~/.cursor/hooks.json`.
+    // It has three required keys, but none of its commands is coffee-bar's.
     let model = ServingModel(holder: SpyHolder(),
                              reader: FakeReader(source: .ac, percent: 80),
                              health: fixtureHealth([.cursor: "captured.json"]),
@@ -971,7 +970,8 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
     // line that names the wrong file and tells the user nothing.
     #expect(model.hookAdvisory == """
         No coffee-bar hooks for afterFileEdit, afterShellExecution, \
-        beforeReadFile, beforeShellExecution, sessionStart in ~/.cursor/hooks.json.
+        beforeReadFile, beforeShellExecution, beforeSubmitPrompt, sessionStart, \
+        stop in ~/.cursor/hooks.json.
         """)
 }
 
@@ -1120,7 +1120,8 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
 
         No coffee-bar hooks for Stop in ~/.codex/hooks.json.
 
-        No coffee-bar hooks for sessionStart in ~/.cursor/hooks.json.
+        No coffee-bar hooks for beforeSubmitPrompt, sessionStart, stop in \
+        ~/.cursor/hooks.json.
         """)
 }
 
@@ -1137,7 +1138,7 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
                              reader: FakeReader(source: .ac, percent: 80),
                              health: fixtureHealth([.claudeCode: "wired.json",
                                                     .codex: "missing-stop.json",
-                                                    .cursor: "wired.json"]),
+                                                    .cursor: "wired-with-turn-signals.json"]),
                              settings: FakeSettings())
     model.refresh()
 
@@ -1232,7 +1233,7 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
 
     #expect(model.hookHealths[.claudeCode] == .missing(["Stop"]),
             "the evidence for an unselected tool was thrown away rather than left unspoken")
-    #expect(model.hookHealths[.cursor] == .missing(["sessionStart"]))
+    #expect(model.hookHealths[.cursor] == .missing(["beforeSubmitPrompt", "sessionStart", "stop"]))
 
     #expect(model.hookAdvisory == """
         No coffee-bar hooks for Stop in ~/.codex/hooks.json.
@@ -1381,6 +1382,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     }
     /// What a second, independent read would say. `hookHealth` must NOT be this.
     func status() -> HookHealthStatus { .missing(["Stop"]) }
+    func reportsInterrupts() -> Bool? { false }
 }
 
 @MainActor
@@ -1439,8 +1441,35 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .auto, "the I4 fix must still return the control to the standing position")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
+        """)
+}
+
+@MainActor
+@Test func aTimedHoldIsNotOfferedOverOneThatHasNoEnd() {
+    // Named bug this catches: "Hold for 30 minutes" under On. A click that reads
+    // like more ended an open hold half an hour later.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), settings: FakeSettings())
+    #expect(model.offersManualHold)
+    model.intent = .serve
+    #expect(!model.offersManualHold)
+    model.intent = .stop
+    #expect(model.offersManualHold)
+}
+
+@MainActor
+@Test func unreadablePowerSaysWhatItDidToTheControl() {
+    // Named bug this catches: "coffee-bar released its hold" over a click that
+    // never held anything, and not a word about the control that moved.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .unknown, percent: nil),
+                             health: fixtureHealth(), settings: FakeSettings())
+    model.intent = .serve
+    #expect(model.intent == .auto)
+    #expect(model.suppressionAdvisory == """
+        coffee-bar cannot read the battery, so it holds nothing now. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1520,7 +1549,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Auto.
+        the hold you asked for, so the control is back on Auto.
         """)
 }
 
@@ -1549,7 +1578,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .stop, "the veto survives a released hold")
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Off.
+        the hold you asked for, so the control is back on Off.
         """)
 }
 
@@ -1580,8 +1609,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.suppressionAdvisory?.contains("released the hold") == false,
             "claims a hold was released when none was ever taken: \(model.suppressionAdvisory ?? "nil")")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1620,8 +1649,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.suppressionAdvisory?.contains("released the hold") == false,
             "credits .auto's hold to a click that never held: \(model.suppressionAdvisory ?? "nil")")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1646,8 +1675,8 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1669,8 +1698,8 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .stop)
     #expect(model.suppressionAdvisory == """
-        At 15% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Off.
+        At 15% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Off.
         """)
 }
 
@@ -1703,8 +1732,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     model.intent = .serve
 
     let refusal = """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """
     #expect(model.suppressionAdvisory == refusal, "precondition: the refusal reached the panel")
 
@@ -1740,8 +1769,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     model.intent = .serve
 
     let refusal = """
-        At 15% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 15% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == refusal)
@@ -1825,7 +1854,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Auto.
+        the hold you asked for, so the control is back on Auto.
         """)
 }
 
@@ -2617,6 +2646,22 @@ private final class StubHelperState: PrivilegedHelperStateProviding, @unchecked 
 private let installedElsewhere = "/Volumes/Spare/CoffeeBar.app/Contents/MacOS/coffee-bar-probe"
 
 @MainActor
+@Test func staleHelperPanelPointsToPowerWithoutAnInstallCommand() throws {
+    let model = ServingModel(holder: SpyHolder(),
+                             reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(),
+                             helper: StubHelperState(.stale),
+                             registration: StubRegisteredHelper(active: false),
+                             settings: FakeSettings())
+    model.refresh()
+    let line = try #require(model.staleHelperPanelAdvisory)
+    #expect(line.contains("Preferences"))
+    #expect(line.contains("Power"))
+    #expect(!line.contains("sudo"))
+    #expect(line.count < 120)
+}
+
+@MainActor
 @Test func theModelRaisesTheStaleHelperAdvisoryTheSourceReports() throws {
     // Named bug this catches, and it is the whole of issue #81 as v0.2.1 left
     // it: a verdict computed correctly and published nowhere. Delete the
@@ -2704,6 +2749,7 @@ private let installedElsewhere = "/Volumes/Spare/CoffeeBar.app/Contents/MacOS/co
         the advisory survived the fix it told the user to apply, so pasting the \
         command appears to do nothing until coffee-bar is relaunched
         """)
+    #expect(model.staleHelperPanelAdvisory == nil)
 }
 
 // MARK: - Issue #71c: the advisory the registered helper makes false
@@ -2780,6 +2826,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
         puts the manual root binary back:
           \(model.staleHelperAdvisory(probeAt: installedElsewhere) ?? "")
         """)
+    #expect(model.staleHelperPanelAdvisory == nil)
 }
 
 @MainActor
@@ -2802,6 +2849,8 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     model.refresh()
 
     #expect(model.helperState == .unverifiable, "precondition: the comparison did not run")
+    #expect(model.staleHelperPanelAdvisory == nil)
+    #expect(model.staleHelperAdvisory(probeAt: installedElsewhere, availability: .registrable) == nil)
     #expect(model.staleHelperAdvisory(probeAt: installedElsewhere) == nil, """
         the advisory speaks about the legacy probe on a Mac the registered \
         helper is running:
@@ -2810,18 +2859,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
 }
 
 @MainActor
-@Test func withoutARegisteredHelperTheStaleAdvisoryIsWordForWordWhatItWas() throws {
-    // The other half of the rule, and the half that keeps the fix from being a
-    // deletion. On an unsigned build, and on a signed one whose owner has never
-    // clicked the button, the `sudo` route is the only route there is and the
-    // advisory earns its place.
-    //
-    // The WHOLE SENTENCE, against a literal. `cad2577` on this branch is the
-    // precedent: two `contains(...)` assertions passed over a message that named
-    // no action at all, because a substring check cannot see what was dropped
-    // around it. This one goes red if a single word of the user-visible string
-    // moves — which is the point, since "unchanged, word for word" is the
-    // requirement being enforced.
+@Test func inactiveHelperAdviceUsesTheBuildCapability() throws {
     let model = ServingModel(holder: SpyHolder(),
                              reader: FakeReader(source: .ac, percent: 80),
                              health: fixtureHealth(),
@@ -2833,21 +2871,15 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     #expect(model.registeredHelperIsActive == false,
             "precondition: no registered helper on this machine")
 
-    let line = try #require(model.staleHelperAdvisory(probeAt: installedElsewhere), """
-        the fix silenced the advisory on a machine that has no registered helper, \
-        so the only route this build has to lid-closed mode is now documented \
-        nowhere the user will look
-        """)
-    #expect(line == """
-        The probe at /Library/PrivilegedHelperTools/coffee-bar-probe is not the one in \
-        this build, so lid-closed mode is running an older root binary. Replace it with \
-        sudo install -o root -g wheel -m 755 \
-        /Volumes/Spare/CoffeeBar.app/Contents/MacOS/coffee-bar-probe \
-        /Library/PrivilegedHelperTools/coffee-bar-probe and arm it again.
-        """, """
-        the sentence a user without a registered helper reads has changed:
-          \(line)
-        """)
+    let registrable = try #require(model.staleHelperAdvisory(
+        probeAt: installedElsewhere, availability: .registrable))
+    #expect(registrable.contains("Arm lid-closed mode"))
+    #expect(registrable.contains("System Settings"))
+    #expect(!registrable.contains("sudo"))
+    let path = "/Volumes/Spare Disk/Coffee's Bar/coffee-bar-probe"
+    let unavailable = try #require(model.staleHelperAdvisory(
+        probeAt: path, availability: .unavailable))
+    #expect(unavailable.contains("sudo install -o root -g wheel -m 755 '/Volumes/Spare Disk/Coffee'\\''s Bar/coffee-bar-probe' /Library/PrivilegedHelperTools/coffee-bar-probe"))
 }
 
 @MainActor
@@ -2868,6 +2900,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     model.refresh()
     #expect(model.staleHelperAdvisory(probeAt: installedElsewhere) != nil,
             "precondition: the stale legacy binary is being reported")
+    #expect(model.staleHelperPanelAdvisory != nil)
 
     // The user clicks "Arm lid-closed mode" and macOS registers the daemon. The
     // legacy binary on disk has not moved and is still a different build.
@@ -2882,6 +2915,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
         coffee-bar is relaunched:
           \(model.staleHelperAdvisory(probeAt: installedElsewhere) ?? "")
         """)
+    #expect(model.staleHelperPanelAdvisory == nil)
 }
 
 // MARK: - Issue #71k: the two paragraphs above the button
@@ -3281,7 +3315,7 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
                            monotonicNow: armedAtMonotonic + 10,
                            lastHeartbeat: now,
                            isBootEvaluation: false, thermal: .nominal,
-                           batteryPercent: percent, onBattery: true),
+                           batteryPercent: percent, onBattery: true, powerReadingKnown: true),
             policy: .default) == .revert(.batteryFloor)
     }
     // The HIGHEST charge that still reverts is the floor. `PowerBroker` and
@@ -3380,4 +3414,219 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
         that scopes only the battery floor leaves the second control under a \
         lid-closed heading with its scope still unstated.
         """)
+}
+
+private final class CountingHealth: HookHealthProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var reads: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func status() -> HookHealthStatus { .unreadable }
+    func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus] {
+        lock.lock(); defer { lock.unlock() }
+        count += 1
+        return [:]
+    }
+    private var interruptCount = 0
+    var interruptReads: Int { lock.lock(); defer { lock.unlock() }; return interruptCount }
+    func reportsInterrupts() -> Bool? {
+        lock.lock(); defer { lock.unlock() }
+        interruptCount += 1
+        return true
+    }
+}
+
+@MainActor
+@Test func hookEventsDoNotRepeatAdvisoryReads() {
+    let health = CountingHealth()
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: health, settings: FakeSettings())
+    model.refresh()
+    let before = health.reads
+    model.ingest(from: .claudeCode, HookEvent(hookEventName: "SessionStart", sessionID: "a"))
+    model.ingest(from: .claudeCode, HookEvent(hookEventName: "PreToolUse", sessionID: "a"))
+    #expect(health.reads == before)
+    #expect(health.interruptReads == before, "an event read the settings file for `Interrupt`")
+    #expect(model.isServing)
+    model.refresh()
+    #expect(health.reads == before + 1)
+    #expect(health.interruptReads == before + 1)
+    model.setAdvises(true, for: .claudeCode)
+    #expect(health.reads == before + 2)
+}
+
+@MainActor
+@Test func firstHookEventLoadsAdvisories() {
+    let health = CountingHealth()
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: health, settings: FakeSettings())
+    model.ingest(from: .claudeCode, HookEvent(hookEventName: "SessionStart", sessionID: "a"))
+    #expect(health.reads == 1)
+}
+
+@MainActor
+@Test func manualHoldExpiresAndRestoresThePriorMode() {
+    let clock = SafetyClock()
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), settings: FakeSettings(),
+                             monotonicNow: { clock.read() })
+    model.intent = .stop
+    model.startManualHold(for: 10)
+    #expect(model.isServing)
+    clock.advance(9)
+    model.refresh()
+    #expect(model.isServing)
+    clock.advance(1)
+    model.refresh()
+    #expect(model.intent == .stop)
+    #expect(!model.isServing)
+    #expect(model.manualHoldRemaining == nil)
+}
+
+@MainActor
+@Test func aModeChangeAndPowerSuppressionCancelTheManualHold() {
+    let clock = SafetyClock()
+    let reader = FakeReader(source: .ac, percent: 80)
+    let model = ServingModel(holder: SpyHolder(), reader: reader, health: fixtureHealth(),
+                             settings: FakeSettings(), monotonicNow: { clock.read() })
+    model.startManualHold(for: 10)
+    model.intent = .stop
+    clock.advance(20)
+    model.refresh()
+    #expect(model.intent == .stop)
+    model.startManualHold(for: 10)
+    reader.set(source: .unknown, percent: nil)
+    model.refresh()
+    #expect(model.manualHoldRemaining == nil)
+    reader.set(source: .ac, percent: 80)
+    model.refresh()
+    #expect(!model.isServing)
+    #expect(model.intent == .stop)
+}
+
+@MainActor
+@Test func manualHoldRejectsInvalidDurationsAndHasAHardLimit() {
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), settings: FakeSettings())
+    for invalid in [0.0, -1.0, .nan, .infinity] {
+        model.startManualHold(for: invalid)
+        #expect(model.manualHoldRemaining == nil)
+        #expect(!model.isServing)
+    }
+    model.startManualHold(for: 172_800)
+    #expect(model.manualHoldRemaining != nil)
+    #expect((model.manualHoldRemaining ?? .infinity) <= 86_400)
+    model.endManualHold()
+    #expect(model.intent == .auto)
+    #expect(!model.isServing)
+}
+
+@MainActor
+@Test func manualHoldRestoresOffAfterAnUnlimitedOn() {
+    let clock = SafetyClock()
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), settings: FakeSettings(),
+                             monotonicNow: { clock.read() })
+    model.intent = .stop
+    model.intent = .serve
+    model.startManualHold(for: 10)
+    clock.advance(10)
+    model.refresh()
+    #expect(model.intent == .stop)
+    #expect(!model.isServing)
+}
+
+private final class SafetyClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TimeInterval = 0
+    func read() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
+    func advance(_ seconds: TimeInterval) { lock.lock(); value += seconds; lock.unlock() }
+}
+
+// MARK: - The entry that is advice and not a fault
+
+@MainActor
+@Test func aFileWithoutInterruptIsHealthyAndTheWindowSaysWhatTheEntryNeeds() throws {
+    // `wired.json` has every required entry and not this one. Named bug this
+    // catches: `Interrupt` asked for like the rest, so a user on an older Claude
+    // Code has a fault on the panel that they cannot clear.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth("wired.json"), settings: FakeSettings())
+    #expect(model.interruptAdvice == nil, "it spoke before it had read anything")
+
+    model.refresh()
+    #expect(model.hookHealth == .wired)
+    #expect(model.hookAdvisory == nil)
+    #expect(model.interruptAdvice == """
+        The Claude Code snippet includes Interrupt, which needs Claude Code 2.1.335 or later. \
+        On an older version, leave that entry out. With it, a tool call that stays silent \
+        holds this Mac for up to 4 hours. Without it, 1 hour, because coffee-bar cannot \
+        see that you stopped the call. If the entry is in a project's own settings file, \
+        coffee-bar does not see it there, and 1 hour applies.
+        """)
+
+    model.setAdvises(false, for: .claudeCode)
+    #expect(model.interruptAdvice == nil, "advice about a tool the user does not run")
+}
+
+@MainActor
+@Test func theInterruptAdviceGoesWhenTheEntryIsThere() {
+    // `CountingHealth` answers that interrupts are reported.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: CountingHealth(), settings: FakeSettings())
+    model.setAdvises(true, for: .claudeCode)
+    model.refresh()
+    #expect(model.interruptAdvice == nil)
+}
+
+// MARK: - Off and Auto survive a restart
+
+/// The app, started again over the same preferences.
+@MainActor
+private func relaunched(over settings: FakeSettings, percent: Int = 80) -> ServingModel {
+    ServingModel(holder: SpyHolder(), reader: FakeReader(source: .battery, percent: percent),
+                 health: fixtureHealth(), settings: settings)
+}
+
+@MainActor
+@Test func offAndAutoSurviveARestartAndOnDoesNot() {
+    // Named bug this catches: audit A7. A user who chose Off found Auto after
+    // the next login, and the Mac stayed awake for agents they had ruled out.
+    let settings = FakeSettings()
+    relaunched(over: settings).intent = .stop
+    #expect(relaunched(over: settings).intent == .stop)
+
+    // On is a request for now. After a restart it is the position it came from.
+    relaunched(over: settings).intent = .serve
+    #expect(relaunched(over: settings).intent == .stop)
+
+    relaunched(over: settings).intent = .auto
+    #expect(relaunched(over: settings).intent == .auto)
+    relaunched(over: settings).intent = .serve
+    #expect(relaunched(over: settings).intent == .auto)
+}
+
+@MainActor
+@Test func onlyAClickOnThePositionIsRemembered() {
+    // Launch, a manual hold and its end, and a hold the battery floor cancels
+    // all move or read the position, and the user chose none of them.
+    let settings = FakeSettings()
+    let model = relaunched(over: settings)
+    model.refresh()
+    model.startManualHold(for: 60)
+    model.endManualHold()
+    #expect(settings.stringArray(forKey: SettingsKey.standingPosition) == nil)
+
+    let low = relaunched(over: settings, percent: 5)
+    low.intent = .serve
+    #expect(low.intent == .auto, "the floor did not cancel the hold, so nothing below is about that")
+    #expect(settings.stringArray(forKey: SettingsKey.standingPosition) == nil)
+}
+
+@MainActor
+@Test(arguments: [["serve"], ["paused"], [], ["stop", "auto"]] as [[String]])
+func aStoredPositionThisBuildCannotReadStartsAtAuto(_ stored: [String]) {
+    // A newer build or a hand edit wrote it. Auto is what the product ships in,
+    // and nothing in the value says that the user asked for Off.
+    let settings = FakeSettings([SettingsKey.standingPosition: stored])
+    #expect(relaunched(over: settings).intent == .auto)
 }

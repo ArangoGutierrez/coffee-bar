@@ -14,9 +14,10 @@ whether a refused click happened earlier.
 nothing requests a hold would also suppress the case it exists for: a user who
 clicked On, got nothing, and needs to know why.
 
-**Guard.** `Sources/CoffeeBarUI/ServingModel.swift:645-668` carries the
-rationale. `Tests/CoffeeBarUITests/ServingModelIngest_test.swift:395`,
-`theBatteryLineLeftOnScreenIsTrueOfWhatHappensNext`, names the finding.
+**Guard.** The comment of `suppressionAdvisory` in
+`Sources/CoffeeBarUI/ServingModel.swift` carries the rationale.
+`theBatteryLineLeftOnScreenIsTrueOfWhatHappensNext` in
+`Tests/CoffeeBarUITests/ServingModelIngest_test.swift` names the finding.
 
 **Reopen when.** The panel gains room to separate "why your click did nothing"
 from "why the machine is not held right now".
@@ -28,23 +29,34 @@ production caller. `ServingModel.refresh()` reconciles on every 30-second tick, 
 `Sources/CoffeeBarApp/main.swift` calls `restoreDemotedProcesses()` at launch and again on
 `NSApplication.willTerminateNotification`.
 
-**Nothing is demotable until the user names something.** coffee-bar demotes a process only
+**Nothing is demotable until the user lists something.** coffee-bar demotes a process only
 while ALL FOUR of these hold: the machine is on battery, at least one agent session is
-working, the demotable set is non-empty, and the "Quiet everything else" switch is on. The
-set defaults to empty and the switch defaults to off, so a user who has changed neither
-carries none of the exposure below.
+working or a request is in force, the user has listed an app, and the "Quiet everything
+else" switch is on. The list defaults to empty and the switch defaults to off, so a user who
+has changed neither carries none of the exposure below.
 
-**Applications only.** Enumeration is `NSWorkspace.shared.runningApplications`, not
-`proc_listpids`. A headless process — a compiler, a test runner, a container daemon —
-appears nowhere in that list and cannot be demoted by this build. That is a deliberate
-bound on the blast radius: an app that silently demoted a compile job would be uninstalled
-the same day.
+**Listed apps and what they started.** A listed app is slowed down with every process below
+it, because the helpers of a browser do its work. A compiler, a test runner or a container
+daemon that no listed app started is not touched. Such work starts in terminals, editors,
+agent apps and container apps, so those that coffee-bar knows cannot be listed at all. They
+are a fixed list, `ListedApps.protected`. An editor that is not on it can be listed, and then
+the compiler that it starts is slowed down with it.
 
-**The tracked-agent deny rule carries no data yet.** `DemotionPolicy` is given
-`agentPIDs`, and the set is empty in every shipped build, because no hook payload carries a
-pid and `SessionHub` constructs every session with `pid: nil`. A user who names an agent's
-own process in their demotable set is therefore not protected by that rule. The other eight
-rules still apply.
+**An agent is known by its program or by its hook.** The process a hook or a request names,
+the programs below, whatever those started and whatever started them are left alone, also
+inside a listed app. The programs are files with the exact name `claude`, `codex`,
+`codex-cli` or `cursor-agent`, and files in the folders that their installers use:
+`claude/versions`, `cursor-agent/versions`, `codex-cli/bin` and `Caskroom/codex`. An agent
+that is neither is not known, and would be slowed down with a listed app that runs it.
+
+**A process that is started slow.** macOS gives the slow state to every process that a slowed
+one starts, and such a process is in no journal. When the work ends, coffee-bar gives the
+speed back to those too. It finds them by the process that started them, and by the
+*coalition*, the number that macOS gives to all that one app started. That number comes from
+a call that Apple does not document (`PROC_PIDCOALITIONINFO`). If it stops answering, a slow
+process whose parent has ended stays slow until it ends. An app that was started from a
+terminal shares the number of the terminal, so a process that another tool slowed there
+while the work ran gets its speed back as well.
 
 **Behaviour.** `ProcGovernor` demotes processes coffee-bar does not own. A
 demotion applied to a foreign process is state on THAT process, so it outlives whatever
@@ -70,26 +82,148 @@ proving the victim is still demoted, then a later run clearing the bit.
 `Tests/CoffeeBarPowerTests/DemotionCrashPath_test.swift` records the underlying hazard.
 
 **Reopen when.** coffee-bar demotes processes by default rather than by opt-in, or a user
-reports a process that stayed slow after a crash, or enumeration widens past
-`NSWorkspace` to reach headless processes.
+reports a process that stayed slow after a crash, or processes that no listed app started
+are reached.
 
-## Staleness is measured on a wall clock (audit id20)
+## Making room does not see everything an app does (v0.4.0)
 
-**Behaviour.** `StalePolicy` subtracts wall-clock values. After a backward clock
-step no session can expire until the clock catches up, so the only automatic
-retirement of a crashed agent is suspended for the size of the step.
+**Behaviour.** What belongs to an app is what the app started. macOS starts some helpers
+itself, and to coffee-bar they belong to nobody:
 
-**Why accepted.** The backstop is a safety net, not a primary path, and a
-backward step of that size on a developer machine is rare. `workingTimeout` was
-raised to 900 s in `7692934`, which is the change that actually mattered.
+- The pages of Safari and of other apps built on WebKit, and other XPC services. **Quiet
+  everything else** slows the app down and not those.
+- An app that an agent opened with `open`. If the user listed that app, coffee-bar can offer
+  to quit it while the agent still uses it.
 
-**Guard.** `Tests/CoffeeBarCoreTests/Staleness_test.swift:108`,
-`aBackwardClockDoesNotRetireAWorkingSession`, pins the suspended expiry, so the
-behaviour is recorded rather than assumed. The 900 s value is pinned at
-`Sources/CoffeeBarCore/StalePolicy.swift:30`.
+Whether an app is in use is a guess too. It counts as used while it is in front and for 10
+minutes after, and as busy while it keeps the Mac or the screen awake. A download or an
+export in the background that holds neither is not seen.
 
-**Reopen when.** coffee-bar ships to machines that sleep across timezone changes,
-or a user reports a hold that never released.
+**Why accepted.** Nothing quits without a click on a line that names the app, and it is asked
+as its own Quit command asks it, so it can say what is unfinished and stay open. An app that
+is slowed down too little only costs battery.
+
+**Guard.** `Tests/CoffeeBarUITests/MakeRoom_test.swift` holds that a click acts on what it
+named and nothing else, and `nothingInTheAppForcesAnotherAppToQuit` that no app is forced.
+
+**Reopen when.** An app is quit without a click, or macOS says who an XPC service works for.
+
+## Work that Auto cannot see (audit v0.4.0)
+
+**Behaviour.** Four kinds of work can lose their hold while they still run:
+
+- A background task started in a turn that is then interrupted, or that ends with an
+  API error. Only `Stop` lists background tasks, and neither turn sends one. The input
+  of a tool call says it too, and coffee-bar does not read what a tool was asked.
+- A tool call of a conversation that is opened, or closed, in a second terminal
+  meanwhile, when the hooks are the pasted `curl` lines. Those do not say which
+  process they come from, so the start or the end of the one is taken for that of the
+  other until the first sends its next event. The plugin and `coffeebar hook` say it.
+- A tool call approved from a phone, once it has been silent for 15 minutes. No
+  hook reports an approval, and there was no input on this Mac to suggest one.
+- Any call that was open when coffee-bar restarted. Sessions are kept in memory
+  only, so that call holds nothing until its session sends another event.
+
+**Why accepted.** Each one needs a fact that no hook sends. The other direction is
+worse: to hold on a guess keeps a closed laptop awake in a bag for hours. An agent
+that knows better can [ask for the time](QUICKSTART.md#let-an-agent-ask).
+
+**What it holds for although it may be over.** The same missing facts cost time in
+the other direction, and there a limit on silence is what ends it:
+
+- Work that an earlier turn left running, once a later turn ended in an error or
+  with Esc. It may be over, so it holds for 1 hour and not for 4.
+- A tool call that another hook or a deny rule refused, and one whose result was
+  larger than the 1 MiB that coffee-bar reads. Neither reports an end here, so
+  the call counts as running until the turn ends. If the agent dies in that turn,
+  the limit for a silent call applies: 4 hours, or 1 hour without `Interrupt`.
+- A tool call that began after a turn had ended, without a new prompt, and whose end
+  was not reported. It can be the call of a subagent that still works, so the next idle
+  prompt does not end it, and the same limit applies.
+
+**Guard.** `Tests/CoffeeBarCoreTests/SessionCalls_test.swift`,
+`anInterruptAndAnAPIErrorEndTheTurn`, and
+`Tests/CoffeeBarCoreTests/SessionHold_test.swift`,
+`aCallBesideAnUnansweredPromptDoesNotHoldForHours` and
+`aCountThatNothingConfirmsHoldsForOneHour`, pin today's behaviour.
+
+**Reopen when.** A hook reports an approval, or the tasks an interrupted turn
+leaves behind.
+
+## Any program of yours can hold the Mac (v0.4.0)
+
+**Behaviour.** Whatever runs as you, and is not in a sandbox that forbids it, can
+ask coffee-bar to keep the Mac awake for up to 4 hours, and ask again before the
+time is over. The name and the reason in the panel are what that program wrote.
+
+It can also end the request of another program, or change its time and its reason. A
+request is known by its id alone, and `coffeebar status` lists the ids. Two scripts
+that both ask under the id `build` share one request, and the first that releases it
+ends it for both. Leave the id out, and coffee-bar makes up a new one.
+
+**Why accepted.** Such a program needs no coffee-bar for this: `caffeinate` comes
+with macOS and asks nobody. Whoever can release another's request can also quit
+coffee-bar. Through coffee-bar the request has a name and an end,
+Off and the battery floor win over it, and **Revoke** ends it and refuses every
+new one for an hour. A request does not reach the lid, the floor or the position
+of the control.
+
+It reaches one thing beside sleep. It counts as an agent at work. On battery, with
+**Quiet everything else** on, the apps that the user listed are slowed down for as
+long as it lasts, and are put back when it ends. When memory is low, the user is
+offered to quit them. The user chose the apps and the switch, no request can add
+one, and nothing quits without a click.
+
+**Guard.** `Tests/CoffeeBarCoreTests/LeaseBook_test.swift` holds the limits, and
+`offEndsEveryRequestAndRefusesTheNext`, `theFloorEndsEveryRequestForGood` and
+`revokeEndsOneAndSaysHowLongItRefuses` hold that the user wins.
+`anAgentThatAskedForTheMacQuietsTheOthersToo` pins the effect on the named apps.
+
+**Reopen when.** Requests can do more than these two things.
+
+## Somebody else can take the Codex port (v0.4.0)
+
+**Behaviour.** While **Count Codex tokens** is on and coffee-bar does not run,
+its port is free. Another user of this Mac can listen on it, and then receives
+what Codex sends: token counts, model names, what else Codex puts into its
+metrics, and the secret from `~/.codex/config.toml`. With the secret that user
+can send invented counts to coffee-bar later.
+
+**Why accepted.** Codex offers no other way: it refuses a unix socket, which is
+why the port exists. The switch is off by default and a Mac with one user is not
+affected. The messages carry no prompt and no code. The secret opens nothing but
+a list of numbers, and turning the switch off and on makes a new one.
+
+**Guard.** `Tests/CoffeeBarIngestTests/LoopbackOTLPReceiver_test.swift` holds
+what coffee-bar controls: the address, the secret, and what is refused without
+it. `aTakenPortIsNamedAtOnce` holds that a port which is taken when coffee-bar
+starts is reported in the panel.
+
+**Reopen when.** Codex can send metrics to a unix socket.
+
+## Token counts can be invented, and can be missing (v0.4.0)
+
+**Behaviour.** Any program that you run can write to the metrics socket, or read
+the secret for the Codex port, and add counts. Counts that an agent sends while
+coffee-bar does not run are lost. So are up to 60 seconds of counts when
+coffee-bar is killed and does not quit. A program on this Mac that opens
+connections to the Codex port without pause can push a count out before its
+secret was read.
+
+A day is what the clock of the Mac says it is, and counts older than 90 days are
+deleted. If the clock is set ahead by mistake, the days that are then too old are
+gone, and setting it right brings none back.
+
+**Why accepted.** The numbers inform and decide nothing: no hold, no sleep and no
+limit reads them. A program that runs as you can change the file they are kept
+in as well. Agents do not repeat what was not delivered.
+
+**Guard.** `TokenLedger` has a limit on the rows of a day, so invented names
+cannot fill the disk; `Tests/CoffeeBarCoreTests/TokenLedger_test.swift` holds it.
+`itSavesAtMostOnceAMinuteAndOnlyWhatIsNew` holds the interval and the save at
+quit.
+
+**Reopen when.** Something in coffee-bar starts to act on a token count.
 
 ## The public history of `main` carries prose from a live session
 

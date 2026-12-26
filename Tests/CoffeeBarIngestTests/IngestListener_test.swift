@@ -19,7 +19,7 @@ import CoffeeBarCore
 /// Its OWN directory, never the shared temporary directory: `start()` sets the
 /// socket's parent to 0700, and a test has no business changing the mode of a
 /// directory it shares with the rest of the system.
-private struct SocketSandbox {
+struct SocketSandbox {
     let directory: URL
 
     init() {
@@ -68,7 +68,7 @@ private struct RelocationTarget {
     func remove() { try? FileManager.default.removeItem(at: directory) }
 }
 
-private func mode(ofItemAtPath path: String) -> Int16? {
+func mode(ofItemAtPath path: String) -> Int16? {
     (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
         as? NSNumber)??.int16Value
 }
@@ -104,7 +104,7 @@ private let postTimeoutSeconds = "60"
 /// connected to, and 28 when the listener accepted the connection and never
 /// answered within `postTimeoutSeconds`.
 @discardableResult
-private func post(_ json: String, to socketPath: String) throws -> Int32 {
+private func post(_ json: String, to socketPath: String, header: String? = nil) throws -> Int32 {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
     process.arguments = ["--silent", "--show-error", "--fail",
@@ -113,7 +113,7 @@ private func post(_ json: String, to socketPath: String) throws -> Int32 {
                          "-X", "POST",
                          "-H", "Content-Type: application/json",
                          "--data", json,
-                         "http://localhost/event"]
+                         "http://localhost/event"] + (header.map { ["-H", $0] } ?? [])
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -151,18 +151,42 @@ private func post(contentsOfFile path: String, to socketPath: String) throws -> 
 /// A raw `AF_UNIX` client, for the two things `curl` cannot express: a half-open
 /// connection that sends an incomplete header and then waits, and a direct look
 /// at whether the server has closed its end.
-private final class RawClient {
+final class RawClient {
     private let descriptor: Int32
 
-    init?(path: String) {
-        let opened = socket(AF_UNIX, SOCK_STREAM, 0)
+    /// Without `SO_NOSIGPIPE`, writing to a socket the server has already closed
+    /// raises SIGPIPE and takes the whole test process down with it.
+    private static func open(_ family: Int32) -> Int32? {
+        let opened = socket(family, SOCK_STREAM, 0)
         guard opened >= 0 else { return nil }
-
-        // Without this, writing to a socket the server has already closed
-        // raises SIGPIPE and takes the whole test process down with it.
         var on: Int32 = 1
         setsockopt(opened, SOL_SOCKET, SO_NOSIGPIPE, &on,
                    socklen_t(MemoryLayout<Int32>.size))
+        return opened
+    }
+
+    /// The same client on 127.0.0.1.
+    init?(loopbackPort port: UInt16) {
+        guard let opened = Self.open(AF_INET) else { return nil }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = UInt32(0x7f00_0001).bigEndian
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(opened, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            Darwin.close(opened)
+            return nil
+        }
+        descriptor = opened
+    }
+
+    init?(path: String) {
+        guard let opened = Self.open(AF_UNIX) else { return nil }
 
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
@@ -186,9 +210,10 @@ private final class RawClient {
         descriptor = opened
     }
 
-    func transmit(_ text: String) {
-        let bytes = Array(text.utf8)
-        _ = bytes.withUnsafeBufferPointer {
+    func transmit(_ text: String) { transmit(Data(text.utf8)) }
+
+    func transmit(_ bytes: Data) {
+        _ = bytes.withUnsafeBytes {
             Darwin.send(descriptor, $0.baseAddress, $0.count, 0)
         }
     }
@@ -213,17 +238,22 @@ private final class RawClient {
     /// listener writes fits in a single delivery today, and a test that assumed
     /// so would start truncating silently the day one did not.
     func readResponse(seconds: Int = 30) -> String {
+        String(decoding: readBytes(seconds: seconds), as: UTF8.self)
+    }
+
+    /// The same bytes, for an answer that is not text.
+    func readBytes(seconds: Int = 30) -> Data {
         var window = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &window,
                    socklen_t(MemoryLayout<timeval>.size))
-        var text = ""
+        var answer = Data()
         var chunk = [UInt8](repeating: 0, count: 1024)
         while true {
             let got = recv(descriptor, &chunk, chunk.count, 0)
             guard got > 0 else { break }
-            text += String(decoding: chunk[0..<got], as: UTF8.self)
+            answer += chunk[0..<got]
         }
-        return text
+        return answer
     }
 
     func close() { Darwin.close(descriptor) }
@@ -351,6 +381,21 @@ func pump(until condition: () -> Bool, seconds: TimeInterval = pumpBudget) {
     }
 }
 
+/// What a callback said, in order, and how often it said it off the main thread.
+final class Said: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    private var strays = 0
+
+    func add(_ line: String) {
+        lock.lock(); defer { lock.unlock() }
+        lines.append(line)
+        if !Thread.isMainThread { strays += 1 }
+    }
+    var all: [String] { lock.lock(); defer { lock.unlock() }; return lines }
+    var offMain: Int { lock.lock(); defer { lock.unlock() }; return strays }
+}
+
 /// Waits for the listener to bind, and SAYS SO when it does not.
 ///
 /// Every test below needs a bound socket before it can measure anything. When
@@ -383,15 +428,22 @@ func requireReady(_ listener: UnixSocketIngestListener,
                  sourceLocation: sourceLocation)
 }
 
-/// Waits for the node at `path` to stop answering.
+/// Waits for the node at `path` to stop answering, and for its lock to be free.
 ///
 /// `stop()` cancels the `NWListener` asynchronously, so the node keeps accepting
-/// for a moment after the call returns.
-private func waitUntilNothingAnswers(at path: String) {
+/// for a moment after the call returns. The lock follows later, on the main queue,
+/// and until then the next `start()` finds the path taken.
+func waitUntilNothingAnswers(at path: String) {
     pump(until: {
-        guard let client = RawClient(path: path) else { return true }
-        client.close()
-        return false
+        if let client = RawClient(path: path) {
+            client.close()
+            return false
+        }
+        let lock = Darwin.open(path + ".lock", O_RDWR | O_CLOEXEC)
+        guard lock >= 0 else { return true }
+        defer { Darwin.close(lock) }
+        guard ownershipTestFlock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        return ownershipTestFlock(lock, LOCK_UN) == 0
     })
 }
 
@@ -415,6 +467,31 @@ private func waitUntilNothingAnswers(at path: String) {
     let event = try #require(collected.all.first)
     #expect(event.hookEventName == "Stop")
     #expect(event.sessionID == "s1")
+}
+
+@Test func theHeaderSaysWhichProcessTheHookRanUnder() throws {
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    let collected = Collected()
+    let listener = UnixSocketIngestListener(socketPath: sandbox.path)
+    try listener.start { _, event in collected.record(event, onMain: true) }
+    defer { listener.stop() }
+    try requireReady(listener)
+
+    // The name of a header has no case. A value that names no process costs the
+    // process, and the event still counts.
+    let headers = ["X-Coffee-Bar-Process: 4242.900000.17", "x-coffee-bar-process: 4242.900000.18",
+                   "X-Coffee-Bar-Process: somebody", nil]
+    for (index, header) in headers.enumerated() {
+        let body = #"{"session_id":"\#(index)","hook_event_name":"Stop"}"#
+        #expect(try post(body, to: sandbox.path, header: header) == 0)
+    }
+    pump(until: { collected.all.count == 4 })
+    #expect(collected.all.map(\.sessionID) == ["0", "1", "2", "3"])
+    #expect(collected.all.map(\.process) == [
+        ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 17),
+        ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 18), nil, nil,
+    ])
 }
 
 @Test func deliveryHappensOnTheMainThread() throws {
@@ -728,13 +805,76 @@ private func waitUntilNothingAnswers(at path: String) {
     let collected = Collected()
     let second = UnixSocketIngestListener(socketPath: sandbox.path)
     defer { second.stop() }
-    try second.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+    // `stop()` gives back the socket first and the lock a moment later, on the main queue.
+    // The app meets that when it reopens a listener at once, and starts it again.
+    var refusal: (any Error)?
+    pump(until: {
+        do {
+            try second.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+            refusal = nil
+        } catch { refusal = error }
+        return refusal == nil
+    })
+    if let refusal { throw refusal }
     try requireReady(second)
 
     #expect(try post(#"{"hook_event_name":"Stop","session_id":"second"}"#,
                      to: sandbox.path) == 0)
     pump(until: { !collected.all.isEmpty })
     #expect(collected.all.map(\.sessionID) == ["second"])
+}
+
+/// Leaves a socket node at `path` that refuses connections and that no lock
+/// file names, which is what v0.3.1 leaves behind on every quit.
+private func leaveAnOlderVersionsSocket(at path: String) throws {
+    let older = try #require(ForeignListener(takingOver: path), "could not bind the older socket")
+    older.close()
+    // Another check may be starting `curl`, and a process being spawned holds a
+    // copy of every descriptor for a moment.
+    waitUntilNothingAnswers(at: path)
+    #expect(FileManager.default.fileExists(atPath: path),
+            "no node was left behind, so there is nothing to take over")
+    #expect(RawClient(path: path) == nil, "the node still answers, so it is not stale")
+}
+
+/// Starts a listener on `path` and proves it with one delivered event.
+private func expectIngestWorks(at path: String) throws {
+    let collected = Collected()
+    let listener = UnixSocketIngestListener(socketPath: path)
+    defer { listener.stop() }
+    try listener.start { _, event in collected.record(event, onMain: Thread.isMainThread) }
+    try requireReady(listener)
+    #expect(try post(#"{"hook_event_name":"Stop","session_id":"upgraded"}"#, to: path) == 0)
+    pump(until: { !collected.all.isEmpty })
+    #expect(collected.all.map(\.sessionID) == ["upgraded"])
+}
+
+@Test func aSocketLeftByAnOlderVersionIsTakenOver() throws {
+    // v0.3.1 writes no lock file, so nothing names its node. Named bug this
+    // catches: reading "not recorded" as "somebody else is serving", which
+    // left ingest dead on every launch after an upgrade while the panel told
+    // the user to quit a second copy that did not exist (audit R1).
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    try sandbox.makeDirectory()
+    try leaveAnOlderVersionsSocket(at: sandbox.path)
+
+    try expectIngestWorks(at: sandbox.path)
+}
+
+@Test func aSocketLeftAfterADowngradeIsTakenOver() throws {
+    // This version runs, then v0.3.1, then this version again. The lock file
+    // exists and names the FIRST node, so a rule that takes over only when no
+    // owner was recorded still locks this user out.
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    try expectIngestWorks(at: sandbox.path)
+    waitUntilNothingAnswers(at: sandbox.path)
+    #expect(FileManager.default.fileExists(atPath: sandbox.path + ".lock"),
+            "no lock file, so this repeats the test above")
+    try leaveAnOlderVersionsSocket(at: sandbox.path)
+
+    try expectIngestWorks(at: sandbox.path)
 }
 
 @Test func aStaleSocketFileDoesNotStopTheNextStart() throws {
@@ -875,15 +1015,9 @@ private func waitUntilNothingAnswers(at path: String) {
             "the bind went through the link that survived the delete")
 }
 
-@Test func aSymlinkToAnUnservedSocketIsClearedRatherThanFollowed() throws {
-    // One of the three symlink cases that were already correct before I2 was
-    // fixed. Connecting through the link reaches a bound node whose owner has
-    // gone, which gives ECONNREFUSED, so the probe says `.stale`. `removeItem`
-    // does not follow a symlink, so it takes the LINK and the far end survives.
-    //
-    // Named bug this catches: a fix for the dangling case that reclassifies
-    // EVERY symlink, leaving the app refusing to start on a path it used to
-    // reclaim without help.
+@Test func aSymlinkToAnUnservedSocketIsRefused() throws {
+    // A dead socket and a live legacy listener with a full backlog both give
+    // ECONNREFUSED. The link must remain when ownership is ambiguous.
     let sandbox = SocketSandbox()
     defer { sandbox.remove() }
     let target = RelocationTarget()
@@ -905,11 +1039,8 @@ private func waitUntilNothingAnswers(at path: String) {
 
     let listener = UnixSocketIngestListener(socketPath: sandbox.path)
     defer { listener.stop() }
-    try listener.start { _, _ in }
-    try requireReady(listener)
-
-    #expect(fileType(ofItemAtPath: sandbox.path) == .typeSocket,
-            "the configured path is \(fileType(ofItemAtPath: sandbox.path)?.rawValue ?? "absent"), not a socket")
+    #expect(throws: IngestError.alreadyServing(sandbox.path)) { try listener.start { _, _ in } }
+    #expect(fileType(ofItemAtPath: sandbox.path) == .typeSymbolicLink)
     #expect(FileManager.default.fileExists(atPath: target.path),
             "removeItem followed the link and deleted the node at the far end")
 }
@@ -1716,14 +1847,14 @@ private let stopPayload = #"{"hook_event_name":"Stop","session_id":"s1"}"#
 ///
 /// Split on the FIRST `\r\n\r\n`. A body may contain that sequence itself, and
 /// a reader that took the last one would parse body bytes as headers.
-private func headerBlock(of response: String) -> String {
+func headerBlock(of response: String) -> String {
     guard let separator = response.range(of: "\r\n\r\n") else { return response }
     return String(response[..<separator.lowerBound])
 }
 
 /// The bytes after the header block, as text. `nil` for a response with no
 /// header terminator at all, which is not the same as an empty body.
-private func bodyText(of response: String) -> String? {
+func bodyText(of response: String) -> String? {
     guard let separator = response.range(of: "\r\n\r\n") else { return nil }
     return String(response[separator.upperBound...])
 }
@@ -1750,8 +1881,8 @@ private func declaredContentLength(of response: String) -> Int? {
 /// BOTH halves are asserted, and neither is redundant. A builder that sent
 /// bytes and left `Content-Length: 0` standing would be caught only by the
 /// second; one that declared a length and sent nothing yet, only by the first.
-private func expectCarriesNoBody(_ response: String, _ what: String,
-                                 sourceLocation: SourceLocation = #_sourceLocation) {
+func expectCarriesNoBody(_ response: String, _ what: String,
+                         sourceLocation: SourceLocation = #_sourceLocation) {
     #expect(declaredContentLength(of: response) == 0, """
         \(what) declared Content-Length \
         \(declaredContentLength(of: response).map(String.init) ?? "nothing"). \
@@ -1771,7 +1902,7 @@ private func expectCarriesNoBody(_ response: String, _ what: String,
 /// Raw rather than `curl`, because three of the paths below cannot be expressed
 /// through curl at all: a `Content-Length` curl would never write, a declared
 /// length with no bytes behind it, and a connection parked mid-request.
-private func rawExchange(_ request: String, to socketPath: String) throws -> String {
+func rawExchange(_ request: String, to socketPath: String) throws -> String {
     let client = try #require(RawClient(path: socketPath))
     defer { client.close() }
     client.transmit(request)
@@ -1960,13 +2091,15 @@ private func readRequest(method: String = "GET",
 /// not the list: a payload that re-encoded the associated value would put what
 /// a user has and has not wired onto a channel anything on this machine can
 /// read.
-private let readFixture = IngestStatus(version: "0.3.0-fixture",
-                                       intent: .serve,
-                                       holding: true,
-                                       working: 2,
-                                       attention: 1,
-                                       hookHealth: .missing(["Stop"]),
-                                       listening: true)
+private let readFixture = IngestStatus(
+    version: "0.3.0-fixture", intent: .serve, standing: .auto, holding: true, because: .on,
+    working: 2, attention: 1,
+    power: .init(source: .battery, charge: 64, floor: 15), memoryPressure: .warning,
+    heavyWork: HeavyWork(memory: .warning, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true,
+    leases: [.init(id: "7f3a", holder: "Codex", reason: "release build", secondsLeft: 540)],
+    requestsPausedFor: 1_200, refuses: .paused, appsToQuit: 2,
+    hookHealth: .missing(["Stop"]), hooks: [.claudeCode: .missing(["Stop"]), .codex: .wired],
+    listening: true)
 
 @Test func theReadRouteAnswersWithTheStateItWasGiven() throws {
     // Named bug this catches: a read route wired to nothing, or wired to a
@@ -2049,20 +2182,31 @@ private let readFixture = IngestStatus(version: "0.3.0-fixture",
         publishes \(IngestStatus.currentSchemaVersion)
         """)
 
-    #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "holding",
-                                 "working", "attention", "hookHealth", "listening"], """
+    #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "standing", "holding",
+                                 "because", "working", "attention", "power", "memoryPressure",
+                                 "heavyWork", "lidCausesSleep", "leases", "requestsPausedFor", "refuses",
+                                 "appsToQuit", "hookHealth", "hooks", "listening"], """
         the read payload publishes \(object.keys.sorted()). Every key on this \
         channel is readable by anything running as this user, so the set is \
         pinned: design §7 keeps session identities, working directories, \
         transcript paths and message text out of this product, and a new field \
         here is where they would come back.
         """)
+
+    let power = try #require(object["power"] as? [String: Any])
+    #expect(Set(power.keys) == ["source", "charge", "floor"])
+    let heavy = try #require(object["heavyWork"] as? [String: Any])
+    #expect(Set(heavy.keys) == ["room", "against", "loadPerCore", "heat"])
+    // The words of the agent that asked, and nothing that says which session.
+    let lease = try #require((object["leases"] as? [[String: Any]])?.first)
+    #expect(Set(lease.keys) == ["id", "holder", "reason", "secondsLeft"])
+    #expect(object["hooks"] as? [String: String] == ["claude-code": "missing", "codex": "wired"])
 }
 
 @Test func theReadRouteRefusesEveryMethodButGet() throws {
-    // Design answer 1 for issue #9: read-only. There is no write channel and no
-    // control route, so every verb that could mean "change something" is
-    // refused before the state is even read.
+    // This route changes nothing. What an agent may change has routes of its own,
+    // so every verb that could mean "change something" is refused here before the
+    // state is even read.
     //
     // `timesAsked == 0` is the half a status-code check cannot do. A refusal
     // that had already called the provider would still be a channel — one that

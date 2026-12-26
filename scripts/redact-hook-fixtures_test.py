@@ -75,6 +75,27 @@ def test_reason_is_scrubbed_on_session_end_too() -> None:
     assert out["session-end.json"]["reason"] == "REDACTED"
 
 
+def test_the_two_codes_for_a_change_of_session_survive() -> None:
+    """The decoder reads them, so a fixture without them proves nothing.
+
+    Only the exact words pass, and only on SessionEnd. The same key holds prose
+    on PermissionDenied, and prose that starts with one of the words is prose.
+    """
+    out = run_scrubber([
+        {"hook_event_name": "SessionEnd", "reason": "clear"},
+        {"hook_event_name": "SessionEnd", "reason": "resume"},
+        {"hook_event_name": "SessionEnd", "reason": "clear " + PROSE},
+        {"hook_event_name": "SessionStart", "source": "clear"},
+        {"hook_event_name": "SessionStart", "source": "compact"},
+        {"hook_event_name": "SessionStart", "source": "startup"},
+        {"hook_event_name": "PermissionDenied", "reason": "clear"}])
+    assert {name: doc.get("reason") for name, doc in out.items()} == {
+        "session-end-clear.json": "clear", "session-end-resume.json": "resume",
+        "session-end.json": "REDACTED", "permission-denied.json": "REDACTED",
+        "session-start-clear.json": None, "session-start-compact.json": None,
+        "session-start.json": None}, out
+
+
 def test_shape_survives_the_scrub() -> None:
     """Scrub VALUES, keep SHAPE — the decode boundary is tested against shape.
 
@@ -114,6 +135,77 @@ def test_the_real_home_directory_never_reaches_the_output() -> None:
         "that is the encoding a literal replace sails past")
 
 
+def test_a_background_task_keeps_only_its_type_and_status() -> None:
+    """The decoder reads those two, so a fixture without them proves nothing.
+
+    A task also carries the command line and a description of it. Those are
+    content, and so is any key a later agent version adds.
+    """
+    out = run_scrubber([{"hook_event_name": "Stop",
+                         "background_tasks": [
+                             {"id": PROSE, "type": "shell", "status": "running",
+                              "description": PROSE, "command": PROSE, "later": PROSE},
+                             {"id": "2", "type": "subagent", "status": "completed"}]}])
+    tasks = out["stop-background-task.json"]["background_tasks"]
+    assert tasks == [
+        {"id": "REDACTED", "type": "shell", "status": "running",
+         "description": "REDACTED", "command": "REDACTED", "later": "REDACTED"},
+        {"id": "REDACTED", "type": "subagent", "status": "completed"}], tasks
+
+
+def test_a_background_task_list_of_another_shape_is_blanked() -> None:
+    """Whatever an agent puts there next, its text does not pass through."""
+    for value in ({"command": PROSE}, PROSE, [PROSE]):
+        out = run_scrubber([{"hook_event_name": "Stop", "background_tasks": value}])
+        assert PROSE not in json.dumps(out), value
+
+
+def test_the_error_text_of_a_failed_call_is_scrubbed() -> None:
+    """`error` holds what the command printed, on PostToolUseFailure.
+
+    `error_details` is its sibling on StopFailure.
+    """
+    out = run_scrubber([{"hook_event_name": "PostToolUseFailure", "error": PROSE},
+                        {"hook_event_name": "StopFailure", "error_details": PROSE}])
+    assert out["post-tool-use-failure.json"]["error"] == "REDACTED"
+    assert out["stop-failure.json"]["error_details"] == "REDACTED"
+
+
+def test_the_title_of_a_notification_is_scrubbed() -> None:
+    """It is written by the agent, as `message` beside it is."""
+    out = run_scrubber([{"hook_event_name": "Notification", "title": PROSE,
+                         "notification_type": "idle_prompt"}])
+    assert out["notification-idle-prompt.json"]["title"] == "REDACTED"
+
+
+def test_one_event_name_with_two_meanings_gives_two_fixtures() -> None:
+    """A permission prompt and an idle prompt share an event name.
+
+    One file per event name kept whichever came first, so the other transition
+    would have had no recorded payload behind it.
+    """
+    out = run_scrubber([
+        {"hook_event_name": "Notification", "notification_type": "permission_prompt", "message": PROSE},
+        {"hook_event_name": "Notification", "notification_type": "idle_prompt", "message": PROSE},
+        {"hook_event_name": "Stop", "background_tasks": []},
+        {"hook_event_name": "Stop", "background_tasks": [{"type": "shell", "status": "running"}]}])
+    assert sorted(out) == ["notification-idle-prompt.json", "notification-permission-prompt.json",
+                           "stop-background-task.json", "stop.json"], sorted(out)
+    assert out["notification-idle-prompt.json"]["message"] == "REDACTED"
+
+
+def test_the_scratch_directory_names_no_machine() -> None:
+    """The scratch path carries the user's numeric id and a session number.
+
+    In both alphabets, for the reason the home directory test gives.
+    """
+    out = run_scrubber([{"hook_event_name": "Interrupt",
+                         "scratchpad_dir": "/private/tmp/claude-777/s/123456789012/scratchpad",
+                         "transcript_path": "/x/-private-tmp-claude-777-s-123456789012-scratchpad/t.jsonl"}])
+    text = json.dumps(out["interrupt.json"])
+    assert "777" not in text and "123456789012" not in text, text
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
@@ -121,9 +213,9 @@ def main() -> int:
         try:
             t()
             print(f"PASS {t.__name__}")
-        except AssertionError as exc:
+        except Exception as exc:  # a KeyError is a failure too, not the end of the run
             failed += 1
-            print(f"FAIL {t.__name__}: {exc}")
+            print(f"FAIL {t.__name__}: {exc!r}")
     print(f"\n{len(tests) - failed}/{len(tests)} passed")
     return 1 if failed else 0
 

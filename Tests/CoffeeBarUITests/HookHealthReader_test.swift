@@ -130,7 +130,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
     defer { try? files.removeItem(at: scratch) }
 
     let present = scratch.appending(path: "cursor-hooks.json")
-    try Data(contentsOf: packageRoot.appending(path: "Tests/Fixtures/cursor-settings/wired.json"))
+    try Data(contentsOf: packageRoot.appending(path: "Tests/Fixtures/cursor-settings/wired-with-turn-signals.json"))
         .write(to: present)
     let absent = scratch.appending(path: "definitely-not-here.json")
     #expect(files.fileExists(atPath: absent.path) == false)
@@ -273,16 +273,12 @@ private func scratchCopy(of fixture: String) throws -> URL {
     let reader = HookHealthReader(hookFiles: [
         .claudeCode: root.appending(path: "claude-settings/missing-stop.json"),
         .codex: root.appending(path: "codex-settings/wired.json"),
-        .cursor: root.appending(path: "cursor-settings/captured.json"),
+        .cursor: root.appending(path: "cursor-settings/wired-with-turn-signals.json"),
     ])
 
     #expect(reader.status(for: .claudeCode) == .missing(["Stop"]))
     #expect(reader.status(for: .codex) == .wired)
-    // The captured Cursor file carries three of the five required event KEYS and
-    // none of coffee-bar's commands, so the true answer is all five.
-    #expect(reader.status(for: .cursor)
-            == .missing(["afterFileEdit", "afterShellExecution", "beforeReadFile",
-                         "beforeShellExecution", "sessionStart"]))
+    #expect(reader.status(for: .cursor) == .wired)
 
     #expect(reader.statuses().count == 3)
 }
@@ -304,7 +300,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
     #expect(statuses[.claudeCode] == .wired)
     #expect(statuses[.cursor] == .missing(["afterFileEdit", "afterShellExecution",
                                            "beforeReadFile", "beforeShellExecution",
-                                           "sessionStart"]))
+                                           "beforeSubmitPrompt", "sessionStart", "stop"]))
 }
 
 @Test func readingEveryToolsStatusLeavesEveryFileExactlyAsItWas() throws {
@@ -422,7 +418,7 @@ let forbiddenWriteCalls = [
     // no file either this guard or
     // `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile` reads contains
     // the substring anywhere, comments included. Every `write(` under
-    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarShim`,
+    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarClient`,
     // `CoffeeBarProbe` or `CoffeeBarGovernorHarness`, and none of those names
     // a way to reach an agent tool's settings file.
     "write(",
@@ -578,12 +574,59 @@ let pathReachingTokens = [
     // tempting and least examined — the user has three unwired files in front of
     // them and no idea what to do next — so the no-write line is held over this
     // surface from the day it lands rather than after somebody reaches for it.
+    // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
+    // reports its token counts here, and `TapSnippet.swift` prints the lines.
+    // `TokenText.swift` tells the user which file to paste them into.
     #expect(knowsThePath.sorted() == ["HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
                                       "PreferencesView.swift",
                                       "QuickStartView.swift",
                                       "ServingModel.swift",
-                                      "TelemetryRecon.swift"],
+                                      "TapSnippet.swift",
+                                      "TapWiringReader.swift",
+                                      "TelemetryRecon.swift",
+                                      "TokenText.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
+}
+
+// MARK: - A plugin that does not find the app
+
+/// A settings file and a folder in which the plugin looks for the app.
+private func pluginOn(hooks: String = "{}", command mode: Int?) throws -> HookHealthReader {
+    let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "coffee-bar-health-\(UUID().uuidString)")
+    let programs = folder.appending(path: "CoffeeBar.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+    let settings = folder.appending(path: "settings.json")
+    try Data(#"{"enabledPlugins": {"coffee-bar@coffee-bar": true}, "hooks": \#(hooks)}"#.utf8).write(to: settings)
+    if let mode {
+        let command = programs.appending(path: "coffeebar").path
+        #expect(FileManager.default.createFile(atPath: command, contents: Data(), attributes: [.posixPermissions: mode]))
+    }
+    return HookHealthReader(hookFiles: [.claudeCode: settings], pluginPlaces: ["/nowhere", folder.path])
+}
+
+@Test func aPluginThatFindsTheAppIsWired() throws {
+    let reader = try pluginOn(command: 0o755)
+    #expect(reader.status() == .wired && reader.status(for: .claudeCode) == .wired)
+}
+
+@Test(arguments: [nil, 0o644])
+func aPluginThatDoesNotFindTheAppIsNotWired(mode: Int?) throws {
+    let reader = try pluginOn(command: mode)
+    #expect(reader.status() == .strandedPlugin && reader.status(for: .claudeCode) == .strandedPlugin)
+}
+
+@Test func hooksInTheSettingsStillCountBesideAStrandedPlugin() throws {
+    let file = try #require(try JSONSerialization.jsonObject(
+        with: Data(contentsOf: fixtures.appending(path: "wired.json"))) as? [String: Any])
+    let hooks = try JSONSerialization.data(withJSONObject: try #require(file["hooks"]))
+    #expect(try pluginOn(hooks: String(decoding: hooks, as: UTF8.self), command: nil).status() == .wired)
+}
+
+@MainActor
+@Test func theLineForAStrandedPluginSaysWhereTheAppMustBe() {
+    #expect(ServingModel.advisory(for: .claudeCode, status: .strandedPlugin) == """
+        The Claude Code plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
+        """)
 }

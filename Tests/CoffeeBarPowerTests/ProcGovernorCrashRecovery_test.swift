@@ -113,7 +113,7 @@ private func harnessPath() -> String {
             policy: DemotionPolicy(demotableNames: [], selfPID: getpid(),
                                    selfUID: getuid(), selfPGID: pid_t(getpgrp())),
             journal: FileDemotionJournalStore(url: journalURL),
-            inspector: inspector,
+            inspector: KernelOfOneTest(pids: [victim.pid]),
             setter: SystemDarwinBackground())
 
         let recovery = try laterRun.recover()

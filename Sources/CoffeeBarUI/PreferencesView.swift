@@ -84,42 +84,12 @@ public struct PreferencesView: View {
                     Text(ServingModel.displayLabel(for: true)).tag(true)
                 }
 
-                // A SLIDER, and the segmented picker it replaces is why. The
+                // A SLIDER, and the segmented picker it replaced is why. The
                 // permitted range and step derive nine positions, and nine
-                // segments across 260pt is unreadable — the defect this task
-                // exists to close.
-                //
-                // Built OVER `BatteryFloor.permitted`, so this view holds no
-                // bound of its own. It does not call `BatteryFloor.bounded`
-                // and must not: bounding lives at `PowerInputs.init` and in
-                // `WatchdogDecision`, and a third site is one value corrected
-                // in two places by rules that can disagree. Constructing the
-                // control over the range makes an out-of-range position
-                // unreachable rather than corrected, which is the stronger
-                // guarantee — there is nothing to correct.
-                // `theFloorSliderIsBuiltOverThePolicyAndAddsNoSecondBoundingSite`
-                // holds both halves.
+                // segments across 260pt is unreadable.
                 HStack {
                     Text("Battery floor")
-                    Slider(
-                        value: Binding(
-                            get: { Double(model.batteryFloorPercent) },
-                            set: { model.batteryFloorPercent = Int($0) }
-                        ),
-                        in: Double(BatteryFloor.permitted.lowerBound)
-                            ... Double(BatteryFloor.permitted.upperBound),
-                        step: Double(BatteryFloor.step)
-                    )
-                    // A slider without a readout is unreadable; the picker it
-                    // replaces at least named its positions.
-                    //
-                    // `floorReadout` and not `floorLabel(for: batteryFloorPercent)`.
-                    // The stored setting is unbounded, so this line stated a
-                    // floor the product does not enforce — issue #68. The model
-                    // hands over a finished string, which leaves no number here
-                    // to pick the wrong one of.
-                    Text(model.floorReadout)
-                        .monospacedDigit()
+                    FloorSlider(model: model)
                 }
 
                 // Issue #74's control, and the only setting in this window that
@@ -172,6 +142,12 @@ public struct PreferencesView: View {
                     Text(model.holdReadout)
                         .monospacedDigit()
                 }
+
+                Toggle(ServingModel.floorSleepLabel, isOn: $model.sleepsAtFloor)
+                Text(ServingModel.floorSleepNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // WHICH HOLDS THE TWO SLIDERS ABOVE GOVERN, and issue #73 is
                 // why it had to be said out loud. The battery floor sits in the
@@ -366,10 +342,14 @@ public struct PreferencesView: View {
                             // enabling this control safe: the branch above ends
                             // at the pasteboard, and this branch is closed to
                             // an unavailable build twice over.
+                            if let refusal = model.lidHoldRefusal() {
+                                helperStatus = refusal
+                                return
+                            }
                             armingInFlight = true
                             Task {
-                                let outcome = await PrivilegedHelperClient()
-                                    .arm(seconds: model.holdInForce)
+                                let outcome = await model.afterReadingTheMac(
+                                    PrivilegedHelperClient().arm(seconds: model.holdInForce))
                                 helperStatus = outcome.statusLine
                                 armingInFlight = false
                             }
@@ -425,6 +405,15 @@ public struct PreferencesView: View {
                     // land while the other is in flight is how a helper gets
                     // unregistered between the register and the arm.
                     if model.registeredHelperIsActive {
+                        Button(ServingModel.endLidHoldLabel) {
+                            removalInFlight = true
+                            Task {
+                                helperStatus = await model.endLidHold()
+                                removalInFlight = false
+                            }
+                        }
+                        .disabled(armingInFlight || removalInFlight)
+
                         Button(ServingModel.removeHelperLabel) {
                             removalInFlight = true
                             Task {
@@ -440,7 +429,12 @@ public struct PreferencesView: View {
                 // The availability sentence always, the outcome only once there
                 // has been one. An empty line would read as "nothing happened",
                 // which is a claim this window cannot make about a root daemon.
-                Text(helperStatus ?? helperAvailability.explanation)
+                Text(helperStatus ?? model.lidHoldEnded ?? helperAvailability.explanation)
+                    // "Armed for 4 hours" is the answer to a click, and not true
+                    // any more once coffee-bar ended the hold.
+                    .onChange(of: model.lidHoldEnded) { _, ended in
+                        if ended != nil { helperStatus = nil }
+                    }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -459,25 +453,23 @@ public struct PreferencesView: View {
                 // advisory that never clears is a permanent complaint about a
                 // Mac that is fine.
                 //
-                // The panel carries the same line, and it is repeated rather
-                // than moved for the reason `hookAdvisory` below is: the panel
-                // is where the user notices, and this window is where the
-                // command to fix it already lives.
+                // The panel reports a short fault. This window gives recovery
+                // steps for the capability of the running build.
                 //
                 // Rendered verbatim from the model with no text built here, and
                 // `Bundle.main.executableURL` read here rather than in the
                 // model — both for the reasons the summary above states.
                 if let advisory = model.staleHelperAdvisory(
                     probeAt: ServingModel.probePath(
-                        besideExecutable: Bundle.main.executableURL)) {
+                        besideExecutable: Bundle.main.executableURL),
+                    availability: helperAvailability) {
                     AdvisoryRow(line: advisory)
                         // The one advisory whose sentence carries a command
                         // meant to be pasted into a root shell. Chained here
                         // rather than put inside `AdvisoryRow` because the other
                         // advisories carry nothing worth selecting;
                         // `.textSelection` reaches the Text through the
-                        // Environment. The panel's copy of this line does the
-                        // same, at its own call site, for the same reason.
+                        // Environment.
                         .textSelection(.enabled)
                 }
 
@@ -486,16 +478,22 @@ public struct PreferencesView: View {
                 // machine, but what it does to everything that is not the
                 // agent.
                 //
-                // The SECOND of two opt-ins, and it does nothing on its own —
-                // the demotable set is empty by default, so a user who has
-                // named nothing sees this switch change nothing whatever. The
+                // The list first, because the switch does nothing without it:
+                // it is empty until the user adds an app, and then coffee-bar
+                // offers to quit those apps, and the switch slows them down. The
                 // label comes from the model for the reason the picker's do,
                 // and its wording is constrained besides: macOS cannot promote
                 // a process, so any label implying a speed-up is a false claim
                 // (handoff §2.2).
                 Text("Focus").font(.headline)
 
+                if let room = model.room { ListedAppsView(room: room) }
+
                 Toggle(ServingModel.quietOthersLabel, isOn: $model.quietEverythingElse)
+                Text(ServingModel.quietOthersCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Issue #48, and its own section because it is a different
                 // question again: not what coffee-bar does while it runs, but
@@ -595,6 +593,13 @@ public struct PreferencesView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if let advice = model.interruptAdvice {
+                    Text(advice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 // Built over `AgentTool.allCases`, never over a list of tools
                 // named here. `hookAdvisory` above iterates the same cases, so
                 // a section naming two would advise a user about a third file
@@ -602,7 +607,7 @@ public struct PreferencesView: View {
                 // would arrive uncopyable with every check still green.
                 // `theCopyActionOffersEveryToolTheCheckerCanAdviseAbout` reads
                 // this loop out of `body`.
-                ForEach(AgentTool.allCases, id: \.self) { tool in
+                ForEach(AgentTool.hookTools, id: \.self) { tool in
                     HStack {
                         // THE ANSWER TO THE QUESTION coffee-bar used to guess at
                         // (issue #51). Before this, the product decided which
@@ -627,7 +632,7 @@ public struct PreferencesView: View {
                         // the three.
                         Toggle(isOn: Binding(get: { model.advises(tool) },
                                              set: { model.setAdvises($0, for: tool) })) {
-                            Text("~/" + HookHealth.settingsPath(for: tool))
+                            Text("~/" + (HookHealth.settingsPath(for: tool) ?? ""))
                                 .font(.caption)
                                 .monospaced()
                         }
@@ -659,12 +664,14 @@ public struct PreferencesView: View {
                         // enclosing directory, which is the right answer for a
                         // user who has not set that tool up yet.
                         Button("Reveal") {
-                            NSWorkspace.shared.activateFileViewerSelecting(
-                                [HookHealthReader.defaultURL(for: tool)]
-                            )
+                            if let url = HookHealthReader.defaultURL(for: tool) {
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                            }
                         }
                     }
                 }
+
+                AgentSetup()
 
                 // Issue #29, and the section that spends this application's one
                 // outbound request.
@@ -693,6 +700,8 @@ public struct PreferencesView: View {
                 // is a 260-point column and a two-sentence paragraph in it
                 // would cost more than it tells; the duration is stated in the
                 // UI, which is what `docs/ROADMAP.md` requires.
+                if let tokens = model.tokens { TokenPreferences(tap: tokens) }
+
                 Text("Updates").font(.headline)
 
                 // WHAT THE INTERVAL IS, and it is on the window rather than in a
@@ -918,7 +927,10 @@ public struct PreferencesView: View {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
-        .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        .onDisappear {
+            // The token window needs the Dock and the menu as long as it is open.
+            if TokenDetailsWindow.shared.window == nil { NSApp.setActivationPolicy(.accessory) }
+        }
     }
 }
 

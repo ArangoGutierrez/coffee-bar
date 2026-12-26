@@ -44,11 +44,13 @@ private func firstForeignUIDProcess(_ inspector: SystemProcessInspector) -> Proc
     let capacity = Int(proc_listallpids(nil, 0))
     guard capacity > 0 else { return nil }
     var pids = [pid_t](repeating: 0, count: capacity)
-    let bytes = proc_listallpids(&pids, Int32(capacity * MemoryLayout<pid_t>.size))
-    guard bytes > 0 else { return nil }
-    let count = Int(bytes) / MemoryLayout<pid_t>.size
+    // It takes a size in bytes and gives back a NUMBER of pids. Read as bytes,
+    // only the newest quarter was searched, and on 2026-12-25 every process in
+    // it belonged to this user.
+    let count = proc_listallpids(&pids, Int32(capacity * MemoryLayout<pid_t>.size))
+    guard count > 0 else { return nil }
 
-    return pids.prefix(count)
+    return pids.prefix(Int(count))
         .filter { $0 >= DemotionPolicy.lowestDemotablePID }
         .sorted()
         .lazy

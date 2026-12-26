@@ -61,7 +61,7 @@ before it shows a menu-bar item. `scripts/build-app.sh` assembles one:
 
 ```
 $ ./scripts/build-app.sh
-==> version 0.0.0-dev (no git tag in this repo; untagged fallback)
+==> version 0.3.1-66-ge6c650e (from git describe v0.3.1-66-ge6c650e)
 ==> swift build -c release --product coffee-bar
 Build of product 'coffee-bar' complete! (0.20s)
 ==> assembling .../build/CoffeeBar.app
@@ -72,7 +72,7 @@ Build of product 'coffee-bar' complete! (0.20s)
     script does not reach for a signing key it was not asked to use.
     ...
 
-Built .../build/CoffeeBar.app (version 0.0.0-dev, unsigned)
+Built .../build/CoffeeBar.app (version 0.3.1-66-ge6c650e, unsigned)
 ```
 
 **Signing is opt-in, not detected.** The bundle is left unsigned and the build
@@ -89,24 +89,35 @@ To sign a local build, name the identity:
 $ SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)' ./scripts/build-app.sh
 ```
 
-The last line then names the team that signed it, `(version 0.0.0-dev, signed,
-team ABCDE12345)`. `docs/BUILDING.md` covers what that does and does not buy.
+The last line then names the team that signed it, `(version ..., signed, team
+ABCDE12345)`. `docs/BUILDING.md` covers what that does and does not buy.
 
-The version comes from `git describe --tags --dirty`. No tag exists yet, so
-every build today reports `0.0.0-dev`. Read it back with:
+The version comes from `git describe --tags --dirty`: the last tag, the number of
+commits since, and the commit. A clone without tags, such as a shallow one, reports
+`0.0.0-dev`. Read it back with:
 
 ```
 $ /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" \
     build/CoffeeBar.app/Contents/Info.plist
-0.0.0-dev
+0.3.1-66-ge6c650e
 ```
 
 ## Run the tests
 
 ```
-$ swift test
-✔ Test run with 203 tests in 3 suites passed after 2.484 seconds.
+$ set -o pipefail
+$ swift test 2>&1 | tee test.log
+✔ Test run with 417 tests in 10 suites passed after 31.569 seconds.
+...
+$ scripts/check-test-log.sh test.log
+5 test runs, all finished and passed
 ```
+
+There is one line like the first for each test bundle, or one for all with an older
+toolchain. Both have to succeed. `swift test` exits 1 when a test fails, and without
+`pipefail` the shell would tell you how `tee` ended. The script finds a run that ended
+early: `swift test` exits 0 when a test ends its own process, and the tests after it have
+not run. CI does the same.
 
 Filter to one suite while you work. The filter matches the suite type name, not
 the file name:
@@ -165,11 +176,12 @@ $ swift run coffee-bar-probe --json
 Read the exit code carefully. `0` means the probe ran, whatever the spikes
 found: a spike reporting `fail` is a finding about the machine, not a probe
 malfunction. `70` means the probe could not encode its report, and stdout stays
-empty so a downstream `jq` gets nothing to parse. `64` means an unimplemented or
-unknown verb.
+empty so a downstream `jq` gets nothing to parse. `64` means an unknown verb, and
+`77` that the verb needs root.
 
-The `arm`, `report`, `revert` and `watchdog` verbs are not implemented yet. They
-exit 64 today.
+The verbs `arm`, `report`, `revert`, `watchdog` and `serve` need root. They are
+lid-closed mode, and `arm` changes a setting of the Mac that keeps it awake with the
+lid closed. Read [Building](docs/BUILDING.md#the-privileged-verbs) before you run one.
 
 To see what is holding your Mac awake at any moment, including coffee-bar's own
 assertions (`coffee-bar is serving` from the app, `coffee-bar probe baseline`
@@ -305,9 +317,9 @@ explains why. State a breaking change explicitly.
 - Fill in the template: problem, approach, testing done, breaking changes, and
   `Closes #N`. Paste real command output under "testing done".
 
-CI runs on `macos-15` and does what you ran locally — `swift --version`,
-`swift build`, `swift build -c release`, `swift test` — and then assembles the
-app bundle with `scripts/build-app.sh`, so a break in the bundle path fails a
+CI runs on `macos-15` and does what you ran locally: `swift --version`,
+`swift build`, `swift build -c release`, `swift test` and
+`scripts/check-test-log.sh`. Then it assembles the app bundle with `scripts/build-app.sh`, so a break in the bundle path fails a
 pull request instead of waiting for a release. See `.github/workflows/ci.yml`.
 
 ## The 0.x non-goals
@@ -323,12 +335,17 @@ in its own discussion. Reject scope creep against it.
   it: that feature reads the OTLP metrics stream, which carries counters and
   attributes and no content whatsoever. Deriving token counts by parsing
   transcripts is rejected outright.
-- **No network egress.** No telemetry, no crash reporting to a third party, and
-  no update ping beyond the Sparkle appcast. `Package.swift` has no external
-  dependencies, and `Sources/` contains no networking symbol.
-- **No influence on agent behaviour.** coffee-bar never returns `decision`,
-  `permissionDecision`, or `continue: false`. It observes and nothing more. A
-  power utility that can block your tool calls is a supply-chain risk.
+- **No outbound request beyond the version check.** No telemetry and no crash
+  reporting to a third party. The app asks the project's own page which version is
+  the newest, and downloads nothing. It listens on private unix sockets, and for
+  Codex on one port of 127.0.0.1 when the user turns that on. `Package.swift` has no
+  external dependencies. `SECURITY.md` names every channel, and a new one is written
+  there first.
+- **No power over an agent.** coffee-bar never returns `decision`,
+  `permissionDecision`, or `continue: false` to a hook. A power utility that can block
+  your tool calls is a supply-chain risk. An agent can ask for the Mac to stay awake,
+  and the user can refuse. The tools and the plugin tell a model when to ask, where the
+  user installed them, and nothing else.
 - **No remote control and no phone notifications.** Real demand exists here, but
   it inverts the trust model from local-only to networked. That is a separate
   product decision, not a feature request.

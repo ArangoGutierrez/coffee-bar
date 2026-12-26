@@ -107,8 +107,8 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
 private func workingSession() -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
-                 pid: nil, state: .working, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 state: .working, stateEnteredAt: t0, lastEventAt: t0,
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// Every row the site publishes is what `PowerBroker.decide` actually returns.
@@ -176,7 +176,7 @@ private func publishedPolicyRows(_ page: String) throws -> [PolicyRow] {
         }
 
         let real = PowerBroker.decide(PowerInputs(
-            sessions: row.sessionsActive ? [workingSession()] : [],
+            holds: holds(row.sessionsActive ? [workingSession()] : []),
             powerSource: row.atOrBelowFloor ? .battery : .ac,
             batteryPercent: row.atOrBelowFloor ? realFloor : nil,
             userIntent: intent,
@@ -485,9 +485,9 @@ private func newestReleaseTag() throws -> String {
     }
 
     let documented = Set(hooks.keys)
-    let required = Set(HookHealth.requiredEvents)
-    #expect(documented == required,
-            "site/install.html wires \(documented.sorted()); HookHealth.requiredEvents is \(required.sorted())")
+    let asked = Set(HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode))
+    #expect(documented == asked,
+            "site/install.html wires \(documented.sorted()); the app asks for \(asked.sorted())")
 }
 
 /// The site block is a copy of the quick start's block, down to the command.
@@ -811,4 +811,45 @@ private let noteB = "B. EVERY FAQ ANSWER IS A SENTENCE THAT ALSO APPEARS VISIBLY
         #expect(visible.contains(question.acceptedAnswer.text),
                 "the JSON-LD answer to \"\(question.name)\" is not in the visible text of site/docs.html. Note B requires it to be a sentence that appears on the page, on ONE source line and with no inline markup. Answer: \(question.acceptedAnswer.text)")
     }
+}
+
+// MARK: - The version of a release, wherever a sentence states it
+
+private struct PublishedVersion: Decodable { let version: String }
+
+/// v0.3.1 found the front page of the repository still announcing v0.1.1. Whoever moves
+/// `site/latest.json` reads here which other lines have to move with it. `X` stands for
+/// the version and `L` for its line, as in `0.3.x`.
+@Test(arguments: [
+    ("README.md", "**Status: vX is released"),
+    ("README.md", "\nbuilds vX from source."),
+    ("SECURITY.md", "| vL | Yes |"),
+    ("SECURITY.md", "vX is the newest release, "),
+    ("SECURITY.md", "\nvL line both get fixes."),
+    ("docs/QUICKSTART.md", "**vX is released**"),
+    ("docs/QUICKSTART.md", "Homebrew builds vX"),
+    ("site/index.html", "<p class=\"dl-meta\">vX "),
+    ("site/index.html", "\"softwareVersion\": \"X\""),
+    ("site/index.html", "\"downloadUrl\": \"https://github.com/ArangoGutierrez/coffee-bar/releases/download/vX/coffee-bar-X.dmg\""),
+    ("site/install.html", "<p class=\"dl-meta\">vX "),
+    ("site/install.html", "shasum -a 256 coffee-bar-X.dmg\n"),
+    ("site/install.html", " -vv coffee-bar-X.dmg\n"),
+    ("site/install.html", "Both routes ship X."),
+    ("site/privacy.html", "This page describes vX."),
+    ("site/terms.html", "This page describes vX."),
+    ("site/index.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/install.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/docs.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/changelog.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/privacy.html", "7. The DMG and the Homebrew tap both ship X."),
+    ("site/terms.html", "7. The DMG and the Homebrew tap both ship X."),
+])
+func everyLineThatStatesTheReleaseNamesTheOneInLatestJSON(file: String, line: String) throws {
+    let latest = try JSONDecoder().decode(
+        PublishedVersion.self, from: Data(try surfaceText("site/latest.json").utf8)).version
+    let parts = latest.split(separator: ".")
+    try #require(parts.count == 3)
+    let stated = line.replacingOccurrences(of: "X", with: latest)
+        .replacingOccurrences(of: "vL", with: "v\(parts[0]).\(parts[1]).x")
+    #expect(try surfaceText(file).contains(stated), "\(file) does not say \"\(stated)\", and site/latest.json names \(latest)")
 }

@@ -7,51 +7,38 @@ import Foundation
 ///
 /// A caseless enum of static functions, the shape `PowerBroker` uses: no I/O,
 /// no clock, no stored state. `apply` is a pure function of
-/// `(sessions, event, now)`, so every transition in design §3.1 tests from a
-/// recorded payload with no socket and no Mac in the loop. `now` is a parameter
-/// for that reason — a `Date()` read in here would make the result depend on
-/// when it ran.
+/// `(sessions, event, moment)`, so every transition tests from a recorded
+/// payload with no socket and no Mac in the loop. The moment is a parameter for
+/// that reason: a `Date()` read in here would make the result depend on when it
+/// ran.
 ///
 /// **Every transition below is driven by a payload under `Tests/Fixtures/`.**
 /// Design §9: writing the state machine first and inventing payloads to match it
-/// is the failure mode this project has already paid for.
-///
-/// `PreCompact` is the one `HookEventKind` with no recorded payload, and it maps
-/// to no state — the corpus carries seven of the eight kinds, six from Claude
-/// Code and `UserPromptSubmit` from Codex.
+/// is the failure mode this project has already paid for. `PreCompact` is the one
+/// `HookEventKind` with no recorded payload, and it maps to no state.
 ///
 /// The tool a session belongs to arrives as a parameter, not as a guess about
 /// the payload. `AgentTool.declared(byEndpoint:)` carries the reasoning and the
 /// measurement that rejected the alternatives.
 ///
-/// **There is no transition into `.failed`.** Design §3.2: no observed event
-/// reports a failure, so a session that simply stops is retired by the stale
-/// timeout in `StalePolicy`, not by a transition invented here.
+/// **There is no transition into `.failed`.** A turn that ends in an error is
+/// one the user can continue, so it waits on them like any other. A session that
+/// simply stops is retired by the limits in `StalePolicy`.
 public enum SessionHub {
 
-    /// Design §7 caps the rendered message. It is attacker-influenced text.
-    ///
-    /// Counts `Character`s — Swift grapheme clusters. It bounds how LONG the
-    /// message reads, not how LARGE it is. `messageByteCap` bounds the size.
-    public static let messageCap = 140
+    static let terminalHistoryLimit = 256
 
-    /// The other half of the cap, in UTF-8 bytes.
-    ///
-    /// A `Character` is a grapheme cluster, and a cluster is a base scalar plus
-    /// ANY number of combining marks, so one `Character` has no upper bound in
-    /// bytes. 140 clusters of `a` plus 150 U+0301 marks are 42,140 bytes, and
-    /// the request carrying them is about 42 KB — small enough to clear every
-    /// layer above and arrive here as a fully conforming payload.
-    ///
-    /// Why 1 KiB. It is the smallest round bound that no ordinary message
-    /// reaches. 140 characters of Latin prose are at most 280 bytes. 140
-    /// characters of the densest scripts the panel plausibly shows — CJK,
-    /// Cyrillic, Greek, Devanagari — are at most about 420. 1 KiB leaves about
-    /// 7 bytes per character of headroom above that, and it cuts the measured
-    /// attack by a factor of 41. What does exceed 1 KiB is text built from long
-    /// multi-scalar clusters, and 140 of those do not read as a sentence in a
-    /// menu-bar row. Such text gets shorter here. It never gets corrupted.
-    public static let messageByteCap = 1024
+    /// The most open calls kept for one session. The ids come from outside, and
+    /// an agent runs a few dozen calls at once at most.
+    static let openCallLimit = 256
+
+    /// How long after one session ends the next one of the same process may open
+    /// and still take over its background work. One hook follows the other.
+    static let switchWindow: TimeInterval = 30
+
+    /// How far apart two copies of one event can arrive. The plugin and the
+    /// settings file may both send it, and the snippets give a hook this long.
+    static let copyWindow: TimeInterval = 5
 
     /// Applies one event from `tool` and returns the new session list.
     ///
@@ -68,204 +55,305 @@ public enum SessionHub {
     public static func apply(from tool: AgentTool,
                              _ event: HookEvent,
                              to sessions: [AgentSession],
-                             now: Date) -> [AgentSession] {
-        guard let newState = state(of: event.hookEventName, from: tool) else {
-            return sessions
+                             at moment: Moment) -> [AgentSession] {
+        guard let transition = transition(for: event, from: tool) else {
+            return compacted(sessions)
         }
-        let text = message(from: event)
 
         // Matched on (tool, sessionID) and never on position: two tools may use
         // the same session id and must not merge. Codex and Claude Code both use
         // plain UUIDs, so this is not hypothetical.
-        guard let index = sessions.firstIndex(where: {
-            $0.tool == tool && $0.sessionID == event.sessionID
-        }) else {
-            return sessions + [make(event, from: tool, message: text,
-                                    state: newState, now: now)]
-        }
-
         var updated = sessions
-        updated[index] = advance(sessions[index], with: event, message: text,
-                                 to: newState, now: now)
-        return updated
+        let index = updated.firstIndex {
+            $0.tool == tool && $0.sessionID == event.sessionID
+        } ?? updated.endIndex
+        let isCopy = index < updated.endIndex && isSecondStart(transition, of: updated[index], at: moment)
+        let left = transition.takesBackground && !isCopy ? takeBackground(of: tool, from: &updated, at: moment) : nil
+        if index < updated.endIndex, isAnotherWindow(event, by: transition, than: updated[index]) {
+            // It brings its own background work along and changes nothing else.
+            if let left {
+                updated[index].backgroundTasks += left.tasks
+                updated[index].backgroundIsGuess = updated[index].backgroundIsGuess || left.isGuess
+            }
+            return compacted(updated)
+        }
+        if index < updated.endIndex {
+            updated[index] = advance(updated[index], with: event, by: transition, at: moment)
+        } else {
+            updated.append(make(event, from: tool, by: transition, at: moment))
+        }
+        if let left {
+            updated[index].backgroundTasks = left.tasks
+            updated[index].backgroundIsGuess = left.isGuess
+        }
+        return compacted(updated)
     }
 
-    /// Design §3.1. `preCompact` maps to nothing: it is housekeeping, and it
-    /// deliberately does not even refresh `lastEventAt`. A compaction longer
-    /// than the stale timeout therefore releases the assertion, which is the
-    /// safe direction to be wrong in.
+    /// Whether `event` opens or closes a conversation that another process works
+    /// in, as `claude --resume` in a second window does.
     ///
-    /// `sessionEnd` maps to `.done` because the 2026-07-28 capture recorded one.
-    /// Its payload carries `reason: "other"`, the only terminator value seen so
-    /// far, so no branch here reads it: an end is an end until a payload shows
-    /// otherwise.
-    /// `userPromptSubmit` maps to `.working` because the human has just handed
-    /// the turn back. The payload behind it is Codex's, recorded in
-    /// `Tests/Fixtures/codex-hooks/user-prompt-submit.json`. Without it a
-    /// session stays `.awaitingInput` from the moment the user presses return
-    /// until the model's first tool call, and `.awaitingInput` does not hold the
-    /// machine awake — so the Mac can sleep while the model is generating.
-    private static func state(for kind: HookEventKind) -> SessionState? {
-        switch kind {
-        case .sessionStart: return .starting
-        case .userPromptSubmit, .preToolUse, .postToolUse: return .working
-        case .permissionDenied: return .awaitingPermission
-        case .stop: return .awaitingInput
-        case .sessionEnd: return .done
-        case .preCompact: return nil
+    /// Only that process can say that its work is over, so the event is not even
+    /// noted: an idle second window must not vouch for a call of the first one. A
+    /// second window that worked last is the one that works.
+    private static func isAnotherWindow(_ event: HookEvent, by transition: Transition,
+                                        than session: AgentSession) -> Bool {
+        guard transition.state == .starting || transition.state == .done,
+              !session.state.isOver, session.processIsConfirmed,
+              let process = event.process else { return false }
+        return process != session.process && process != session.newestProcess
+    }
+
+    /// Whether this is the second copy of a start. It must not drop the work that
+    /// the first one took over, nor take more.
+    private static func isSecondStart(_ transition: Transition, of session: AgentSession, at moment: Moment) -> Bool {
+        transition.state == .starting && session.state == .starting
+            && moment.awake - session.lastEventAwake <= copyWindow
+    }
+
+    /// Takes the background work off the session of `tool` that gave way last.
+    ///
+    /// Only a change of session leaves a count on a session that is over, so the
+    /// count itself is the mark.
+    private static func takeBackground(of tool: AgentTool, from sessions: inout [AgentSession],
+                                       at moment: Moment) -> (tasks: Int, isGuess: Bool)? {
+        let gaveWay = sessions.indices.filter {
+            sessions[$0].tool == tool && sessions[$0].state == .done
+                && sessions[$0].backgroundTasks > 0
+                && moment.awake - sessions[$0].lastEventAwake <= switchWindow
+        }
+        guard let last = gaveWay.max(by: {
+            sessions[$0].lastEventAwake < sessions[$1].lastEventAwake
+        }) else { return nil }
+        let left = (sessions[last].backgroundTasks, sessions[last].backgroundIsGuess)
+        sessions[last].backgroundTasks = 0
+        sessions[last].backgroundIsGuess = false
+        return left
+    }
+
+    static func compacted(_ sessions: [AgentSession]) -> [AgentSession] {
+        let terminal = sessions.indices.filter { sessions[$0].state.isOver }
+        guard terminal.count > terminalHistoryLimit else { return sessions }
+
+        let retained = Set(terminal.sorted { left, right in
+            let lhs = sessions[left].stateEnteredAt
+            let rhs = sessions[right].stateEnteredAt
+            if lhs != rhs { return lhs > rhs }
+            let leftActivity = sessions[left].lastEventAt
+            let rightActivity = sessions[right].lastEventAt
+            return leftActivity == rightActivity
+                ? left > right
+                : leftActivity > rightActivity
+        }.prefix(terminalHistoryLimit))
+
+        return sessions.enumerated().compactMap { index, session in
+            !session.state.isOver || retained.contains(index) ? session : nil
         }
     }
 
-    /// Resolves a wire event name against the vocabulary of the tool that sent
-    /// it, then maps it to a state. `nil` means "this drives nothing".
+    /// What one event does to a session.
+    private struct Transition {
+        enum Calls { case unchanged, opens, closes, clears }
+        enum Prompt { case unchanged, appears, answered }
+
+        let state: SessionState
+        /// The states that `state` does not replace. One that is over, or new,
+        /// always gives way.
+        var spares: Set<SessionState> = []
+        var calls: Calls = .unchanged
+        /// `nil` when the event says nothing about background tasks.
+        var backgroundTasks: Int?
+        /// The new half of a change of session.
+        var takesBackground = false
+        /// It ends a turn whose own end was lost, and says nothing about one that
+        /// ended before.
+        var isReminder = false
+        var prompt: Prompt = .unchanged
+        var startsTurn = false
+    }
+
+    /// `nil` for an event that drives nothing, so an agent release that adds one
+    /// cannot mint a phantom session that holds the machine awake.
     ///
-    /// The name is resolved per TOOL rather than against one merged enum. Cursor
-    /// spells its start event `sessionStart` and Claude Code spells it
-    /// `SessionStart`; merging the two vocabularies would need one of them bent
-    /// into the other's spelling, and a raw-value collision would then be a
-    /// silent mis-route rather than a compile error.
-    ///
-    /// An unrecognised name returns `nil`, so an agent release that adds an
-    /// event cannot mint a phantom session that holds the machine awake.
-    private static func state(of name: String, from tool: AgentTool) -> SessionState? {
+    /// The name is resolved against the vocabulary of the tool that sent it, not
+    /// against one merged enum. Cursor spells its start event `sessionStart` and
+    /// Claude Code spells it `SessionStart`; merging the two would need one of
+    /// them bent into the other's spelling, and a raw-value collision would then
+    /// be a silent mis-route rather than a compile error.
+    private static func transition(for event: HookEvent, from tool: AgentTool) -> Transition? {
         switch tool {
-        case .claudeCode, .codex:
+        case .claudeCode, .codex, .activityBridge:
             // One vocabulary, deliberately. Codex sends the same event names as
             // Claude Code, which is exactly why the origin cannot be read off
             // the payload — see `AgentTool.declared(byEndpoint:)`.
-            return HookEventKind(rawValue: name).flatMap(state(for:))
+            return event.kind.flatMap { transition(for: $0, of: event) }
         case .cursor:
-            return CursorEventKind(rawValue: name).flatMap(state(for:))
+            return CursorEventKind(rawValue: event.hookEventName).map(transition(for:))
         }
     }
 
-    /// Cursor's mapping. Every case here has a recorded payload behind it.
+    /// The table in the v0.4.0 design, Part 1. `preCompact` maps to nothing: it is
+    /// housekeeping, and it deliberately does not even refresh `lastEventAt`.
     ///
-    /// All four work events mean the same thing — the agent has the turn. Cursor
-    /// reports what the agent is DOING rather than whose turn it is, so there is
-    /// no finer distinction to draw and inventing one would not be measurement.
-    ///
-    /// **No case maps to an attention state, and that is a GAP rather than a
-    /// decision.** Cursor's `stop` is the event that would say the human is now
-    /// the bottleneck, and no payload for it was ever captured. A Cursor session
-    /// that finishes its turn therefore stays `.working` — holding the machine
-    /// awake — until `sessionEnd` arrives or `StalePolicy` retires it.
-    private static func state(for kind: CursorEventKind) -> SessionState? {
+    /// `stopFailure` and `interrupt` leave the background count alone, because
+    /// neither payload lists the tasks. `advance` marks the count as a guess.
+    private static func transition(for kind: HookEventKind, of event: HookEvent) -> Transition? {
         switch kind {
-        case .sessionStart: return .starting
-        case .beforeShellExecution, .afterShellExecution,
-             .beforeReadFile, .afterFileEdit: return .working
-        case .sessionEnd: return .done
+        case .sessionStart:
+            // A compaction sends one too, in the middle of a turn or at an idle
+            // prompt, and changes nothing. Every other start waits for its first
+            // prompt. After `/clear` and `/resume` that is the process that was
+            // there before, with its background work still running.
+            return event.source == "compact"
+                ? Transition(state: .working, spares: SessionState.underWay)
+                : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
+                             takesBackground: event.sessionSwitch != nil)
+        case .userPromptSubmit:
+            return Transition(state: .working, calls: .clears, startsTurn: true)
+        case .preToolUse:
+            return Transition(state: .working, calls: .opens)
+        case .postToolUse, .postToolUseFailure, .permissionDenied:
+            return Transition(state: .working, calls: .closes)
+        case .stop:
+            return Transition(state: .awaitingInput, calls: .clears,
+                              backgroundTasks: event.runningBackgroundTasks)
+        case .stopFailure, .interrupt:
+            return Transition(state: .awaitingInput, calls: .clears)
+        case .notification:
+            switch event.notification {
+            case .permissionPrompt, .elicitationDialog, .elicitationURLDialog:
+                return Transition(state: .awaitingPermission, prompt: .appears)
+            case .elicitationResponse:
+                // It can arrive after the turn has ended: each hook is its own
+                // process.
+                return Transition(state: .working,
+                                  spares: SessionState.underWay.subtracting([.awaitingPermission]),
+                                  prompt: .answered)
+            case .idlePrompt:
+                return Transition(state: .awaitingInput, calls: .clears, isReminder: true)
+            case nil:
+                return nil
+            }
+        case .sessionEnd:
+            // `nil` leaves the count for the session that follows.
+            return Transition(state: .done, calls: .clears,
+                              backgroundTasks: event.sessionSwitch == nil ? 0 : nil)
+        case .preCompact:
+            return nil
         }
     }
 
-    private static func make(_ event: HookEvent,
-                             from tool: AgentTool,
-                             message: String?,
-                             state: SessionState,
-                             now: Date) -> AgentSession {
-        let cwd = event.cwd.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        return AgentSession(
-            tool: tool,
-            sessionID: event.sessionID,
-            cwd: cwd,
-            repoName: cwd?.lastPathComponent,
-            pid: nil,
-            state: state,
-            stateEnteredAt: now,
-            lastEventAt: now,
-            lastMessage: message,
-            attentionSince: SessionState.attentionStates.contains(state) ? now : nil,
-            turnCount: state == .awaitingInput ? 1 : 0)
+    /// Cursor work events and turn signals. Cursor stop ends the agent turn;
+    /// beforeSubmitPrompt starts the next user turn. These two event names follow
+    /// the documented Cursor hook contract and have synthetic tests, not local
+    /// captured payloads. No Cursor payload carries a call id, so none opens a
+    /// call.
+    private static func transition(for kind: CursorEventKind) -> Transition {
+        switch kind {
+        // Each hook is its own process, so a start may arrive after the prompt.
+        case .sessionStart: return Transition(state: .starting, spares: SessionState.underWay)
+        case .beforeSubmitPrompt, .beforeShellExecution, .afterShellExecution,
+             .beforeReadFile, .afterFileEdit: return Transition(state: .working)
+        case .stop: return Transition(state: .awaitingInput)
+        case .sessionEnd: return Transition(state: .done)
+        }
     }
 
-    private static func advance(_ session: AgentSession,
-                                with event: HookEvent,
-                                message: String?,
-                                to state: SessionState,
-                                now: Date) -> AgentSession {
-        let changed = session.state != state
+    private static func make(_ event: HookEvent, from tool: AgentTool,
+                             by transition: Transition, at moment: Moment) -> AgentSession {
+        // Built in a state no transition leads to, then advanced, so a session
+        // first seen in the middle of its work gets the same treatment as any
+        // other.
+        let unseen = AgentSession(
+            tool: tool, sessionID: event.sessionID, cwd: nil, repoName: nil,
+            state: .failed, stateEnteredAt: moment.date, lastEventAt: moment.date,
+            lastEventAwake: moment.awake, attentionSince: nil, turnCount: 0)
+        return advance(unseen, with: event, by: transition, at: moment)
+    }
+
+    private static func advance(_ before: AgentSession, with event: HookEvent,
+                                by transition: Transition, at moment: Moment) -> AgentSession {
+        let state = transition.spares.contains(before.state) ? before.state : transition.state
+        let changed = before.state != state
+        var session = before
+        session.state = state
+        session.lastEventAt = moment.date
+        session.lastEventAwake = moment.awake
+        let isCopy = isSecondStart(transition, of: before, at: moment)
+        let startsAfresh = before.state.isOver || (state == .starting && !isCopy)
+        if startsAfresh {
+            // It came back, and maybe in another process.
+            (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
+            session.newestProcess = nil
+        }
+        if let process = event.process {
+            session.note(process)
+            // The end of a turn and an idle prompt come from a window that waits.
+            if transition.state == .working { session.newestProcess = process }
+        }
+
         // Every recorded payload carries `cwd`, but the decoder allows it to be
         // absent, and an event without one must not blank the repository name
         // out of the attention list.
-        let cwd = event.cwd.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? session.cwd
-
-        let attentionSince: Date?
-        if SessionState.attentionStates.contains(state) {
-            // Preserved across a re-entry into the SAME attention state, so the
-            // "waiting since" the panel orders by is when the wait began, not
-            // when the newest event landed.
-            attentionSince = changed ? now : session.attentionSince
-        } else {
-            attentionSince = nil
+        if let cwd = event.cwd {
+            let url = URL(fileURLWithPath: cwd, isDirectory: true)
+            session.cwd = url
+            if session.startFolder == nil { session.startFolder = url }
+            session.repoName = url.lastPathComponent
         }
 
-        return AgentSession(
-            tool: session.tool,
-            sessionID: session.sessionID,
-            cwd: cwd,
-            repoName: cwd?.lastPathComponent ?? session.repoName,
-            pid: session.pid,
-            state: state,
-            stateEnteredAt: changed ? now : session.stateEnteredAt,
-            lastEventAt: now,
-            lastMessage: message ?? session.lastMessage,
-            attentionSince: attentionSince,
-            turnCount: session.turnCount + (state == .awaitingInput && changed ? 1 : 0))
-    }
-
-    /// The text the panel renders under a blocked session, capped.
-    ///
-    /// Read from `PermissionDenied` alone. Two recorded events carry `reason`
-    /// and they mean unrelated things: on `PermissionDenied` it explains why the
-    /// human is now the bottleneck, and on `SessionEnd` it is a terminator code,
-    /// recorded as the bare word "other". Rendering the second would overwrite
-    /// the first exactly when the user looks to see what happened.
-    /// A Cursor event can never reach this with text, and no check here is
-    /// needed to make that true. Cursor's event names do not resolve to
-    /// `HookEventKind` at all, and `CursorHookEvent` decodes no `reason` — its
-    /// only one sits on `sessionEnd`, where it is a terminator code. So a Cursor
-    /// session's `lastMessage` stays nil by construction. A `tool != .cursor`
-    /// guard was written here first and removed: no test could turn it red,
-    /// because no input can reach it.
-    private static func message(from event: HookEvent) -> String? {
-        guard HookEventKind(rawValue: event.hookEventName) == .permissionDenied,
-              let reason = event.reason
-        else { return nil }
-        return capped(reason)
-    }
-
-    /// Truncates to whichever cap binds first, always on a `Character` boundary.
-    ///
-    /// Walking `Character`s is what keeps the result well formed. Cutting the
-    /// UTF-8 view at `messageByteCap` would sever a multi-scalar cluster and
-    /// leave the panel a half scalar or a dangling ZWJ.
-    ///
-    /// The walk visits at most `messageCap` clusters, so a large `reason` costs
-    /// a bounded number of steps rather than one per byte.
-    ///
-    /// A single cluster wider than `messageByteCap` returns the empty string.
-    /// The panel then shows nothing, which is the right answer: the only thing
-    /// it could show instead is the payload this cap exists to keep out.
-    private static func capped(_ text: String) -> String {
-        var out = ""
-        var bytes = 0
-        for character in text.prefix(messageCap) {
-            let width = character.utf8.count
-            guard bytes + width <= messageByteCap else { break }
-            out.append(character)
-            bytes += width
+        if changed {
+            session.stateEnteredAt = moment.date
+            // Set on entry only, so the "waiting since" the panel orders by is
+            // when the wait began, not when the newest event landed.
+            session.attentionSince = SessionState.attentionStates.contains(state)
+                ? moment.date : nil
+            if state == .awaitingInput { session.turnCount += 1 }
         }
-        return out
+
+        // What is open then belongs to a subagent, and the count was reported.
+        let isLate = transition.isReminder && before.turnIsOver
+        if startsAfresh || transition.startsTurn { session.turnIsOver = false }
+        if transition.state == .awaitingInput { session.turnIsOver = true }
+
+        switch isLate ? .unchanged : transition.calls {
+        case .unchanged: break
+        case .opens:
+            if let id = event.toolUseID, session.openCalls.count < openCallLimit {
+                session.openCalls.insert(id)
+            }
+        case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
+        case .clears: session.openCalls = []
+        }
+        if let running = transition.backgroundTasks, !isCopy {
+            session.backgroundTasks = running
+            session.backgroundIsGuess = false
+        } else if changed, !isLate, state == .awaitingInput, session.backgroundTasks > 0 {
+            // A turn ended and did not say what it left running.
+            session.backgroundIsGuess = true
+        }
+        switch transition.prompt {
+        case .appears: session.promptedAwake = moment.awake
+        case .answered: session.promptedAwake = nil
+        // With no call open there is nothing left for the prompt to be about.
+        case .unchanged: if session.openCalls.isEmpty { session.promptedAwake = nil }
+        }
+        return session
     }
 }
 
 extension SessionState {
     /// The two states where the agent is blocked on the human.
-    ///
-    /// Not a second copy of a rule `PowerBroker` already owns: a test asserts
-    /// this set equals the difference between the broker's two active sets, so
-    /// the two definitions cannot drift apart silently.
     public static let attentionStates: Set<SessionState> = [.awaitingPermission,
                                                             .awaitingInput]
+
+    /// Every state that is not over.
+    static let underWay = Set(allCases.filter { !$0.isOver })
+
+    /// Whether only a new event can bring the session back.
+    var isOver: Bool {
+        switch self {
+        case .done, .failed, .stale: return true
+        case .starting, .working, .awaitingPermission, .awaitingInput: return false
+        }
+    }
 }

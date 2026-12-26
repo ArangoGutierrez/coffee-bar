@@ -66,9 +66,11 @@ private func commands(in tool: AgentTool) throws -> [String] {
 ///
 /// A LITERAL here, deliberately. `HookSnippet` owns a set of the same name, and
 /// reading it would compare the implementation against itself. `docs/QUICKSTART.md`
-/// states this pair: "The two tool events take `"matcher": "*"`; the other three
-/// take no matcher."
-private let toolEvents: Set<String> = ["PostToolUse", "PreToolUse"]
+/// states the same split.
+private let toolEvents: Set<String> = ["PostToolUse", "PostToolUseFailure", "PreToolUse"]
+
+/// How many entries each snippet carries, as literals.
+private let entryCounts: [AgentTool: Int] = [.claudeCode: 11, .codex: 5, .cursor: 7]
 
 /// The tools whose hook file uses Claude Code's nesting. Codex shares it exactly,
 /// `matcher` key and all — `HookHealth.HookNesting.nested` records the capture.
@@ -76,10 +78,10 @@ private let nestedTools: [AgentTool] = [.claudeCode, .codex]
 
 // MARK: - The events come from the checker, not from a literal
 
-@Test(arguments: AgentTool.allCases)
-func theSnippetWiresExactlyTheEventsTheCheckerLooksFor(_ tool: AgentTool) throws {
-    // Named bug this catches: a hardcoded snippet wiring five events while
-    // `requiredEvents(for:)` looks for six, or Claude Code's PascalCase names
+@Test(arguments: AgentTool.hookTools)
+func theSnippetWiresExactlyTheEventsTheAppAsksForAndAdvises(_ tool: AgentTool) throws {
+    // Named bug this catches: a hardcoded snippet wiring fewer events than
+    // `requiredEvents(for:)` looks for, or Claude Code's PascalCase names
     // handed to a Cursor user. The health check then reports broken for ever
     // with nothing the user can paste to clear it.
     //
@@ -87,16 +89,17 @@ func theSnippetWiresExactlyTheEventsTheCheckerLooksFor(_ tool: AgentTool) throws
     // plus three more sends the user to wire entries their tool may never send,
     // which is the same unclearable fault from the other direction.
     let required = try #require(HookHealth.requiredEvents(for: tool))
+    let expected = Set(required + HookHealth.advisedEvents(for: tool))
     let hooks = try hooksObject(tool)
 
-    #expect(Set(hooks.keys) == Set(required),
-            "\(tool) snippet wires \(hooks.keys.sorted()); the checker requires \(required.sorted())")
+    #expect(Set(hooks.keys) == expected,
+            "\(tool) snippet wires \(hooks.keys.sorted()); the app asks for \(expected.sorted())")
 }
 
-// MARK: - The matcher: present on two events, ABSENT on the rest
+// MARK: - The matcher: present on the tool events, ABSENT on the rest
 
 @Test(arguments: nestedTools)
-func theTwoToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey(_ tool: AgentTool) throws {
+func theToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey(_ tool: AgentTool) throws {
     // Issue #55, on the writing side. A Codex config merged without
     // `"matcher": "*"` on `PreToolUse` and `PostToolUse` ran nothing for a full
     // day while the panel reported it wired, because `HookHealth` reads the
@@ -131,8 +134,9 @@ func theTwoToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey(_ tool: AgentToo
 
     // The count guard is not decoration. A loop over a renamed or empty key set
     // asserts nothing at all and reads as success.
-    #expect(matched == 2, "\(tool) snippet has \(matched) matcher-bearing events, expected 2")
-    #expect(bare == 3, "\(tool) snippet has \(bare) matcher-free events, expected 3")
+    let expected = try #require([.claudeCode: [3, 8], .codex: [2, 3]][tool])
+    #expect([matched, bare] == expected,
+            "\(tool) snippet has \(matched) events with a matcher and \(bare) without, expected \(expected)")
 }
 
 @Test(arguments: nestedTools)
@@ -157,7 +161,8 @@ func theNestedShapePutsTheCommandUnderAnInnerHooksArray(_ tool: AgentTool) throw
         checked += 1
     }
 
-    #expect(checked == 5, "\(tool) snippet has \(checked) events, expected 5")
+    let expectedCount = try #require(entryCounts[tool])
+    #expect(checked == expectedCount, "\(tool) snippet has \(checked) events, expected \(expectedCount)")
 }
 
 // MARK: - Cursor nests one level less
@@ -171,7 +176,7 @@ func theNestedShapePutsTheCommandUnderAnInnerHooksArray(_ tool: AgentTool) throw
     // runs nothing, and the panel reports the very fault the user just tried to
     // clear.
     let hooks = try hooksObject(.cursor)
-    #expect(hooks.count == 5, "the cursor snippet wires \(hooks.count) events, expected 5")
+    #expect(hooks.count == 7, "the cursor snippet wires \(hooks.count) events, expected 7")
 
     for (event, entry) in hooks {
         let elements = try #require(entry as? [[String: Any]],
@@ -191,7 +196,7 @@ func theNestedShapePutsTheCommandUnderAnInnerHooksArray(_ tool: AgentTool) throw
 
 // MARK: - What the user actually pastes
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func theSnippetIsValidJSONWithNothingBesideTheHooksObject(_ tool: AgentTool) throws {
     // The button writes this to the pasteboard and the user merges it by hand.
     // Anything at the root beside `hooks` would be pasted into a settings file
@@ -201,14 +206,15 @@ func theSnippetIsValidJSONWithNothingBesideTheHooksObject(_ tool: AgentTool) thr
             "\(tool) snippet's root carries \(root.keys.sorted()); only `hooks` belongs in a fragment")
 }
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func everySnippetCarriesAMarkerTheCheckerRecognises(_ tool: AgentTool) throws {
     // A snippet the checker cannot recognise leaves the user correctly wired and
     // still reported broken. Asserted on every command rather than on the text
-    // once: one recognisable command among five would pass a text search and
-    // leave four events reported missing.
+    // once: one recognisable command among many would pass a text search and
+    // leave the other events reported missing.
     let found = try commands(in: tool)
-    #expect(found.count == 5, "\(tool) snippet holds \(found.count) commands, expected 5")
+    let expectedCount = try #require(entryCounts[tool])
+    #expect(found.count == expectedCount, "\(tool) snippet holds \(found.count) commands, expected \(expectedCount)")
 
     for command in found {
         #expect(HookHealth.commandMarkers.contains { command.contains($0) },
@@ -227,7 +233,7 @@ private func occurrences(of flag: String, in command: String) -> Int {
     command.components(separatedBy: flag).count - 1
 }
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func everyCommandWouldActuallyDeliverAnEvent(_ tool: AgentTool) throws {
     // **This reads the command as TEXT, and text cannot answer whether it
     // works.** That is a stated limit and not a defect to be patched: five
@@ -261,7 +267,8 @@ func everyCommandWouldActuallyDeliverAnEvent(_ tool: AgentTool) throws {
     // `eachToolsCommandDeclaresThatToolsOwnOrigin` owns it, per tool, and a
     // second copy would drift from the first.
     let found = try commands(in: tool)
-    #expect(found.count == 5, "\(tool) snippet holds \(found.count) commands, expected 5")
+    let expectedCount = try #require(entryCounts[tool])
+    #expect(found.count == expectedCount, "\(tool) snippet holds \(found.count) commands, expected \(expectedCount)")
 
     for command in found {
         #expect(command.hasPrefix("curl "),
@@ -304,9 +311,8 @@ func everyCommandWouldActuallyDeliverAnEvent(_ tool: AgentTool) throws {
                 "\(tool) passes something other than the quoted socket path to \(flag)")
 
         // The body flag. Without it curl still runs, still resolves, still
-        // connects to the real socket — and sends NOTHING.
-        // `CoffeeBarShim/main.swift` records where that ends: "an empty POST
-        // would only earn a 400 for an event that never was." One flag dropped
+        // connects to the real socket, and sends NOTHING, which earns a 400 for an
+        // event that never was. One flag dropped
         // from this literal is a command that executes cleanly and delivers
         // nothing, for ever.
         //
@@ -325,7 +331,7 @@ func everyCommandWouldActuallyDeliverAnEvent(_ tool: AgentTool) throws {
     }
 }
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func noSnippetCarriesAnAbsoluteHomePath(_ tool: AgentTool) throws {
     // `CoffeeBarCore` does no I/O and resolves no home directory (design §8). A
     // literal `/Users/…` in a snippet is also a path that is wrong on every
@@ -350,7 +356,7 @@ private func declaredEndpoint(in command: String) throws -> String {
     return String(url.dropFirst(prefix.count))
 }
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func eachToolsCommandDeclaresThatToolsOwnOrigin(_ tool: AgentTool) throws {
     // Named bug this catches: every tool posting to `http://localhost/event`.
     // That is Claude Code's endpoint, so every Codex and Cursor session is filed
@@ -359,7 +365,8 @@ func eachToolsCommandDeclaresThatToolsOwnOrigin(_ tool: AgentTool) throws {
     // `HookHealth` matches the socket path in the command, never the URL. The
     // panel reports `.wired` over a snippet that misattributes every session.
     let found = try commands(in: tool)
-    #expect(found.count == 5, "\(tool) snippet holds \(found.count) commands, expected 5")
+    let expectedCount = try #require(entryCounts[tool])
+    #expect(found.count == expectedCount, "\(tool) snippet holds \(found.count) commands, expected \(expectedCount)")
 
     for command in found {
         let endpoint = try declaredEndpoint(in: command)
@@ -375,7 +382,7 @@ func eachToolsCommandDeclaresThatToolsOwnOrigin(_ tool: AgentTool) throws {
 
 // MARK: - The generator and the checker agree
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func theCheckerReportsOurOwnSnippetAsWired(_ tool: AgentTool) throws {
     // THE round trip. The fixture is the GENERATOR'S OUTPUT and not a literal: a
     // literal would only prove somebody typed the shape `HookHealth` wanted,

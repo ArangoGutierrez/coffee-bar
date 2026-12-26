@@ -446,7 +446,7 @@ private func quickStartSurface(named name: String) throws -> String {
     // The three questions, each named by the SEAM it is bound to rather than by
     // its wording. A label is a string this check cannot read; a binding is the
     // thing that makes the answer land on the right key.
-    for seam in ["$model.holdDisplayAwake", "model.batteryFloorPercent", "model.setAdvises("] {
+    for seam in ["$model.holdDisplayAwake", "FloorSlider(model: model)", "model.setAdvises("] {
         #expect(body.contains(seam), """
             QuickStartView.body never names \(seam), so one of the three \
             questions is not asked — or is asked through a path that does not \
@@ -472,7 +472,8 @@ private func quickStartSurface(named name: String) throws -> String {
     // to: the floor is bounded at `PowerInputs.init` and nowhere else, so this
     // page builds its control OVER the permitted range rather than correcting a
     // value after the fact.
-    #expect(code.contains("BatteryFloor.permitted"))
+    // `FloorSlider` is that control, and
+    // `theFloorSliderIsBuiltOverThePolicyAndAddsNoSecondBoundingSite` reads it.
     #expect(code.contains("BatteryFloor.bounded") == false)
 }
 

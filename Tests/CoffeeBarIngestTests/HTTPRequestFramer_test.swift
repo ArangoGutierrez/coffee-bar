@@ -85,6 +85,28 @@ private func requestWithRawContentLength(_ raw: String, body: String = "") -> Da
     #expect(framer.append(whole.suffix(body.utf8.count)) == .body(Data(body.utf8)))
 }
 
+@Test func fragmentedHeadersAndBodyRequireOnlyLinearHeaderWork() {
+    let payload = Data(repeating: 0x78, count: 262_144)
+    let headers = Data("POST /ingest HTTP/1.1\r\nContent-Length: 262144\r\n\r\n".utf8)
+    var framer = HTTPRequestFramer()
+    for byte in headers {
+        #expect(framer.append(Data([byte])) == .needMore)
+    }
+    for offset in stride(from: 0, to: payload.count, by: 1024) {
+        let chunk = payload.subdata(in: offset..<min(offset + 1024, payload.count))
+        let result = framer.append(chunk)
+        if offset + chunk.count == payload.count {
+            #expect(result == .body(payload))
+        } else {
+            #expect(result == .needMore)
+        }
+    }
+    #expect(framer.requestMethod == "POST")
+    #expect(framer.requestTarget == "/ingest")
+    #expect(framer.headerScanBytes <= headers.count * 4)
+    #expect(framer.headerParseCount == 1)
+}
+
 @Test func onlyContentLengthBytesAreTaken() {
     // Named bug this catches: returning everything after the headers. A client
     // that pipelines a second request would have both bodies concatenated into
@@ -107,6 +129,27 @@ private func requestWithRawContentLength(_ raw: String, body: String = "") -> Da
     var framer = HTTPRequestFramer()
     let raw = Data("POST / HTTP/1.1\r\ncontent-length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
     #expect(framer.append(raw) == .body(Data(body.utf8)))
+}
+
+@Test func headersHaveALimitOfTheirOwn() {
+    // Named bug this catches: 4 MiB of header lines read three times on the main
+    // thread before anybody asks who sent them.
+    func head(_ total: Int) -> Data {
+        let start = "POST / HTTP/1.1\r\nContent-Length: 0\r\nX: "
+        return Data((start + String(repeating: "x", count: total - start.utf8.count) + "\r\n\r\n").utf8)
+    }
+    var largest = HTTPRequestFramer()
+    #expect(largest.append(head(16_384)) == .body(Data()))
+    var larger = HTTPRequestFramer()
+    #expect(larger.append(head(16_385)) == .tooLarge)
+    #expect(larger.headerParseCount == 0, "they were read all the same")
+
+    // Without an end in sight nobody waits for one.
+    var endless = HTTPRequestFramer(maximumBytes: 4 * 1024 * 1024)
+    #expect(endless.append(head(1_000_000).dropLast(4)) == .tooLarge)
+    var slow = HTTPRequestFramer()
+    #expect(slow.append(head(16_384).dropLast(4)) == .needMore)
+    #expect(slow.append(Data("yyyy".utf8)) == .tooLarge)
 }
 
 @Test func anOversizedRequestIsRefusedRatherThanBuffered() {

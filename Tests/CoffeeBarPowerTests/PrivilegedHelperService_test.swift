@@ -49,9 +49,28 @@ private final class ScratchJournal: JournalStoring, @unchecked Sendable {
     func quarantine() throws -> URL? { try backing.quarantine() }
 }
 
-private struct ScratchPower: SleepDisabledControlling {
-    func isEnabled() throws -> Bool { false }
-    func set(_ on: Bool) throws {}
+private final class ScratchPower: SleepDisabledControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var disabled = false
+    func isEnabled() throws -> Bool { lock.withLock { disabled } }
+    func set(_ on: Bool) throws { lock.withLock { disabled = on } }
+}
+
+/// Disables sleep, and then refuses to put it back.
+private final class OneWayPower: SleepDisabledControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var disabled = false
+    func isEnabled() throws -> Bool { lock.lock(); defer { lock.unlock() }; return disabled }
+    func set(_ on: Bool) throws {
+        guard on else { throw PowerControlError.commandFailed(exitCode: 1, stderr: "modelled") }
+        lock.lock(); disabled = true; lock.unlock()
+    }
+}
+
+/// Stays lit, so §8.3's abort does fire.
+private struct LitDisplay: DisplaySleepForcing {
+    func forceSleep() throws {}
+    func isDisplayAwake() -> Bool? { true }
 }
 
 /// A display that really does go dark, so §8.3's abort does not fire.
@@ -79,6 +98,8 @@ private func scratchJournalURL() throws -> URL {
 
 private func makeService(writeFailure: (any Error)? = nil,
                          supervisor: any WatchdogSupervising,
+                         power: any SleepDisabledControlling = ScratchPower(),
+                         display: any DisplaySleepForcing = SleepingDisplay(),
                          notifier: CapturingNotifier) throws -> LidClosedHelperService {
     let url = try scratchJournalURL()
     let journal = ScratchJournal(url: url, writeFailure: writeFailure)
@@ -91,12 +112,12 @@ private func makeService(writeFailure: (any Error)? = nil,
     return LidClosedHelperService(
         armService: ArmService(journal: journal,
                                reader: reader,
-                               power: ScratchPower(),
+                               power: power,
                                supervisor: supervisor,
-                               display: SleepingDisplay(),
+                               display: display,
                                displayVerifyDelay: 0),
         watchdog: WatchdogService(reader: reader,
-                                  power: ScratchPower(),
+                                  power: power,
                                   supervisor: supervisor,
                                   notifier: notifier,
                                   environment: SystemWatchdogEnvironment()),
@@ -166,6 +187,56 @@ private func armAndWait(_ service: LidClosedHelperService,
 
     #expect(answer.granted == 0)
     #expect(answer.error != nil)
+}
+
+@Test func theWindowIsToldWhenSleepIsStillDisabled() throws {
+    // The window shows this sentence as it arrives. `sleepNotRestored("…")` is
+    // a name in the source; the user has to learn that the Mac will not sleep.
+    let service = try makeService(supervisor: RegisteredJobSupervisor(),
+                                  power: OneWayPower(), display: LitDisplay(),
+                                  notifier: CapturingNotifier())
+    let answer = armAndWait(service, seconds: 3600)
+    #expect(answer.granted == 0)
+    let sentence = try #require(answer.error)
+    #expect(sentence.contains("Sleep is still disabled"))
+    #expect(!sentence.contains("sleepNotRestored"))
+    // What stopped the arm, and not the refusal that came after it.
+    #expect(sentence.contains("the display stayed lit"))
+}
+
+@Test func aSecondClickOnArmReadsThatTheModeIsOn() throws {
+    // Named bug this catches: the window replaced "armed for 4 hours" with the
+    // bare word `alreadyArmed`, over a hold that was still there.
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), notifier: CapturingNotifier())
+    #expect(armAndWait(service, seconds: 3600).error == nil)
+    let second = armAndWait(service, seconds: 60)
+    #expect(second.granted == 0)
+    #expect(second.error == "Lid-closed mode did not start: it is on already. End it first to change its time.")
+}
+
+@Test func noReasonOfTheHelperIsANameFromTheSource() {
+    let reasons: [any Error] = [
+        ArmError.alreadyArmed, ArmError.unknownBootIdentity, ArmError.displayStayedAwake,
+        ArmError.journalPathRefused(.corrupt("x y")), ArmError.journalVanished,
+        ArmError.sleepNotRestored("why", retrying: true),
+        JournalTransactionError.busy, JournalTransactionError.unsafeLock, JournalTransactionError.system(EIO),
+        JournalRefusal.pathNotAbsolute("x"), JournalRefusal.corrupt("x y"),
+        JournalRefusal.unreadablePath(path: "/x", errno: EACCES),
+        JournalRefusal.wrongOwnerOrMode(path: "/x", uid: 501, mode: 0o777),
+        JournalRefusal.insecurePath(path: "/x/y", components: [
+            InsecurePathComponent(path: "/x", notOwnedByRoot: true, groupOrOtherWritable: true)]),
+    ]
+    for reason in reasons {
+        let line = "\(reason)"
+        #expect(line.contains(" "), "\(line)")
+        // A sentence around it adds the full stop.
+        #expect(!line.hasSuffix("."), "\(line)")
+        for name in ["alreadyArmed", "unknownBootIdentity", "displayStayedAwake", "journalPathRefused",
+                     "journalVanished", "sleepNotRestored", "unsafeLock", "system(", "pathNotAbsolute",
+                     "corrupt(", "unreadablePath", "wrongOwnerOrMode", "insecurePath", "InsecurePath"] {
+            #expect(!line.contains(name), "\(line)")
+        }
+    }
 }
 
 @Test func theRegisteredJobArmsWhereTheLaunchdInstallerCouldNot() throws {

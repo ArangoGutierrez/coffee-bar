@@ -197,6 +197,11 @@ case .arm:
             the display stayed lit after it was told to sleep, so lid-closed \
             mode was aborted and sleep restored. Nothing is held.
             """, code: 75)   // EX_TEMPFAIL
+    } catch ArmError.sleepNotRestored(let reason, let retrying) {
+        fail("""
+            could not arm: \(reason)
+            \(ArmError.restoreNotice(retrying: retrying))
+            """, code: 70)
     } catch {
         fail("could not arm: \(error)", code: 70)
     }
@@ -254,8 +259,8 @@ case .watchdog:
     // was sleep held, journal deleted and the daemon booted out.
     //
     // §8.2(4) is answered inside `WatchdogService`, by comparing the journal's
-    // `setAt` against `kern.boottime`. That is the question the handoff is
-    // actually asking.
+    // boot-session UUID with the current boot identity. A wall-clock change
+    // cannot turn one boot's identity into another.
     //
     // `lastHeartbeat` is nil on this path and stays nil. There is no XPC
     // channel to carry one, so supervision is TTL-only — `WatchdogService`

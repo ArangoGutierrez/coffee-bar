@@ -50,9 +50,9 @@ private func cursorRaw(_ name: String) throws -> [String: Any] {
 
 private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .cursor) -> AgentSession {
-    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
+    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// Applies a recorded Cursor payload through the same path the listener uses.
@@ -150,33 +150,35 @@ private func cursorSessionID() throws -> String {
         #expect(recorded[kind] == file,
                 "no recorded Cursor \(kind.rawValue) payload at \(file); its transition has no evidence")
     }
-    #expect(CursorEventKind.allCases.count == driven.count,
-            "CursorEventKind has \(CursorEventKind.allCases.count) cases and \(driven.count) are driven by a payload")
+    #expect(recorded.count == driven.count)
+    #expect(CursorEventKind.allCases.count == driven.count + 2,
+            "Cursor has two synthetic turn signals in addition to six captured events")
 }
 
-/// The four Cursor events with NO recorded payload map to nothing.
-///
-/// `beforeSubmitPrompt`, `stop`, `beforeMCPExecution` and `preCompact` are real
-/// Cursor events. Issue #10a could not reach any of them headlessly, so no
-/// payload exists. They get no case at all, which is stronger than a case
-/// mapping to nil: a transition cannot be written for a name the type cannot
-/// express.
-///
-/// Named bug this catches: mapping Cursor's `stop` to `.awaitingInput` from the
-/// documentation rather than from a capture. The event name is a guess until a
-/// payload proves the shape, and this project has already paid for that mistake.
-@Test func cursorEventsWithNoRecordedPayloadDriveNothing() throws {
+/// Two Cursor events still lack payload captures and have no mapping.
+@Test func cursorEventsWithoutPayloadCapturesDriveNothing() throws {
     let before = [session(.working, id: "c1")]
-
-    for name in ["beforeSubmitPrompt", "stop", "beforeMCPExecution", "preCompact"] {
-        #expect(CursorEventKind(rawValue: name) == nil,
-                "\(name) has a CursorEventKind case but no recorded payload")
-
-        let invented = HookEvent(hookEventName: name, sessionID: "c1")
-        #expect(SessionHub.apply(from: .cursor, invented, to: before, now: t0.addingTimeInterval(60))
-                == before,
-                "\(name) changed the session list with no payload behind it")
+    for name in ["beforeMCPExecution", "preCompact"] {
+        #expect(CursorEventKind(rawValue: name) == nil)
+        let event = HookEvent(hookEventName: name, sessionID: "c1")
+        #expect(SessionHub.apply(from: .cursor, event, to: before,
+                                  now: t0.addingTimeInterval(60)) == before)
     }
+}
+
+@Test func cursorTurnSignalsMapToWaitAndWorkStates() {
+    let sid = "synthetic-cursor-contract"
+    let work = SessionHub.apply(from: .cursor,
+        HookEvent(hookEventName: "beforeSubmitPrompt", sessionID: sid),
+        to: [session(.awaitingInput, id: sid)], now: t0.addingTimeInterval(1))
+    #expect(CursorEventKind(rawValue: "beforeSubmitPrompt") != nil)
+    #expect(work.first?.state == .working)
+
+    let wait = SessionHub.apply(from: .cursor,
+        HookEvent(hookEventName: "stop", sessionID: sid),
+        to: work, now: t0.addingTimeInterval(2))
+    #expect(CursorEventKind(rawValue: "stop") != nil)
+    #expect(wait.first?.state == .awaitingInput)
 }
 
 // MARK: - The mapping, driven by recorded payloads
@@ -187,6 +189,16 @@ private func cursorSessionID() throws -> String {
     #expect(out.first?.state == .starting)
     #expect(out.first?.tool == .cursor)
     #expect(out.first?.sessionID == (try cursorSessionID()))
+}
+
+@Test func aCursorStartThatArrivesLateDoesNotEndTheWork() throws {
+    // Cursor runs each hook as its own process, so nothing promises that the
+    // start is delivered before the first prompt.
+    let sid = try cursorSessionID()
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.working, id: sid)]).map(\.state) == [.working])
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.done, id: sid)]).map(\.state) == [.starting])
 }
 
 @Test func everyCursorWorkEventIsWorking() throws {
@@ -307,6 +319,26 @@ private func cursorSessionID() throws -> String {
     #expect(named.first?.repoName == "alpha")
 }
 
+@Test func aCursorNameThatIsFarTooLongIsNotKept() throws {
+    // The limits of `HookEvent`, which the other tools' payloads go through.
+    func event(session: String = "c", folder: String? = nil, roots: [String] = []) throws -> CursorHookEvent {
+        var body: [String: Any] = ["hook_event_name": "stop", "conversation_id": session, "workspace_roots": roots]
+        body["cwd"] = folder
+        return try JSONDecoder().decode(CursorHookEvent.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+    let longest = String(repeating: "s", count: HookEvent.longestSessionID)
+    #expect(try event(session: longest).sessionID == longest)
+    #expect(throws: DecodingError.self) { try event(session: longest + "s") }
+
+    let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
+    #expect(try event(folder: deep).workingDirectory == deep)
+    #expect(try event(folder: deep + "d").workingDirectory == nil)
+    #expect(try event(roots: [deep]).workingDirectory == deep)
+    #expect(try event(roots: [deep + "d"]).workingDirectory == nil)
+    // One of two that is dropped does not make the other one the only one.
+    #expect(try event(roots: [deep + "d", "/src"]).workingDirectory == nil)
+}
+
 @Test func anExplicitCwdWinsOverTheWorkspaceRoot() throws {
     let raw = try cursorRaw("before-shell-execution.json")
     let cwd = try #require(raw["cwd"] as? String)
@@ -390,7 +422,7 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
 
 @Test func theSessionACursorEventProducesCarriesNoContent() throws {
     // The boundary that matters to the user: what reaches the panel. A field
-    // dropped at decode but rebuilt into `lastMessage` would leak just the same.
+    // dropped at decode but rebuilt on the session would leak just the same.
     for name in try cursorNames() {
         let out = try applyCursor(name, to: [], now: t0)
         let rendered = String(describing: out)
@@ -400,8 +432,6 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
             #expect(!rendered.contains(recorded),
                     "the AgentSession from \(name) renders the `\(key)`")
         }
-        #expect(out.first?.lastMessage == nil,
-                "\(name) produced a lastMessage; no recorded Cursor event carries text fit to render")
     }
 }
 

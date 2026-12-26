@@ -82,7 +82,7 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
             // 0 rather than the requested value: a caller that read the seconds
             // without checking the message must not be handed a number that
             // reads like a granted hold.
-            reply(0, "\(error)")
+            reply(0, "Lid-closed mode did not start: \(error).")
         }
     }
 

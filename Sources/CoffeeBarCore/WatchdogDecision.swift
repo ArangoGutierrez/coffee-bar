@@ -10,11 +10,15 @@ public enum RevertReason: String, Codable, Equatable, Sendable {
     case unknownSchema
     case thermalAbort
     case batteryFloor
+    case unknownPower
     case clockAnomaly
     /// The journal failed a SECURITY.md precondition, so its `priorValue` was
     /// discarded and the setting was restored to `false` instead. Refusing to
     /// TRUST the file is not a reason to leave the machine awake.
     case journalRefused
+    /// The journal of a hold that this watchdog had read was gone, and nobody had
+    /// put the setting back.
+    case journalLost
     /// A human ran `revert`. Nothing went wrong; they asked.
     case operatorRequested
 }
@@ -120,11 +124,12 @@ public struct WatchdogInputs: Sendable {
     public let thermal: ThermalLevel
     public let batteryPercent: Int?
     public let onBattery: Bool
+    public let powerReadingKnown: Bool
 
     public init(journal: JournalRecord?, now: Date, monotonicNow: TimeInterval,
                 lastHeartbeat: Date?,
                 isBootEvaluation: Bool, thermal: ThermalLevel,
-                batteryPercent: Int?, onBattery: Bool) {
+                batteryPercent: Int?, onBattery: Bool, powerReadingKnown: Bool) {
         self.journal = journal
         self.now = now
         self.monotonicNow = monotonicNow
@@ -133,6 +138,7 @@ public struct WatchdogInputs: Sendable {
         self.thermal = thermal
         self.batteryPercent = batteryPercent
         self.onBattery = onBattery
+        self.powerReadingKnown = powerReadingKnown
     }
 }
 
@@ -178,6 +184,9 @@ public func decide(_ inputs: WatchdogInputs,
     }
     if inputs.thermal.rawValue >= ThermalLevel.serious.rawValue {
         return .revert(.thermalAbort)
+    }
+    if !inputs.powerReadingKnown || (inputs.onBattery && inputs.batteryPercent == nil) {
+        return .revert(.unknownPower)
     }
     if inputs.onBattery, let pct = inputs.batteryPercent,
        pct <= policy.batteryFloorPercent {

@@ -14,10 +14,31 @@ import Foundation
 // cannot import. Everything here would otherwise be untestable.
 //
 // It also has no I/O, so it respects `CoffeeBarCore`'s no-I/O rule. The socket
-// work stays in `Sources/CoffeeBarShim/main.swift`, and the END-TO-END proof
+// work stays in `Sources/CoffeeBarClient/`, and the END-TO-END proof
 // that the two halves fit is `Tests/CoffeeBarIngestTests/CoffeeBarHookShim_test.swift`,
 // which runs the built binary against a real listener. Nothing in this file
 // proves the shim works; it proves the bytes are right.
+
+// MARK: - Which process the hook ran under
+
+@Test func theRequestNamesTheProcessWhenThereIsOne() {
+    let agent = ProcIdentity(pid: 4242, startedAtSeconds: 900_000, startedAtMicroseconds: 17)
+    let named = String(decoding: HookShim.request(posting: Data("{}".utf8), as: .codex, process: agent),
+                       as: UTF8.self)
+    #expect(named == """
+        POST /event/codex HTTP/1.1\r
+        Host: localhost\r
+        Content-Type: application/json\r
+        Content-Length: 2\r
+        X-Coffee-Bar-Process: 4242.900000.17\r
+        Connection: close\r
+        \r
+        {}
+        """)
+    let unnamed = String(decoding: HookShim.request(posting: Data("{}".utf8), as: .codex, process: nil),
+                         as: UTF8.self)
+    #expect(!unnamed.contains("X-Coffee-Bar"))
+}
 
 // MARK: - Which tool the user named
 
@@ -80,12 +101,13 @@ import Foundation
         .claudeCode: "POST /event HTTP/1.1",
         .codex: "POST /event/codex HTTP/1.1",
         .cursor: "POST /event/cursor HTTP/1.1",
+        .activityBridge: "POST /event/activity HTTP/1.1",
     ]
     #expect(expected.count == AgentTool.allCases.count,
             "a tool has no expected request line here; the loop below would skip it")
 
     for tool in AgentTool.allCases {
-        let request = HookShim.request(posting: Data("{}".utf8), as: tool)
+        let request = HookShim.request(posting: Data("{}".utf8), as: tool, process: nil)
         let text = String(decoding: request, as: UTF8.self)
         let line = text.split(separator: "\r\n", maxSplits: 1, omittingEmptySubsequences: false)
             .first.map(String.init)
@@ -101,7 +123,7 @@ import Foundation
     // for any other arity. `Connection: close` is what lets the shim read the
     // answer to end of stream instead of guessing at a length.
     let request = HookShim.request(posting: Data(#"{"hook_event_name":"Stop"}"#.utf8),
-                                   as: .claudeCode)
+                                   as: .claudeCode, process: nil)
     #expect(String(decoding: request, as: UTF8.self) == """
         POST /event HTTP/1.1\r
         Host: localhost\r
@@ -126,7 +148,7 @@ import Foundation
     let body = Data(json.utf8)
     #expect(body.count == 11, "U+2615 is three UTF-8 bytes; the fixture changed")
 
-    let text = String(decoding: HookShim.request(posting: body, as: .claudeCode), as: UTF8.self)
+    let text = String(decoding: HookShim.request(posting: body, as: .claudeCode, process: nil), as: UTF8.self)
     #expect(text.contains("Content-Length: 11\r\n"))
     #expect(!text.contains("Content-Length: 9\r\n"),
             "the length was counted in characters, so the body arrives truncated")
@@ -143,7 +165,7 @@ import Foundation
     // the body through `String` mangles both, and a UTF-8 round trip would
     // replace 0xFF with U+FFFD — three bytes where one went in.
     let body = Data([0x7B, 0x00, 0xFF, 0x0A, 0x7D])
-    let request = HookShim.request(posting: body, as: .codex)
+    let request = HookShim.request(posting: body, as: .codex, process: nil)
 
     let separator = try #require(request.range(of: Data("\r\n\r\n".utf8)),
                                  "the request has no header terminator at all")
@@ -158,7 +180,7 @@ import Foundation
     // stray byte after the body is not an error the sender ever sees — it is a
     // silent difference between what the agent sent and what was stored.
     let body = Data(#"{"hook_event_name":"Stop","session_id":"s1"}"#.utf8)
-    let request = HookShim.request(posting: body, as: .cursor)
+    let request = HookShim.request(posting: body, as: .cursor, process: nil)
     let separator = try #require(request.range(of: Data("\r\n\r\n".utf8)))
     #expect(request.distance(from: separator.upperBound, to: request.endIndex) == body.count)
 }
@@ -182,6 +204,11 @@ import Foundation
     // what a timed-out read returns, and reading `204` out of nothing would
     // turn every lost answer into a silent success.
     #expect(HookShim.statusCode(inResponse: Data()) == nil)
+    // A body follows, and the part that is read may end inside a character.
+    for length in 228...236 {
+        let answer = "HTTP/1.1 200 OK\r\n\r\n" + String(repeating: "a", count: length) + "\u{65E5}\u{672C}"
+        #expect(HookShim.statusCode(inResponse: Data(answer.utf8)) == 200, "\(length)")
+    }
     #expect(HookShim.statusCode(inResponse: Data("204 No Content\r\n".utf8)) == nil)
     #expect(HookShim.statusCode(inResponse: Data("HTTP/1.1\r\n".utf8)) == nil)
     #expect(HookShim.statusCode(inResponse: Data("HTTP/1.1 two-oh-four\r\n".utf8)) == nil)

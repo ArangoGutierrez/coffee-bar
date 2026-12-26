@@ -36,19 +36,45 @@ private final class CoffeeBarHookShimAnchor: NSObject {}
 /// the product silently stops every wired hook being recognised as coffee-bar's.
 private let shimProductName = "coffeebar-hook"
 
-private func shimBinaryPath() throws -> String {
+/// The ways to one hook. All have to keep its contract.
+private enum HookSpelling: String, CaseIterable {
+    case shim = "coffeebar-hook"
+    case command = "coffeebar hook"
+    /// The script in the plugin, which looks for an app to run the command of.
+    case plugin = "coffeebar hook, from the plugin"
+
+    /// The program, and what comes before the hook's own arguments. `home` is
+    /// where the plugin finds its app.
+    func line(home: URL) throws -> [String] {
+        switch self {
+        case .shim: return [try shimBinaryPath()]
+        case .command: return [try builtProduct("coffeebar"), "hook"]
+        case .plugin:
+            let programs = home.appending(path: "Applications/CoffeeBar.app/Contents/MacOS")
+            try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(
+                atPath: programs.appending(path: "coffeebar").path, withDestinationPath: try builtProduct("coffeebar"))
+            let repository = fixtureRoot.deletingLastPathComponent().deletingLastPathComponent()
+            return [repository.appending(path: "plugin/scripts/coffeebar").path, "hook"]
+        }
+    }
+}
+
+func builtProduct(_ name: String) throws -> String {
     let path = Bundle(for: CoffeeBarHookShimAnchor.self).bundleURL
         .deletingLastPathComponent()
-        .appendingPathComponent(shimProductName)
+        .appendingPathComponent(name)
         .path
     try #require(FileManager.default.isExecutableFile(atPath: path),
                  """
-                 no \(shimProductName) at \(path). Every assertion in this file \
+                 no \(name) at \(path). Every assertion in this file \
                  would be vacuous, so this stops here rather than reporting the \
                  consequence.
                  """)
     return path
 }
+
+private func shimBinaryPath() throws -> String { try builtProduct(shimProductName) }
 
 // MARK: - A socket this test owns
 
@@ -199,9 +225,12 @@ private func shimEnvironment(totalTimeout: TimeInterval?,
 /// a compile error cannot be skipped, ignored, or left red. The cost is that the
 /// thirteen runs that want the shipped default say `totalTimeout: nil`, which
 /// reads as a choice rather than an omission — which is the entire point.
-private func runShim(_ arguments: [String], stdin: Data,
-                     totalTimeout: TimeInterval?) throws -> ShimRun {
-    let binary = try shimBinaryPath()
+private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInterval?,
+                     as spelling: HookSpelling = .shim) throws -> ShimRun {
+    let home = FileManager.default.temporaryDirectory.appending(path: "cb-shim-home-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let line = try spelling.line(home: home)
 
     let inputFile = FileManager.default.temporaryDirectory
         .appending(path: "cb-shim-stdin-\(UUID().uuidString)")
@@ -226,12 +255,13 @@ private func runShim(_ arguments: [String], stdin: Data,
     }
 
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: binary)
-    process.arguments = arguments
+    process.executableURL = URL(fileURLWithPath: line[0])
+    process.arguments = line.dropFirst() + arguments
     process.standardInput = input
     process.standardOutput = outPipe
     process.standardError = errPipe
     process.environment = shimEnvironment(totalTimeout: totalTimeout)
+    if spelling == .plugin { process.environment?["HOME"] = home.path }
 
     let started = Date()
     try process.run()
@@ -416,6 +446,7 @@ private func fixtureDirectoryName(for tool: AgentTool) -> String {
     case .claudeCode: return "claude-hooks"
     case .codex: return "codex-hooks"
     case .cursor: return "cursor-hooks"
+    case .activityBridge: preconditionFailure("activity bridge has no native capture corpus")
     }
 }
 
@@ -457,7 +488,8 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
 
 // MARK: - Delivery, end to end
 
-@Test func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent() throws {
+@Test(arguments: HookSpelling.allCases)
+private func aRecordedHookPayloadPipedThroughTheShimArrivesAsADecodedEvent(_ spelling: HookSpelling) throws {
     // THE test this task exists for. Real binary, real socket, real payload.
     let sandbox = ShimSocketSandbox()
     defer { sandbox.remove() }
@@ -465,7 +497,7 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     defer { listener.stop() }
 
     let payload = try fixture("pre-tool-use.json")
-    let run = try runShim(["--socket=\(sandbox.path)"], stdin: payload, totalTimeout: nil)
+    let run = try runShim(["--socket=\(sandbox.path)"], stdin: payload, totalTimeout: nil, as: spelling)
     expectHookModeContract(run)
 
     shimPump(until: { !collected.all.isEmpty })
@@ -479,9 +511,36 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     #expect(delivered.event.hookEventName == "PreToolUse")
     #expect(delivered.event.sessionID == (try fixtureString("session_id", in: "pre-tool-use.json")))
     #expect(delivered.event.toolName == "Bash")
+    // This process started it, so this process is its agent.
+    #expect(delivered.event.process?.pid == getpid())
     #expect(collected.all.count == 1, "the shim posted more than once")
     #expect(run.standardError.isEmpty,
             Comment(rawValue: "a successful post wrote to stderr: \(run.errorText)"))
+}
+
+@Test func aHookRunByAShellNamesTheAgentAboveTheShell() throws {
+    // How an agent runs it. The shell has something left to do afterwards, so it
+    // does not turn into the hook.
+    let sandbox = ShimSocketSandbox()
+    defer { sandbox.remove() }
+    let (listener, collected) = try startCollectingListener(at: sandbox)
+    defer { listener.stop() }
+
+    let shell = Process()
+    shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+    shell.arguments = ["-c", #""$0" "$1" < "$2"; true"#, try shimBinaryPath(), "--socket=\(sandbox.path)",
+                       fixtureDirectory.appending(path: "pre-tool-use.json").path]
+    shell.environment = shimEnvironment(totalTimeout: nil)
+    try shell.run()
+    let watchdog = DispatchWorkItem { shell.terminate() }
+    DispatchQueue.global().asyncAfter(deadline: .now() + shimWatchdogSeconds, execute: watchdog)
+    defer { watchdog.cancel() }
+    shell.waitUntilExit()
+    #expect(shell.terminationReason == .exit, "the hook had not ended after \(shimWatchdogSeconds) s")
+
+    shimPump(until: { !collected.all.isEmpty })
+    let event = try #require(collected.all.first).event
+    #expect(event.process?.pid == getpid())
 }
 
 @Test func theToolFlagDecidesWhichOriginTheListenerRecords() throws {
@@ -500,9 +559,10 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     defer { listener.stop() }
 
     let payload = try fixture("stop.json")
-    for name in ["claude-code", "codex"] {
-        let run = try runShim(["--tool=\(name)", "--socket=\(sandbox.path)"], stdin: payload,
-                              totalTimeout: nil)
+    // Both ways to write an option.
+    for options in [["--tool=claude-code", "--socket=\(sandbox.path)"],
+                    ["--tool", "codex", "--socket", sandbox.path]] {
+        let run = try runShim(options, stdin: payload, totalTimeout: nil)
         expectHookModeContract(run)
     }
 
@@ -511,7 +571,7 @@ private func fixtureString(_ key: String, in name: String) throws -> String {
     #expect(collected.all.allSatisfy { $0.event.hookEventName == "Stop" })
 }
 
-@Test(arguments: AgentTool.allCases)
+@Test(arguments: AgentTool.hookTools)
 func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) throws {
     // The claim the documentation makes: ONE binary serves all three adapters.
     //
@@ -553,7 +613,8 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
     #expect(delivered.event.hookEventName == recorded)
 }
 
-@Test func aCursorFlagPostsToTheCursorEndpointAndTheShimSurvivesTheRefusal() throws {
+@Test(arguments: HookSpelling.allCases)
+private func aCursorFlagPostsToTheCursorEndpointAndTheShimSurvivesTheRefusal(_ spelling: HookSpelling) throws {
     // The brief calls this the 404 path. It is not: `/event/cursor` IS a
     // recognised endpoint, so `AgentTool.declared(byEndpoint:)` resolves it and
     // the 404 branch is never reached. A Claude-shaped body posted there fails
@@ -578,7 +639,7 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
     // refusal is REPORTED, and the shim can only report a status it received.
     // See `shimRefusalBudget` and issue #90.
     let run = try runShim(["--tool=cursor", "--socket=\(sandbox.path)"], stdin: body,
-                          totalTimeout: shimRefusalBudget)
+                          totalTimeout: shimRefusalBudget, as: spelling)
     expectHookModeContract(run)
 
     #expect(run.errorText.contains("400"),
@@ -602,7 +663,8 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
 
 // MARK: - The app is not running
 
-@Test func anAbsentSocketIsSilentAndCostsNothing() throws {
+@Test(arguments: HookSpelling.allCases)
+private func anAbsentSocketIsSilentAndCostsNothing(_ spelling: HookSpelling) throws {
     // The commonest state of all: coffee-bar is not running. Every tool call
     // still fires a hook, so this path must be silent, fast and successful.
     let sandbox = ShimSocketSandbox()
@@ -612,7 +674,7 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
             "the premise is wrong: something is at the socket path")
 
     let run = try runShim(["--socket=\(sandbox.path)"], stdin: try fixture("stop.json"),
-                          totalTimeout: nil)
+                          totalTimeout: nil, as: spelling)
     expectHookModeContract(run)
     #expect(run.standardError.isEmpty,
             Comment(rawValue: "a not-running app is normal and must be silent: \(run.errorText)"))
@@ -659,6 +721,11 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
     let run = try runShim(["--socket=\(sandbox.path)"], stdin: try fixture("stop.json"),
                           totalTimeout: nil)
     expectHookModeContract(run)
+
+    // The answer is worth a quarter of the budget and not all of it: what is lost
+    // is one line in the agent's log, and this runs twice per tool call.
+    #expect(HookShim.answerTimeout(of: HookShim.totalTimeout) == 0.25)
+    #expect(HookShim.answerTimeout(of: 5) == 1.25)
 
     // Five seconds against a 1 s bound. The slack absorbs the CPU
     // oversubscription this suite is sized for, and is still far below the
@@ -771,20 +838,21 @@ func eachToolsOwnRecordedPayloadArrivesUnderItsOwnOrigin(_ tool: AgentTool) thro
             Comment(rawValue: "the diagnostic does not name the rejected flag: \(run.errorText)"))
 }
 
-@Test func helpIsWrittenToStandardErrorAndNeverToStandardOutput() throws {
+@Test(arguments: HookSpelling.allCases)
+private func helpIsWrittenToStandardErrorAndNeverToStandardOutput(_ spelling: HookSpelling) throws {
     // `--help` is the one run a human starts, and it still may not write to
     // standard output: the same binary is wired into an agent, and a user who
     // runs it by hand must not learn a habit the hook path forbids.
     // `coffee-bar-probe` writes its usage to standard error for the same reason.
-    let run = try runShim(["--help"], stdin: Data(), totalTimeout: nil)
+    let run = try runShim(["--help"], stdin: Data(), totalTimeout: nil, as: spelling)
     #expect(!run.wasKilled)
     #expect(run.reason == .exit)
     #expect(run.status == 0, "asking for help is not an error")
     #expect(run.standardOutput.isEmpty,
             "usage went to stdout, which the agent reads as a decision")
-    #expect(run.errorText.contains(shimProductName))
+    #expect(run.errorText.contains(spelling == .shim ? "usage: coffeebar-hook " : "usage: coffeebar hook "))
     #expect(run.errorText.contains("--tool="))
-    for tool in AgentTool.allCases {
+    for tool in AgentTool.hookTools {
         #expect(run.errorText.contains(tool.shimName),
                 Comment(rawValue: "usage does not mention \(tool.shimName)"))
     }
@@ -890,16 +958,212 @@ private final class PseudoTerminal {
 
 // MARK: - Too large
 
+@Test func shimTimesOutWhenStandardInputRemainsOpen() throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: try shimBinaryPath())
+    process.arguments = ["--socket=/nonexistent/coffee-bar.sock"]
+    process.environment = shimEnvironment(totalTimeout: 0.2)
+    let input = Pipe()
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    let finished = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in finished.signal() }
+    try process.run()
+    let watchdog = DispatchWorkItem {
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
+    defer { watchdog.cancel() }
+    let result = finished.wait(timeout: .now() + 2)
+    try? input.fileHandleForWriting.close()
+    process.waitUntilExit()
+    #expect(result == .success, "the shim waited for stdin after its deadline")
+    #expect(process.terminationStatus == 0)
+}
+
+/// Writes `payload` to the hook through a pipe, as an agent does, and answers with
+/// how much it took and how it ended.
+private func written(_ payload: Data, to spelling: HookSpelling, _ arguments: [String])
+    throws -> (count: Int, status: Int32) {
+    let home = FileManager.default.temporaryDirectory.appending(path: "cb-shim-home-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let line = try spelling.line(home: home)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: line[0])
+    process.arguments = line.dropFirst() + arguments
+    process.environment = shimEnvironment(totalTimeout: shimRefusalBudget)
+    if spelling == .plugin { process.environment?["HOME"] = home.path }
+    let input = Pipe()
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let watchdog = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + shimWatchdogSeconds, execute: watchdog)
+    defer { watchdog.cancel() }
+
+    // Without this a hook that leaves early ends the test process, as it ends an
+    // agent that does not expect it.
+    let end = input.fileHandleForWriting.fileDescriptor
+    _ = fcntl(end, F_SETNOSIGPIPE, 1)
+    var count = 0
+    payload.withUnsafeBytes { bytes in
+        while count < bytes.count {
+            let taken = Darwin.write(end, bytes.baseAddress! + count, bytes.count - count)
+            if taken < 0 { if errno == EINTR { continue } else { break } }
+            count += taken
+        }
+    }
+    try? input.fileHandleForWriting.close()
+    process.waitUntilExit()
+    return (count, process.terminationStatus)
+}
+
+@Test(arguments: HookSpelling.allCases)
+private func anEventIsReadToItsEndAlsoWhenNothingIsPosted(as spelling: HookSpelling) throws {
+    // Named bug this catches: the hook left at the size limit, or at an argument
+    // it does not know, while the agent was still writing the event. The write
+    // failed with EPIPE, and the agent saw a broken hook.
+    let large = Data(repeating: 0x61, count: 3 * HookShim.maximumRequestBytes)
+    for arguments in [["--socket=/nonexistent/coffee-bar.sock"], ["--from-a-later-version"], ["--tool=unknown"]] {
+        let end = try written(large, to: spelling, arguments)
+        #expect(end.count == large.count, "\(arguments)")
+        #expect(end.status == 0, "\(arguments)")
+    }
+}
+
+private final class SlowPeerProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add(_ value: Int) { lock.lock(); count += value; lock.unlock() }
+    var bytes: Int { lock.lock(); defer { lock.unlock() }; return count }
+}
+
+@Test func shimBoundsTheWholeWriteToASlowPeer() throws {
+    let sandbox = ShimSocketSandbox()
+    try sandbox.makeDirectory()
+    defer { sandbox.remove() }
+    let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+    try #require(listener >= 0)
+    defer { Darwin.close(listener) }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: sandbox.path.utf8) }
+    let bound = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    try #require(bound == 0, "could not bind the owned test socket")
+    try #require(listen(listener, 1) == 0)
+    // The peer owns its duplicate even if the completion wait times out.
+    let peerListener = dup(listener)
+    try #require(peerListener >= 0)
+    let peerStarted = DispatchSemaphore(value: 0)
+    let peerFinished = DispatchSemaphore(value: 0)
+    let progress = SlowPeerProgress()
+    Thread.detachNewThread {
+        defer { Darwin.close(peerListener); peerFinished.signal() }
+        peerStarted.signal()
+        var pending = pollfd(fd: peerListener, events: Int16(POLLIN), revents: 0)
+        guard poll(&pending, 1, 3_000) > 0 else { return }
+        let peer = accept(peerListener, nil, nil)
+        guard peer >= 0 else { return }
+        defer { Darwin.close(peer) }
+        let end = DispatchTime.now() + 2.0
+        var bytes = [UInt8](repeating: 0, count: 4_096)
+        while DispatchTime.now() < end {
+            _ = poll(nil, 0, 100)
+            var ready = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+            guard poll(&ready, 1, 0) > 0 else { continue }
+            let count = Darwin.read(peer, &bytes, bytes.count)
+            if count <= 0 { break }
+            progress.add(count)
+        }
+    }
+    try #require(peerStarted.wait(timeout: .now() + 3) == .success,
+                 "the slow peer did not start")
+    let started = DispatchTime.now().uptimeNanoseconds
+    let run = try runShim(["--socket=\(sandbox.path)"],
+                          stdin: Data(repeating: 120, count: 900_000),
+                          totalTimeout: 0.2)
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+    #expect(elapsed < 1.5, "partial writes extended the total timeout")
+    #expect(run.status == 0)
+    #expect(peerFinished.wait(timeout: .now() + 4) == .success)
+    #expect(progress.bytes > 0 && progress.bytes < 900_000,
+            "the peer did not exercise a partial write")
+}
+
+@Test func shimReportsEarlyRefusalWithoutSigpipe() throws {
+    let sandbox = ShimSocketSandbox()
+    try sandbox.makeDirectory()
+    defer { sandbox.remove() }
+    let listener = socket(AF_UNIX, SOCK_STREAM, 0)
+    try #require(listener >= 0)
+    defer { Darwin.close(listener) }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: sandbox.path.utf8) }
+    let bound = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+        }
+    }
+    try #require(bound == 0, "could not bind the owned test socket")
+    try #require(listen(listener, 1) == 0)
+    let peerListener = dup(listener)
+    try #require(peerListener >= 0)
+    let peerStarted = DispatchSemaphore(value: 0)
+    let peerFinished = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+        defer { Darwin.close(peerListener); peerFinished.signal() }
+        peerStarted.signal()
+        var pending = pollfd(fd: peerListener, events: Int16(POLLIN), revents: 0)
+        guard poll(&pending, 1, 3_000) > 0 else { return }
+        let peer = accept(peerListener, nil, nil)
+        guard peer >= 0 else { return }
+        defer { Darwin.close(peer) }
+        var noSignal: Int32 = 1
+        setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        var bytes = [UInt8](repeating: 0, count: 1_024)
+        var readable = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+        guard poll(&readable, 1, 3_000) > 0 else { return }
+        guard Darwin.read(peer, &bytes, bytes.count) > 0 else { return }
+        let answer = Data("HTTP/1.1 413 Payload Too Large\r\n\r\n".utf8)
+        answer.withUnsafeBytes { buffer in
+            _ = Darwin.write(peer, buffer.baseAddress!, buffer.count)
+        }
+    }
+    try #require(peerStarted.wait(timeout: .now() + 3) == .success,
+                 "the refusal peer did not start")
+    let run = try runShim(["--socket=\(sandbox.path)"],
+                          stdin: Data(repeating: 120, count: 900_000),
+                          totalTimeout: shimRefusalBudget)
+    #expect(peerFinished.wait(timeout: .now() + 4) == .success)
+    expectHookModeContract(run)
+    #expect(run.errorText.contains("413"), "the early refusal was lost")
+}
+
+@Test func aBodyAtTheLimitStillRespectsTheListenersHeaderInclusiveLimit() throws {
+    let sandbox = ShimSocketSandbox()
+    defer { sandbox.remove() }
+    let (listener, collected) = try startCollectingListener(at: sandbox)
+    defer { listener.stop() }
+    let body = Data(repeating: 120, count: HookShim.maximumRequestBytes)
+    let run = try runShim(["--socket=\(sandbox.path)"], stdin: body,
+                          totalTimeout: shimRefusalBudget)
+    expectHookModeContract(run)
+    #expect(run.errorText.contains("413"))
+    #expect(collected.all.isEmpty)
+}
+
 @Test func aPayloadOverTheListenersCapIsRefusedAndTheShimStillExitsZero() throws {
-    // `HTTPRequestFramer.maximumBytes` refuses on the DECLARED length, before
-    // the bytes are buffered, so the listener answers 413 and closes while the
-    // shim is still writing.
-    //
-    // Named bug, and the reason this test is not merely a status check: writing
-    // to a socket whose peer has closed raises SIGPIPE, which no exit code can
-    // survive. A shim without `SO_NOSIGPIPE` dies here with `.uncaughtSignal`
-    // and status 13, the agent sees a failed hook, and the failure appears only
-    // for large payloads — which is to say, on real replies carrying code.
+    // An over-cap payload must be dropped whole and reported without exposing it.
     let sandbox = ShimSocketSandbox()
     defer { sandbox.remove() }
     let (listener, collected) = try startCollectingListener(at: sandbox)
@@ -910,10 +1174,7 @@ private final class PseudoTerminal {
     #expect(body.count > HTTPRequestFramer.maximumBytes,
             "the payload is under the cap; this test would exercise the success path")
 
-    // `shimRefusalBudget` for the reason `shimRefusalBudget` states, and with an
-    // extra edge here: the listener answers 413 on the DECLARED length and closes
-    // while this payload is still being written, so the answer has to be read out
-    // of a socket the write already failed on. See issue #90.
+    // The shim reports the limit even when it drops the body before connecting.
     let run = try runShim(["--socket=\(sandbox.path)"], stdin: body,
                           totalTimeout: shimRefusalBudget)
     expectHookModeContract(run)

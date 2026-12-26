@@ -14,7 +14,7 @@ import CoffeeBarTestSupport
 /// nothing — and three false claims reached commits through a fully green suite:
 ///
 /// 1. "Until these six hooks exist … no session event ever reaches it."
-///    `HookHealth.requiredEvents` lists FIVE.
+///    `HookHealth.requiredEvents` listed FIVE.
 /// 2. "the staleness timeout … takes 15 minutes or more." A finished session
 ///    takes `blockedTimeout`, 14400 s, not the 900 s `workingTimeout`.
 /// 3. "unless you turn on \"stay awake while blocked\"." No such control exists;
@@ -325,8 +325,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
 @Test func theHookBlockIsExactlyTheRequiredEvents() throws {
     let text = try surfaceText(hookBlockSurface)
 
-    // The FIRST fenced json block is the required-hook block. The optional
-    // SessionEnd snippet is a separate, later block on purpose.
+    // The FIRST fenced json block is the hook block.
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     #expect(!blocks.isEmpty, "no json block in \(hookBlockSurface); the guard cannot run")
     guard let first = blocks.first else { return }
@@ -337,9 +336,9 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     guard let hooks else { return }
 
     let documented = Set(hooks.keys)
-    let required = Set(HookHealth.requiredEvents)
-    #expect(documented == required,
-            "\(hookBlockSurface) documents \(documented.sorted()); HookHealth.requiredEvents is \(required.sorted())")
+    let asked = Set(HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode))
+    #expect(documented == asked,
+            "\(hookBlockSurface) documents \(documented.sorted()); the app asks for \(asked.sorted())")
 }
 
 /// The block the page tells a user to paste is the block the app emits.
@@ -367,8 +366,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     let text = try surfaceText(hookBlockSurface)
 
     // The FIRST fenced json block, the same one the guard above reads. The
-    // optional SessionEnd snippet and the coffeebar-hook fragment are later
-    // blocks and neither is what the button emits.
+    // coffeebar-hook fragment is a later block and is not what the button emits.
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     #expect(!blocks.isEmpty, "no json block in \(hookBlockSurface); the guard cannot run")
     guard let documented = blocks.first else { return }
@@ -422,7 +420,7 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
         """)
 }
 
-/// "The two tool events take `"matcher": "*"`; the other three take no matcher."
+/// "Three events take `"matcher": "*"`; the other eight take no matcher."
 ///
 /// Both halves are claims about the block printed directly above them, and a
 /// mutation check found neither was guarded: the hook-count pattern needs the
@@ -431,8 +429,6 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
 /// away from what the page tells a user to paste.
 @Test func theMatcherSplitTheProseStatesMatchesTheBlock() throws {
     let text = try surfaceText(hookBlockSurface)
-    let words = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5]
-
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
     guard let first = blocks.first,
           let parsed = try? JSONSerialization.jsonObject(with: Data(first.utf8)),
@@ -456,11 +452,11 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     // check compared "three" against the with-matcher count and failed
     // misleadingly rather than not at all.
     let found = try matches(
-        "\\b(one|two|three|four|five)\\b[^.\\n]{0,40}?matcher", in: text)
+        "\\b(\(numberWords.keys.joined(separator: "|")))\\b[^.\\n]{0,40}?matcher", in: text.lowercased())
     #expect(found.count >= 2,
             "expected both halves of the matcher sentence in \(hookBlockSurface), found \(found.count)")
 
-    let stated = found.compactMap { words[$0[1].lowercased()] }
+    let stated = found.compactMap { numberWords[$0[1]] }
     #expect(stated.first == withMatcher,
             "\(hookBlockSurface) says \(found.first?[1] ?? "?") events take a matcher; the block has \(withMatcher)")
     #expect(stated.last == without,
@@ -558,7 +554,8 @@ func everyDocumentedSurfaceIsReadableAndSubstantial(_ name: String) throws {
     }
 }
 
-private let hookCountPattern = "\\b(three|four|five|six|seven)\\b[\\s\\S]{0,25}?hooks?"
+private let hookCountPattern =
+    "\\b(\(numberWords.keys.joined(separator: "|")))\\b[\\s\\S]{0,25}?hooks?"
 /// A whole number, decimal point included — never a fragment of one.
 ///
 /// `(?<![\d.])` is the half that refuses. Without it the engine simply starts
@@ -590,17 +587,19 @@ private let percentageCarryingSurfaces: Set<String> = [
     "site/docs.html",
     "site/index.html",
 ]
-private let numberWords = ["three": 3, "four": 4, "five": 5, "six": 6, "seven": 7]
+private let numberWords = ["three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                           "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12]
 
 @Test(arguments: documentedSurfaces)
-func theProseHookCountMatchesTheRequiredEventCount(_ name: String) throws {
-    let prose = try surfaceProse(name)
-    let real = HookHealth.requiredEvents.count
+func theProseHookCountMatchesTheBlockTheAppEmits(_ name: String) throws {
+    // What a released section says about its own hook set stays true for ever.
+    let prose = try currentClaimProse(name)
+    let real = HookHealth.requiredEvents.count + HookHealth.advisedEvents(for: .claudeCode).count
 
     for m in try matches(hookCountPattern, in: prose) {
         let stated = numberWords[m[1].lowercased()] ?? -1
         #expect(stated == real,
-                "\(name) says \"\(m[1]) hooks\" but HookHealth.requiredEvents has \(real)")
+                "\(name) says \"\(m[1]) hooks\" but the app asks for \(real)")
     }
 }
 
@@ -621,7 +620,20 @@ func theProseHookCountMatchesTheRequiredEventCount(_ name: String) throws {
 private let productConstants: [String: Double] = [
     "workingTimeout": StalePolicy.standard.workingTimeout,
     "blockedTimeout": StalePolicy.standard.blockedTimeout,
+    "callTimeout": StalePolicy.standard.callTimeout,
+    "unwatchedCallTimeout": StalePolicy.standard.unwatchedCallTimeout,
+    "backgroundTimeout": StalePolicy.standard.backgroundTimeout,
+    "backgroundTimeoutOnBattery": StalePolicy.standard.backgroundTimeoutOnBattery,
+    "HoldController.defaultManualHoldDuration": HoldController.defaultManualHoldDuration,
+    "HoldController.maximumManualHoldDuration": HoldController.maximumManualHoldDuration,
     "JournalRecord.maxTTLSeconds": Double(JournalRecord.maxTTLSeconds),
+    "FloorSleepGate.requiredIdle": FloorSleepGate.requiredIdle,
+    "FloorSleepGate.warningLength": FloorSleepGate.warningLength,
+    "FloorSleepGate.postponement": FloorSleepGate.postponement,
+    "RoomKeeper.unused": RoomKeeper.unused,
+    "RoomKeeper.silence": RoomKeeper.silence,
+    "RoomKeeper.patience": RoomKeeper.patience,
+    "RoomKeeper.idle": RoomKeeper.idle,
 ]
 
 private let secondsPerUnit: [String: Double] = ["second": 1, "minute": 60, "hour": 3600]
@@ -919,6 +931,36 @@ func theBatteryFloorStatedIsTheRealDefault(_ name: String) throws {
                                                         userIntent: .serve))
         #expect(aboveFloor.idleSleepAssertion == true,
                 "\(name) claims a \(stated)% floor, but a serve at \(stated + 1)% does not hold")
+    }
+}
+
+/// Every page that says coffee-bar can put the Mac to sleep says when.
+///
+/// Named bug this catches: audit R2. Three pages said that the app "requests Mac
+/// sleep" at the floor, and none said that it would do so to somebody who was
+/// typing. A sentence about the sleep without its two conditions is that claim
+/// again.
+///
+/// The site is not here. It describes the build people can download, so its
+/// sentence arrives with the release that ships this.
+@Test(arguments: ["README.md", "SECURITY.md", "docs/QUICKSTART.md"])
+func everyPageThatNamesTheFloorSaysWhenItSleepsTheMac(_ name: String) throws {
+    let idle = "\(Int(FloorSleepGate.requiredIdle / 60)) minutes"
+    let warning = "\(Int(FloorSleepGate.warningLength))-second"
+    // By block, so a number elsewhere on the page cannot answer for this one.
+    let blocks = try surfaceText(name).components(separatedBy: "\n\n")
+        .flatMap { $0.components(separatedBy: "\n- ") }
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    let claims = blocks.filter {
+        $0.localizedCaseInsensitiveContains("battery floor")
+            && $0.range(of: "(asks|requests|puts)[^.]*sleep", options: .regularExpression) != nil
+    }
+    try #require(!claims.isEmpty, "\(name) no longer says that the floor can put the Mac to sleep")
+    for claim in claims {
+        #expect(claim.contains(idle) && claim.contains(warning), """
+            \(name) says that coffee-bar puts the Mac to sleep and not that it \
+            waits for \(idle) without input and gives a \(warning) warning: \(claim)
+            """)
     }
 }
 
@@ -1502,7 +1544,7 @@ private func commandStrings(in object: Any) -> [String] {
     return []
 }
 
-/// The `coffeebar-hook` commands the quick start prints.
+/// The `coffeebar hook` commands the quick start prints.
 ///
 /// Read out of the page rather than written here, so the guards below test what
 /// a user would actually paste.
@@ -1521,42 +1563,32 @@ private func documentedShimCommands() throws -> [String] {
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
 
     var found: [String] = []
-    for block in blocks where block.contains("coffeebar-hook") {
+    for block in blocks where block.contains("coffeebar hook") {
         let candidates = [block, "{\(block)}"]
         guard let parsed = candidates.lazy
             .compactMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) })
             .first
         else {
-            Issue.record("a coffeebar-hook block in \(hookBlockSurface) parses as JSON neither whole nor wrapped; a reader merging it would get a broken settings file")
+            Issue.record("a coffeebar hook block in \(hookBlockSurface) parses as JSON neither whole nor wrapped; a reader merging it would get a broken settings file")
             continue
         }
-        found += commandStrings(in: parsed).filter { $0.contains("coffeebar-hook") }
+        found += commandStrings(in: parsed).filter { $0.contains("coffeebar hook") }
     }
     return found
 }
 
 @Test func theDocumentedShimCommandIsOneTheHealthCheckCanSee() throws {
-    // The quick start tells the reader to keep `--socket` even though it names
-    // the default, and gives the reason: the health check finds its own hooks
-    // by matching `HookHealth.commandMarker` in the command. That instruction
-    // is only worth following if it is TRUE of the command printed beside it.
-    //
-    // Named bug: somebody shortens the documented command to
-    // `coffeebar-hook --tool=claude-code`, which posts perfectly well. The
-    // panel then reports the install as incomplete for every reader who
-    // followed the page, and nothing else in this suite would notice.
+    // Named bug: the page prints a command that posts perfectly well and that
+    // the health check does not know. The panel then reports the install as
+    // incomplete for every reader who followed the page, and nothing else in
+    // this suite would notice.
     let commands = try documentedShimCommands()
     #expect(!commands.isEmpty,
-            "\(hookBlockSurface) prints no coffeebar-hook command; this guard cannot run")
+            "\(hookBlockSurface) prints no coffeebar hook command; this guard cannot run")
 
     for command in commands {
-        #expect(command.contains(HookHealth.commandMarker),
-                """
-                \(hookBlockSurface) prints "\(command)", which does not contain \
-                HookHealth.commandMarker ("\(HookHealth.commandMarker)"). A hook \
-                wired from this page would post correctly and still be reported \
-                as missing.
-                """)
+        #expect(HookHealth.commandMarkers.contains { command.contains($0) },
+                "\(hookBlockSurface) prints \"\(command)\", which the health check does not recognise")
     }
 }
 
@@ -1571,7 +1603,7 @@ private func documentedShimCommands() throws -> [String] {
     // command that posts nothing at all, in silence, for ever.
     let commands = try documentedShimCommands()
     #expect(!commands.isEmpty,
-            "\(hookBlockSurface) prints no coffeebar-hook command; this guard cannot run")
+            "\(hookBlockSurface) prints no coffeebar hook command; this guard cannot run")
 
     let names = Set(AgentTool.allCases.map(\.shimName))
     for command in commands {
@@ -1793,7 +1825,7 @@ private let egressSweepExclusions: [String: String] = [
     "docs/QUICKSTART.md":
         """
         The quick start says an unrecognised --tool name "posts nothing rather \
-        than guessing", and it is true of the shim: CoffeeBarShim/main.swift \
+        than guessing", and it is true of the shim: HookCommand \
         refuses an unknown name with "Nothing was posted." The subject is a \
         local unix-socket post, not the app's egress, and the ban cannot tell \
         those apart by phrasing alone.
@@ -1849,7 +1881,7 @@ private let egressSweptSurfaces =
 /// this app's promise to make no network request" was true of 0.2.2 when it was
 /// written. Reading history as a live claim would leave only one way to green,
 /// which is to falsify the changelog.
-@Test(arguments: egressSweptSurfaces)
+@Test(arguments: egressSweptSurfaces + ["CONTRIBUTING.md"])
 func noDocumentedSurfaceClaimsTheAppMakesNoNetworkRequest(_ page: String) throws {
     let prose = try currentClaimProse(page)
 
@@ -1929,4 +1961,136 @@ private func egressClaimContext(_ phrase: String, in prose: String) -> String {
                 """)
         }
     }
+}
+
+// MARK: - The one entry an older Claude Code does not know
+
+/// Every place that tells a user to add `Interrupt` says which version has it.
+///
+/// The published reference shows an older Claude Code opening with a warning for
+/// an event it does not know. A reader who pastes the whole block there needs to
+/// know which entry to take out.
+@Test(arguments: ["docs/QUICKSTART.md", "site/install.html"])
+func theInterruptEntryIsPublishedWithTheVersionItNeeds(_ name: String) throws {
+    let text = try surfaceText(name)
+    let blockEnd = try #require(text.range(of: name.hasSuffix(".html") ? "</pre>" : "\n```\n",
+                                           range: (text.range(of: "\"Interrupt\"")?.upperBound
+                                                   ?? text.startIndex)..<text.endIndex))
+    let after = String(text[blockEnd.upperBound...].prefix(1500))
+    #expect(after.contains(HookHealth.interruptNeedsVersion),
+            "\(name) prints the Interrupt entry and never names \(HookHealth.interruptNeedsVersion) after it")
+}
+
+// MARK: - How long Auto holds
+
+/// One row of the table, as the events and conditions it describes.
+private struct SilenceRow {
+    let says: String
+    let events: [HookEvent]
+    var interrupts: Set<AgentTool> = []
+
+    static let all = [
+        SilenceRow(says: "A tool call started, and `Interrupt` is wired",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c")],
+                   interrupts: [.claudeCode]),
+        SilenceRow(says: "A tool call started, and `Interrupt` is not wired",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c")]),
+        SilenceRow(says: "The turn ended and left work running",
+                   events: [HookEvent(hookEventName: "Stop", sessionID: "s", runningBackgroundTasks: 1)]),
+        SilenceRow(says: "An error or Esc ended the turn, and the one before it left work running",
+                   events: [HookEvent(hookEventName: "Stop", sessionID: "s", runningBackgroundTasks: 1),
+                            HookEvent(hookEventName: "UserPromptSubmit", sessionID: "s"),
+                            HookEvent(hookEventName: "Interrupt", sessionID: "s")]),
+        SilenceRow(says: "A permission prompt opened",
+                   events: [HookEvent(hookEventName: "PreToolUse", sessionID: "s", toolUseID: "c"),
+                            HookEvent(hookEventName: "Notification", sessionID: "s",
+                                      notification: .permissionPrompt)]),
+        SilenceRow(says: "Anything else while the agent works",
+                   events: [HookEvent(hookEventName: "UserPromptSubmit", sessionID: "s")]),
+        SilenceRow(says: "The turn ended and nothing is running",
+                   events: [HookEvent(hookEventName: "Stop", sessionID: "s")]),
+        SilenceRow(says: "The session opened, and nobody has sent a prompt",
+                   events: [HookEvent(hookEventName: "SessionStart", sessionID: "s")]),
+    ]
+
+    /// What the shipped rule gives after those events, in the table's words.
+    func limit(on source: PowerSource) -> String {
+        let start = Moment(date: Date(timeIntervalSince1970: 0), awake: 0)
+        let sessions = events.reduce([AgentSession]()) {
+            SessionHub.apply(from: .claudeCode, $1, to: $0, at: start)
+        }
+        let holds = SessionHub.holds(sessions, under: HoldConditions(
+            awake: 0, powerSource: source, secondsSinceInput: 0, interruptsReported: interrupts))
+        switch holds.first?.remaining {
+        case nil: return "No hold"
+        case 3600: return "1 hour"
+        case let seconds? where seconds.truncatingRemainder(dividingBy: 3600) == 0:
+            return "\(Int(seconds / 3600)) hours"
+        case let seconds?: return "\(Int(seconds / 60)) minutes"
+        }
+    }
+}
+
+@Test func theTableOfLimitsOnSilenceIsWhatTheRuleGives() throws {
+    // The numbers are read off the rule, by feeding it the events each row
+    // describes. A constant compared with itself would pass over a row that
+    // names the wrong one.
+    let text = try surfaceText("docs/QUICKSTART.md")
+    let section = try #require(text.range(of: "## What Auto holds for\n"),
+                               "the quick start no longer says how long Auto holds")
+    let rows = text[section.upperBound...].components(separatedBy: "\n")
+        .drop { !$0.hasPrefix("|") }.prefix { $0.hasPrefix("|") }
+        .dropFirst(2)
+        .map { $0.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) } }
+
+    #expect(rows.map(\.first) == SilenceRow.all.map(\.says))
+    for (row, expected) in zip(rows, SilenceRow.all) {
+        #expect(row.dropFirst() == [expected.limit(on: .ac), expected.limit(on: .battery)],
+                "\(expected.says)")
+    }
+}
+
+@Test func theFieldsTheSecurityPolicyListsAreTheOnesTheDecoderReads() throws {
+    // Named bug this catches: a field added to the decoder and not to the
+    // promise about it. Both sides are read from the files.
+    let source = try surfaceText("Sources/CoffeeBarCore/HookEvent.swift")
+    var read: Set<String> = []
+    for block in try matches("enum CodingKeys: String, CodingKey \\{([\\s\\S]*?)\\}", in: source) {
+        for line in try matches("case ([^\\n]*)", in: block[1]).map({ $0[1] }) {
+            if let quoted = try matches("\"(\\w+)\"", in: line).first { read.insert(quoted[1]); continue }
+            line.split(separator: ",").forEach {
+                read.insert($0.trimmingCharacters(in: CharacterSet(charactersIn: " }")))
+            }
+        }
+    }
+    #expect(read.count >= 10, "found \(read.sorted()); the scan of the decoder is broken")
+
+    let policy = try surfaceText("SECURITY.md")
+    let start = try #require(policy.range(of: "From each hook payload it decodes"))
+    let end = try #require(policy.range(of: "\n\n", range: start.upperBound..<policy.endIndex))
+    let listed = Set(try matches("`(\\w+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
+    #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
+}
+
+@Test func theNamesTheSecurityPolicyListsAreTheOnesTheMetricsReaderKeeps() throws {
+    // Everything beside a number that is not on this list is somebody's
+    // account, so the promise and the code must not drift apart.
+    let policy = try surfaceText("SECURITY.md")
+    let start = try #require(policy.range(of: "Of the metrics, it reads"))
+    let end = try #require(policy.range(of: "The session ID is used", range: start.upperBound..<policy.endIndex))
+    let listed = Set(try matches("`([\\w.]+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
+    let read = OTLPMetrics.allowedAttributes.union(
+        [OTLPMetrics.claudeMetric, OTLPMetrics.codexMetric, OTLPMetrics.codexMemory])
+    #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
+}
+
+@Test func theDocumentedTokenLinesAreExactlyWhatTheAppPrints() throws {
+    // A reader who pastes a line the app does not know is told that the lines
+    // are not complete, and nothing is counted.
+    let page = try surfaceText("docs/QUICKSTART.md")
+    let claude = TapSnippet.claudeCode(
+        socketPath: "/Users/YOU/Library/Application Support/coffee-bar/metrics.sock")
+    #expect(page.contains("```json\n\(claude)\n```"))
+    let codex = TapSnippet.codex(port: 8_788, token: "THE-SECRET-FROM-PREFERENCES")
+    #expect(page.contains("```toml\n\(codex)\n```"))
 }

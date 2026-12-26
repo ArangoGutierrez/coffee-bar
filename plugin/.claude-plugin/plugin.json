@@ -1,0 +1,14 @@
+{
+  "name": "coffee-bar",
+  "version": "0.4.0-beta.1",
+  "description": "Keeps the Mac awake while Claude Code works, and lets it sleep when the work is done. Needs the coffee-bar app.",
+  "author": {
+    "name": "Carlos Eduardo Arango Gutierrez",
+    "url": "https://github.com/ArangoGutierrez"
+  },
+  "homepage": "https://github.com/ArangoGutierrez/coffee-bar",
+  "repository": "https://github.com/ArangoGutierrez/coffee-bar",
+  "license": "Apache-2.0",
+  "engines": { "claude-code": ">=2.1.335" },
+  "keywords": ["macos", "sleep", "battery", "power"]
+}

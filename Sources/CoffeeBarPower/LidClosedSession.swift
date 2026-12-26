@@ -60,6 +60,8 @@ public struct PmsetDisplaySleeper: DisplaySleepForcing {
 }
 
 public enum ArmError: Error, Equatable {
+    case alreadyArmed
+    case unknownBootIdentity
     /// §8.3's abort. The panel was still lit after it was told to sleep, so the
     /// mode is refused rather than left cooking the battery.
     case displayStayedAwake
@@ -70,6 +72,40 @@ public enum ArmError: Error, Equatable {
     /// it, so the arm is failed and rolled back rather than reported as
     /// success.
     case journalVanished
+    /// The arm failed and macOS then refused to restore sleep, so sleep is still
+    /// disabled. The journal stays, and so does the watchdog, which tries again on
+    /// every tick. Carries what stopped the arm, and whether a watchdog is there.
+    case sleepNotRestored(String, retrying: Bool)
+
+    /// What the user has to know then.
+    public static func restoreNotice(retrying: Bool) -> String {
+        "macOS then refused to restore sleep. Sleep is still disabled, and "
+            + (retrying
+               ? "coffee-bar tries again every 5 seconds"
+               : "nothing is left running that tries again. To restore it: "
+                 + "sudo /Library/PrivilegedHelperTools/coffee-bar-probe revert")
+    }
+}
+
+/// What the window and the terminal show after "did not start: ". No full stop,
+/// because the sentence around it brings one.
+extension ArmError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .alreadyArmed:
+            return "it is on already. End it first to change its time"
+        case .unknownBootIdentity:
+            return "macOS did not say which start of this Mac it is, and no hold may outlive a restart"
+        case .displayStayedAwake:
+            return "the display stayed lit after it was told to sleep"
+        case .journalPathRefused(let refusal):
+            return "its record is not safe from other users (\(refusal))"
+        case .journalVanished:
+            return "its record disappeared while it started"
+        case .sleepNotRestored(let reason, let retrying):
+            return "\(reason). \(Self.restoreNotice(retrying: retrying))"
+        }
+    }
 }
 
 /// Enters lid-closed mode: journal, watchdog, power setting, display.
@@ -152,6 +188,15 @@ public struct ArmService: Sendable {
     /// keeps it printing this rather than argv.
     @discardableResult
     public func arm(ttlSeconds: Int) throws -> Int {
+        do {
+            try reader.validatePath()
+            return try reader.withTransaction { try armLocked(ttlSeconds: ttlSeconds) }
+        } catch let refusal as JournalRefusal {
+            throw ArmError.journalPathRefused(refusal)
+        }
+    }
+
+    private func armLocked(ttlSeconds: Int) throws -> Int {
         // THE INVARIANT this function answers for:
         //
         //   `arm` never returns success while the system holds a setting the
@@ -168,6 +213,23 @@ public struct ArmService: Sendable {
             throw ArmError.journalPathRefused(refusal)
         }
 
+        do {
+            if try reader.journalNodeExists() {
+                // A sound record over a Mac that sleeps normally keeps nothing. Somebody
+                // ran `pmset -a disablesleep 0`, which our own texts name. Any other file
+                // is evidence, and the watchdog's to judge.
+                guard (try? reader.read(quarantining: false)) != nil,
+                      (try? power.isEnabled()) == false else { throw ArmError.alreadyArmed }
+                try reader.clear()
+            }
+        } catch let refusal as JournalRefusal {
+            throw ArmError.journalPathRefused(refusal)
+        }
+
+        guard let bootIdentity = bootSession(), !bootIdentity.isEmpty else {
+            throw ArmError.unknownBootIdentity
+        }
+
         // Read the value to restore TO. Never assumed false (spec D6): a
         // machine that already had `disablesleep` set keeps it on revert.
         let priorValue = try power.isEnabled()
@@ -182,23 +244,26 @@ public struct ArmService: Sendable {
             // against. The wall stamp stays because a human reading `report`
             // needs a date, not a since-boot number.
             setAtMonotonic: monotonicClock(),
-            // Which boot this hold belongs to, so the daemon can tell an
-            // unclean exit from its own start without consulting a clock.
-            //
-            // `""` when the identity cannot be read. The daemon treats that as
-            // a different boot and reverts on its next tick — the same
-            // direction an unreadable `kern.boottime` used to take, and the
-            // reason the unknown is not a sentinel that could match another
-            // unknown.
-            bootSessionID: bootSession() ?? "",
+            // The watchdog uses this identity to detect a later boot.
+            bootSessionID: bootIdentity,
             ttlSeconds: ttlSeconds,
             armedBy: Self.provenance())
 
         // Step 1. Durable before anything else moves.
         try journal.write(record)
 
+        // Step 2: supervisor first. A failure here is not a rollback, because
+        // sleep has not moved. Trying to restore it could fail too, and that
+        // would keep a journal with nothing to act on it.
         do {
-            try supervisor.install()          // Step 2: supervisor first.
+            try supervisor.install()
+        } catch {
+            try? supervisor.uninstall()
+            try? journal.clear()
+            throw error
+        }
+
+        do {
             try power.set(true)               // Step 3.
             try display.forceSleep()
 
@@ -216,24 +281,8 @@ public struct ArmService: Sendable {
                 throw ArmError.displayStayedAwake
             }
 
-            // The second guard, and the general one. Deciding §8.2(4) from the
-            // MACHINE's boot rather than from this process's start removed the
-            // daemon's REASON to revert on its first tick; it did not remove
-            // its ABILITY, and nothing stops a future policy, an
-            // operator running `revert`, or a race nobody has thought of from
-            // clearing the journal in this window.
-            //
-            // So the invariant is enforced by OBSERVATION rather than by
-            // enumerating causes: read the journal back, and if it cannot be
-            // read, fail the arm and put the setting back. That converts every
-            // such race — present and future — from "held forever" into "failed
-            // arm", which the user can see and retry.
-            //
-            // Deliberately LAST, so it covers the widest window `arm` can see,
-            // including the display verification above. A launchd exec is
-            // asynchronous, so a revert landing after this point is still
-            // possible; that residue belongs to the daemon's own next tick and
-            // is recorded in the report rather than claimed as closed.
+            // The transaction serializes arm, watchdog, and revert. Read back
+            // last to detect a journal that vanished or became unreadable.
             let confirmed = (try? reader.read()) ?? nil
             guard let confirmed else {
                 throw ArmError.journalVanished
@@ -244,20 +293,50 @@ public struct ArmService: Sendable {
             // reads this file, so it is the only value a caller may announce.
             return confirmed.ttlSeconds
         } catch {
-            rollBack(to: record.priorValue)
-            throw error
+            throw rollBack(record, after: error)
         }
     }
 
-    /// Undoes everything step 1 committed to.
+    /// Undoes everything from step 1 on, and answers with the error the caller
+    /// should see.
     ///
-    /// Every step is best-effort and none may abort the others: a rollback that
-    /// stopped at its first failure is how a machine keeps a held setting. The
-    /// original error is what reaches the caller.
-    private func rollBack(to priorValue: Bool) {
-        try? power.set(priorValue)
+    /// The journal and the watchdog go only once sleep is what it was. They are
+    /// the one record of what to restore and the one process that will try
+    /// again, so removing them after a refused restore left sleep disabled with
+    /// nothing on the machine that knew (audit R4). Past that point every step
+    /// is best-effort, and the original error is what reaches the caller.
+    private func rollBack(_ record: JournalRecord, after cause: any Error) -> any Error {
+        do {
+            try power.set(record.priorValue)
+        } catch {
+            // Refused, and it may still be right: `arm` can fail before the
+            // setting ever moved. Unreadable counts as not restored.
+            guard (try? power.isEnabled()) == record.priorValue else {
+                return handOver(record, after: cause)
+            }
+        }
         try? supervisor.uninstall()
         try? journal.clear()
+        return cause
+    }
+
+    /// Leaves the restore to the watchdog, which tries on every tick until macOS
+    /// agrees.
+    private func handOver(_ record: JournalRecord, after cause: any Error) -> any Error {
+        // Whatever removed the journal may have ended the job with it. In every
+        // other case the job is loaded, and `install` could only lose it.
+        var retrying = true
+        if case ArmError.journalVanished = cause {
+            do { try supervisor.install() } catch { retrying = false }
+        }
+        // One second, the shortest limit a record can carry, so the hold nobody
+        // got ends at the next tick and not when the requested time is up. If
+        // the write fails, the record from step 1 is still there.
+        try? journal.write(JournalRecord(
+            intent: record.intent, priorValue: record.priorValue, setAt: record.setAt,
+            setAtMonotonic: record.setAtMonotonic, bootSessionID: record.bootSessionID,
+            ttlSeconds: 1, armedBy: record.armedBy))
+        return ArmError.sleepNotRestored("\(cause)", retrying: retrying)
     }
 
     /// Advisory forensics only. SECURITY.md item 4: in this threat model the
@@ -286,9 +365,9 @@ public protocol WatchdogEnvironmentSensing: Sendable {
 
 /// The production sensor: `ProcessInfo` for heat, IOKit for the battery.
 public struct SystemWatchdogEnvironment: WatchdogEnvironmentSensing {
-    private let powerReader: any PowerReadingProviding
+    let powerReader: any PowerReadingProviding
 
-    public init(powerReader: any PowerReadingProviding = SystemPowerReader()) {
+    public init(powerReader: any PowerReadingProviding = SteadyPowerReader()) {
         self.powerReader = powerReader
     }
 
@@ -330,6 +409,18 @@ public struct WatchdogService: Sendable {
     private let environment: any WatchdogEnvironmentSensing
     private let policy: WatchdogPolicy
     private let bootSession: @Sendable () -> String?
+    private let seen = SeenHold()
+
+    /// The hold that this process read last, until it is over. A journal can go away
+    /// under a hold, and then nothing on disk says that there is one to end.
+    private final class SeenHold: @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: JournalRecord?
+        var record: JournalRecord? {
+            get { lock.withLock { held } }
+            set { lock.withLock { held = newValue } }
+        }
+    }
 
     /// `bootSession` is injectable so a test can drive both sides of §8.2(4)
     /// without rebooting. Production reads `kern.bootsessionuuid`.
@@ -401,12 +492,23 @@ public struct WatchdogService: Sendable {
     public func evaluate(now: Date,
                          monotonicNow: TimeInterval,
                          lastHeartbeat: Date? = nil) throws -> WatchdogDecision {
-        switch readJournal() {
+        try locked {
+            try evaluateLocked(now: now, monotonicNow: monotonicNow, lastHeartbeat: lastHeartbeat)
+        } orUnsafe: { refusal in
+            try restoreWithoutLock(after: refusal)
+            return .revert(.journalRefused)
+        }
+    }
+
+    private func evaluateLocked(now: Date, monotonicNow: TimeInterval,
+                                lastHeartbeat: Date?) throws -> WatchdogDecision {
+        switch try readJournal() {
         case .refused:
             return .revert(.journalRefused)
         case .nothingArmed:
-            return .hold
+            return try restoreAfterLostJournal() ? .revert(.journalLost) : .hold
         case .armed(let record):
+            seen.record = record
             // Sampled ONCE per tick, before the decision, so every branch of
             // `decide()` sees one consistent view of the machine.
             let reading = environment.power()
@@ -491,7 +593,8 @@ public struct WatchdogService: Sendable {
                 // The SOURCE decides, not the charge. A plugged-in laptop at
                 // 15% is not draining, and reverting there would refuse to hold
                 // on a machine that is in no danger.
-                onBattery: reading.source == .battery)
+                onBattery: reading.source == .battery,
+                powerReadingKnown: reading.isKnown)
 
             let decision = decide(inputs, policy: policy)
             guard case .revert(let reason) = decision else { return decision }
@@ -509,11 +612,79 @@ public struct WatchdogService: Sendable {
     /// Returns whether anything was armed.
     @discardableResult
     public func revertNow() throws -> Bool {
-        switch readJournal() {
+        try locked { try revertLocked() } orUnsafe: { refusal in
+            // Nothing is left to end, whatever became of the path.
+            if (try? power.isEnabled()) == false { return false }
+            try restoreWithoutLock(after: refusal)
+            return true
+        }
+    }
+
+    /// Runs `body` under the journal's lock. `orUnsafe` answers when there can be
+    /// no lock at all, because the path or the lock file is not to be trusted. It
+    /// never answers for an error of `body`, nor for a lock that somebody holds.
+    private func locked<T>(_ body: () throws -> T,
+                           orUnsafe: (any Error) throws -> T) throws -> T {
+        var isLocked = false
+        do {
+            return try reader.withTransaction {
+                isLocked = true
+                return try body()
+            }
+        } catch JournalTransactionError.busy {
+            throw JournalTransactionError.busy
+        } catch where !isLocked {
+            return try orUnsafe(error)
+        }
+    }
+
+    /// Ends a hold whose path became unsafe while it was armed.
+    ///
+    /// Every limit of a hold is behind the lock, so refusing the path and stopping
+    /// there left the Mac awake for good, also after a reboot. Putting sleep back
+    /// needs no lock: `arm` refuses the same path, and an `arm` that was already
+    /// past that check is undone by the next tick.
+    ///
+    /// Nothing in the directory is trusted or touched. The journal stays as
+    /// evidence, and the setting goes to `false` and not to the recorded value.
+    /// Throws `refusal` when there is nothing to restore, so the fault keeps being
+    /// reported on every tick until somebody repairs the path.
+    private func restoreWithoutLock(after refusal: any Error) throws {
+        let isArmed = seen.record != nil || (try? reader.journalNodeExists()) ?? true
+        guard isArmed, (try? power.isEnabled()) != false else {
+            seen.record = nil
+            throw refusal
+        }
+        try power.set(false)
+        seen.record = nil
+        notifier.notify("cannot trust the path of the journal, so restored sleep: \(refusal)")
+    }
+
+    /// Ends a hold whose journal is gone, and answers whether there was one. Another
+    /// process that ended it has put the setting back already, so then this does
+    /// nothing.
+    ///
+    /// Memory only ever turns sleep on. Without a journal there is no limit on a Mac
+    /// that is kept awake, and a setting that was on before the hold is not its own.
+    private func restoreAfterLostJournal() throws -> Bool {
+        guard let record = seen.record else { return false }
+        guard !record.priorValue, (try? power.isEnabled()) != false else {
+            seen.record = nil
+            return false
+        }
+        try power.set(false)
+        seen.record = nil
+        notifier.notify("the journal of the hold is gone, so restored sleep")
+        try? supervisor.uninstall()
+        return true
+    }
+
+    private func revertLocked() throws -> Bool {
+        switch try readJournal() {
         case .refused:
             return true          // something WAS armed, and it is now undone
         case .nothingArmed:
-            return false
+            return try restoreAfterLostJournal()
         case .armed(let record):
             try applyRevert(record: record, reason: .operatorRequested)
             return true
@@ -527,16 +698,24 @@ public struct WatchdogService: Sendable {
     /// `SleepDisabled` held forever, which is the exact failure §8.2 exists to
     /// prevent. The untrusted `priorValue` is discarded and the setting goes to
     /// `false` — the safe direction — rather than to a number an attacker may
-    /// have chosen. The reader has already quarantined the file.
+    /// have chosen.
+    ///
+    /// Restore FIRST, and everything else only once it worked. The file is moved
+    /// aside after that and not by the read, because moving it is what makes the
+    /// next tick see "nothing armed". When macOS refuses the restore this
+    /// throws, the file stays where it is, and the next tick refuses it and
+    /// tries again (audit R4).
     ///
     /// The cost is real: a user who genuinely had `disablesleep` set loses it.
     /// An untrusted file cannot tell us otherwise.
-    private func readJournal() -> JournalState {
+    private func readJournal() throws -> JournalState {
         do {
-            guard let record = try reader.read() else { return .nothingArmed }
+            guard let record = try reader.read(quarantining: false) else { return .nothingArmed }
             return .armed(record)
-        } catch {
-            try? power.set(false)
+        } catch let refusal {
+            try power.set(false)
+            seen.record = nil
+            reader.quarantineIfPermitted()
             try? reader.clear()
             // Notify BEFORE the bootout. `uninstall()` ends this process, so
             // anything sequenced after it never runs — and this notification is
@@ -544,7 +723,7 @@ public struct WatchdogService: Sendable {
             // sleep, in the one case where the journal was tampered with. Both
             // mutations the message describes are already done above, so it is
             // true at the moment it is posted.
-            notifier.notify("refused the journal and restored sleep: \(error)")
+            notifier.notify("refused the journal and restored sleep: \(refusal)")
             try? supervisor.uninstall()
             return .refused
         }
@@ -554,6 +733,7 @@ public struct WatchdogService: Sendable {
         // The journal passed every precondition, so the restore uses its
         // recorded `priorValue`.
         try power.set(record.priorValue)
+        seen.record = nil
         try reader.clear()
         // Before the uninstall, not after it. `bootout` ends the very process
         // running this, so a notification sequenced after it never fires — and

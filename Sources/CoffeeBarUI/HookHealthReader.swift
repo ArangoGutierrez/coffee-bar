@@ -37,6 +37,9 @@ public protocol HookHealthProviding: Sendable {
     /// `ServingModel.hookAdvisory`'s job, one layer up, where the user's choice
     /// lives.
     func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus]
+    /// Whether Claude Code's file wires the event that ends an interrupted call,
+    /// or `nil` when nothing could be read from the file.
+    func reportsInterrupts() -> Bool?
 }
 
 extension HookHealthProviding {
@@ -106,10 +109,15 @@ public struct HookHealthReader: HookHealthProviding {
     /// `aReaderBuiltForClaudeCodeAloneReadsNoOtherToolsFile` holds that line.
     public let hookFiles: [AgentTool: URL]
 
+    /// The folders in which the Claude Code plugin looks for the app.
+    private let pluginPlaces: [String]
+
     /// Covers all three tools. `HookHealth.settingsPath(for:)` is the one place
     /// that says where each file lives.
-    public init(hookFiles: [AgentTool: URL] = HookHealthReader.defaultHookFiles) {
+    public init(hookFiles: [AgentTool: URL] = HookHealthReader.defaultHookFiles,
+                pluginPlaces: [String] = ControlSnippet.pluginPlaces(home: NSHomeDirectory())) {
         self.hookFiles = hookFiles
+        self.pluginPlaces = pluginPlaces
     }
 
     /// A Claude-Code-ONLY reader.
@@ -123,19 +131,22 @@ public struct HookHealthReader: HookHealthProviding {
     /// Where each tool keeps its hook file on this machine.
     public static var defaultHookFiles: [AgentTool: URL] {
         var found: [AgentTool: URL] = [:]
-        for tool in AgentTool.allCases { found[tool] = defaultURL(for: tool) }
+        for tool in AgentTool.hookTools {
+            if let url = defaultURL(for: tool) { found[tool] = url }
+        }
         return found
     }
 
     /// Design §6 fixes the Claude Code location; the other two were measured off
     /// the running tools. This is the ONLY place a home directory is resolved.
-    public static func defaultURL(for tool: AgentTool) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: HookHealth.settingsPath(for: tool))
+    public static func defaultURL(for tool: AgentTool) -> URL? {
+        guard let path = HookHealth.settingsPath(for: tool) else { return nil }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: path)
     }
 
     /// Design §6 fixes the location.
-    public static var defaultSettingsURL: URL { defaultURL(for: .claudeCode) }
+    public static var defaultSettingsURL: URL { defaultURL(for: .claudeCode)! }
 
     /// Where Claude Code's settings file lives for this reader, or the design §6
     /// default when this reader does not cover Claude Code at all.
@@ -188,7 +199,11 @@ public struct HookHealthReader: HookHealthProviding {
     /// gated answer would get a verdict about a tool the user does not run.
     public func status() -> HookHealthStatus {
         guard let url = hookFiles[.claudeCode] else { return .unreadable }
-        return HookHealth.status(ofSettings: try? Data(contentsOf: url))
+        return HookHealth.status(ofSettings: try? Data(contentsOf: url), pluginFindsApp: pluginFindsApp)
+    }
+
+    private var pluginFindsApp: Bool {
+        pluginPlaces.contains { FileManager.default.isExecutableFile(atPath: ControlSnippet.command(inPlace: $0)) }
     }
 
     /// What `tool`'s hook file says, or `nil` when there is nothing to say.
@@ -240,7 +255,12 @@ public struct HookHealthReader: HookHealthProviding {
         guard selected.contains(tool)
                 || FileManager.default.fileExists(atPath: url.path)
         else { return nil }
-        return HookHealth.status(of: try? Data(contentsOf: url), for: tool)
+        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginFindsApp: pluginFindsApp)
+    }
+
+    public func reportsInterrupts() -> Bool? {
+        guard let url = hookFiles[.claudeCode] else { return false }
+        return HookHealth.reportsInterrupts(inSettings: try? Data(contentsOf: url))
     }
 
     /// Every tool the user named or has a hook file for, with what that file
@@ -252,7 +272,7 @@ public struct HookHealthReader: HookHealthProviding {
     /// needs.
     public func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus] {
         var found: [AgentTool: HookHealthStatus] = [:]
-        for tool in AgentTool.allCases {
+        for tool in AgentTool.hookTools {
             found[tool] = status(for: tool, advising: selected)
         }
         return found

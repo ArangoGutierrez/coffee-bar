@@ -41,6 +41,13 @@ struct HTTPRequestFramer {
     /// value. See the comment there.
     static let maximumBytes = 1_048_576
 
+    /// The most the header block may take of that.
+    ///
+    /// Every question about a header reads the whole block, on the main thread
+    /// and before anybody knows who sent it. `curl` sends about 200 bytes and
+    /// Codex about 300.
+    static let maximumHeaderBytes = 16_384
+
     enum Outcome: Equatable {
         case needMore
         case body(Data)
@@ -50,7 +57,29 @@ struct HTTPRequestFramer {
 
     private static let terminator = Data("\r\n\r\n".utf8)
 
+    private let limit: Int
     private var buffer = Data()
+    private var headerBlock: Data?
+
+    /// `maximumBytes` is the hook channel's cap. The metrics receiver has its own.
+    init(maximumBytes: Int = HTTPRequestFramer.maximumBytes) {
+        limit = maximumBytes
+    }
+
+    /// True once the headers have arrived and declare a length.
+    var hasHeaders: Bool { bodyBounds != nil }
+
+    /// The first header with this name, or `nil` while the headers are not whole.
+    /// `name` is in lower case.
+    func value(ofHeader name: String) -> String? {
+        headerBlock.flatMap { Self.value(of: name, in: $0) }
+    }
+
+    // Test seams count the actual search range and completed header parses.
+    private(set) var headerScanBytes = 0
+    private(set) var headerParseCount = 0
+    private var nextHeaderScan = 0
+    private var bodyBounds: (start: Int, length: Int)?
 
     /// The path the client posted to, once the header block has arrived.
     ///
@@ -84,41 +113,40 @@ struct HTTPRequestFramer {
 
     mutating func append(_ chunk: Data) -> Outcome {
         buffer.append(chunk)
-        if buffer.count > Self.maximumBytes { return .tooLarge }
+        if buffer.count > limit { return .tooLarge }
 
-        guard let separator = buffer.range(of: Self.terminator) else {
-            return .needMore
+        if bodyBounds == nil {
+            // Only the final three bytes can start a terminator split across
+            // chunks. Search those and the new bytes once per append.
+            let scanRange = nextHeaderScan..<buffer.endIndex
+            headerScanBytes += scanRange.count
+            guard let separator = buffer.range(of: Self.terminator, in: scanRange) else {
+                nextHeaderScan = max(0, buffer.count - (Self.terminator.count - 1))
+                return buffer.count < Self.maximumHeaderBytes + Self.terminator.count ? .needMore : .tooLarge
+            }
+            guard separator.lowerBound <= Self.maximumHeaderBytes else { return .tooLarge }
+
+            let headers = buffer[..<separator.lowerBound]
+            headerBlock = Data(headers)
+            headerParseCount += 1
+            // One parse yields both fields, so their validity agrees.
+            let line = Self.requestLine(in: headers)
+            requestMethod = line?.method
+            requestTarget = line?.target
+
+            // A negative length would put bodyEnd before bodyStart and trap.
+            // Zero is valid for a body-less request.
+            guard let length = Self.contentLength(in: headers), length >= 0 else {
+                return .malformed
+            }
+
+            // Refuse an oversized declared length before buffering its body.
+            guard length <= limit else { return .tooLarge }
+            bodyBounds = (separator.upperBound, length)
         }
-
-        let headers = buffer[..<separator.lowerBound]
-        // One parse, both fields. Two scans could disagree about which line they
-        // read, and the arity guard has to cover the pair atomically.
-        let line = Self.requestLine(in: headers)
-        requestMethod = line?.method
-        requestTarget = line?.target
-
-        // The declared length is VALIDATED, not merely parsed. `Int` accepts a
-        // negative, and a negative length walked straight through the
-        // `available >= length` guard below, put `bodyEnd` BEFORE `bodyStart`,
-        // and trapped the range subscript with "Range requires lowerBound <=
-        // upperBound". Reproduced against a raw AF_UNIX client: one 60-byte
-        // POST from any same-user process killed the menu-bar app, which
-        // released the power assertion and let the machine sleep under a
-        // running agent.
-        //
-        // `>= 0` and not `> 0`: a body-less POST is legal and must still frame.
-        guard let length = Self.contentLength(in: headers), length >= 0 else {
-            return .malformed
-        }
-
-        // Refused on the DECLARED length, before the bytes are buffered. Capping
-        // only what has already arrived lets a client declare 4 GiB and then
-        // dribble bytes, holding the partial request in memory for as long as it
-        // cares to keep sending.
-        guard length <= Self.maximumBytes else { return .tooLarge }
 
         // `separator.upperBound` already sits past the four terminator bytes.
-        let bodyStart = separator.upperBound
+        guard let (bodyStart, length) = bodyBounds else { return .malformed }
         let available = buffer.distance(from: bodyStart, to: buffer.endIndex)
         guard available >= length else { return .needMore }
 
@@ -157,14 +185,17 @@ struct HTTPRequestFramer {
     /// rather than a wrapped value. Every one of those lands the caller on
     /// `.malformed`.
     private static func contentLength(in headers: Data) -> Int? {
+        value(of: "content-length", in: headers).flatMap { Int($0) }
+    }
+
+    private static func value(of name: String, in headers: Data) -> String? {
         guard let text = String(data: headers, encoding: .utf8) else { return nil }
         for line in text.split(separator: "\r\n") {
-            let parts = line.split(separator: ":", maxSplits: 1)
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2,
-                  parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-                    == "content-length"
+                  parts[0].trimmingCharacters(in: .whitespaces).lowercased() == name
             else { continue }
-            return Int(parts[1].trimmingCharacters(in: .whitespaces))
+            return parts[1].trimmingCharacters(in: .whitespaces)
         }
         return nil
     }

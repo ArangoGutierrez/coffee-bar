@@ -6,6 +6,8 @@ import Foundation
 public enum PowerControlError: Error, Equatable {
     case commandFailed(exitCode: Int32, stderr: String)
     case unreadableState(String)
+    /// The command ran and the setting did not move. Carries what it printed.
+    case notApplied(String)
 }
 
 public protocol SleepDisabledControlling: Sendable {
@@ -24,9 +26,18 @@ public struct PmsetSleepDisabledController: SleepDisabledControlling {
     public static let pmsetPath = "/usr/bin/pmset"
 
     private let runner: any CommandRunning
+    private let readBackPause: TimeInterval
+    /// Five reads, 0.2 s apart. macOS publishes the setting by itself, and a
+    /// value that is late by a moment must not fail an arm that worked.
+    private static let readBackAttempts = 5
 
     public init(runner: any CommandRunning) {
+        self.init(runner: runner, readBackPause: 0.2)
+    }
+
+    init(runner: any CommandRunning, readBackPause: TimeInterval) {
         self.runner = runner
+        self.readBackPause = readBackPause
     }
 
     public func isEnabled() throws -> Bool {
@@ -54,6 +65,11 @@ public struct PmsetSleepDisabledController: SleepDisabledControlling {
         return false   // key absent means unset
     }
 
+    /// Returns only when the setting reads back as `on`.
+    ///
+    /// The exit code is not enough. `pmset` exits 0 when macOS refuses this write
+    /// and says so on standard output only. The watchdog believed that 0, cleared
+    /// its journal and announced a restore that had not happened.
     public func set(_ on: Bool) throws {
         let r = try runner.run(Self.pmsetPath,
                                ["-a", "disablesleep", on ? "1" : "0"])
@@ -61,5 +77,11 @@ public struct PmsetSleepDisabledController: SleepDisabledControlling {
             throw PowerControlError.commandFailed(
                 exitCode: r.exitCode, stderr: r.stderr)
         }
+        for attempt in 1...Self.readBackAttempts {
+            if try isEnabled() == on { return }
+            if attempt < Self.readBackAttempts { Thread.sleep(forTimeInterval: readBackPause) }
+        }
+        throw PowerControlError.notApplied(
+            r.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }

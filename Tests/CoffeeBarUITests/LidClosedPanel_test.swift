@@ -597,6 +597,10 @@ private func declaredExecutables() throws -> [String] {
         prints "\(ServingModel.lidClosedCommand)" regardless.
         """)
 
+    // The line that gives an agent the tool names this program in the bundle.
+    #expect(products.contains("coffeebar") && ControlSnippet.commandName == "coffeebar",
+            "scripts/build-app.sh bundles \(products.sorted()), without the command agents run")
+
     // A product name the manifest does not declare fails the BUILD, not this
     // check — but it fails it at release time, on the maintainer's machine,
     // after a tag. Catching a typo here costs one comparison.
@@ -624,6 +628,18 @@ private func declaredExecutables() throws -> [String] {
         the probe's path names /Applications/CoffeeBar.app/Contents/MacOS/. \
         Rename one and the other is a path that does not exist.
         """)
+}
+
+/// It said that `arm`, `report`, `revert` and `watchdog` "are not implemented yet",
+/// two releases after they had shipped.
+@Test func theContributorGuideSaysWhichVerbsNeedRoot() throws {
+    let guide = try String(contentsOf: uiPackageRoot().appending(path: "CONTRIBUTING.md"), encoding: .utf8)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    let verbs = ProbeVerb.allCases.filter(\.requiresRoot).map { "`\($0.rawValue)`" }
+    #expect(verbs.count == 5)
+    let sentence = try #require(guide.components(separatedBy: ". ").first { $0.contains("need root") })
+    for verb in verbs { #expect(sentence.contains(verb), "\(verb) is missing in: \(sentence)") }
+    #expect(!guide.contains("not implemented"))
 }
 
 @MainActor
@@ -1220,6 +1236,28 @@ private func shellSplit(of command: String) throws -> ShellSplit {
         the unverifiable advisory does not name the path it cannot vouch for:
           \(unverifiable)
         """)
+}
+
+@Test func panelHelperFaultsAreShortAndUnverifiableHasRecoveryAdvice() throws {
+    for state in [PrivilegedHelperState.current, .notInstalled] {
+        #expect(ServingModel.staleHelperPanelAdvisory(state: state) == nil)
+        for availability in [HelperAvailability.registrable, .unavailable] {
+            #expect(ServingModel.staleHelperAdvisory(
+                state: state, probeAt: "/tmp/probe", availability: availability) == nil)
+        }
+    }
+    for state in [PrivilegedHelperState.stale, .unverifiable] {
+        let line = try #require(ServingModel.staleHelperPanelAdvisory(state: state))
+        #expect(line.contains("Preferences"))
+        #expect(line.contains("Power"))
+        #expect(!line.contains("sudo"))
+        #expect(line.count < 120)
+    }
+    for availability in [HelperAvailability.registrable, .unavailable] {
+        let line = try #require(ServingModel.staleHelperAdvisory(
+            state: .unverifiable, probeAt: "/tmp/probe", availability: availability))
+        #expect(line.contains("Reinstall"))
+    }
 }
 
 // MARK: - Issue #71: what the user-facing surfaces may claim about a hold
