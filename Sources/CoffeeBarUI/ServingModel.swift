@@ -93,9 +93,12 @@ public final class ServingModel {
     private var floorTimer: Timer?
     private var releaseError: String?
     private var sleepError: String?
+    private var sleepIsOffWithoutHelper = false
     /// What stopped the floor from doing its work, for the panel.
     public var sleepRequestError: String? {
-        let parts = [releaseError, sleepError].compactMap { $0 }
+        let stranded = sleepIsOffWithoutHelper
+            ? "Sleep is turned off on this Mac, so it stays awake whatever coffee-bar does. \(Self.turnSleepOn)" : nil
+        let parts = [releaseError, stranded, sleepError].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
     @ObservationIgnored var onSafetyCompletion: (@MainActor () -> Void)?
@@ -2339,19 +2342,70 @@ public final class ServingModel {
     /// app does not replace a helper that runs. So the way out is to take it off first,
     /// which ends the hold as well: that helper does what `revert` asks, too.
     public func afterReadingTheMac(_ outcome: HelperArmOutcome) async -> HelperArmOutcome {
-        guard case .unanswered(let reason) = outcome else { return outcome }
+        if case .armed = outcome { lidHoldEnded = nil }
+        guard case .unanswered(let given) = outcome else { return outcome }
+        let reason = Self.sentence(given)
         let earlier = "If an earlier version of coffee-bar installed "
         switch try? await sleepHold.sleepIsDisabled() {
         case true?:
-            return .refused("\(reason). But sleep is turned off on this Mac now, so it stays awake with its lid "
+            return .refused("\(reason) But sleep is turned off on this Mac now, so it stays awake with its lid "
                             + "closed. \(earlier)the helper, choose \(Self.removeHelperLabel), which ends that too, "
                             + "and arm again.")
         case false?:
-            return .refused("\(reason). \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
+            return .refused("\(reason) \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
         case nil:
-            return .refused("\(reason). coffee-bar could not read whether sleep is turned off now. "
+            return .refused("\(reason) coffee-bar could not read whether sleep is turned off now. "
                             + "\(earlier)the helper, choose \(Self.removeHelperLabel) and arm again.")
         }
+    }
+
+    /// Why lid-closed mode could not last now, or `nil`.
+    ///
+    /// Asked before the helper is. The floor ends every hold, so one that starts
+    /// below it is hours promised and minutes kept, with the lid shut over it.
+    public func lidHoldRefusal() -> String? {
+        refresh(forceAdvisory: false)
+        let start = "Lid-closed mode did not start: "
+        // The helper ends a hold at a floor of its own, which no setting moves.
+        let floor = max(controller.floorInForce, WatchdogPolicy.default.batteryFloorPercent)
+        if let percent = reading.percent, reading.source == .battery, percent <= floor {
+            return start + "the charge is \(percent)%, and coffee-bar ends it at or below \(floor)%. "
+                + "Connect the charger first."
+        }
+        return safetyCondition == .unknown
+            ? start + "coffee-bar cannot read the battery now, and it does not keep a Mac awake then." : nil
+    }
+
+    /// That coffee-bar ended lid-closed mode by itself, and why. It stays until the
+    /// mode starts again, or for a day: whoever shut the lid reads it much later.
+    public private(set) var lidHoldEnded: String?
+    private var lidHoldEndedAt: TimeInterval?
+
+    /// The label of the control that ends lid-closed mode and keeps the helper.
+    nonisolated static let endLidHoldLabel = "End lid-closed mode"
+
+    /// Ends lid-closed mode, and answers with the line the window shows.
+    public func endLidHold() async -> String {
+        switch await removal.revert() {
+        case .refused(let reason), .unanswered(let reason):
+            return "Lid-closed mode did not end: \(Self.sentence(reason))"
+        case .reverted(wasArmed: false):
+            return "Lid-closed mode was not on."
+        case .reverted(wasArmed: true):
+            guard (try? await sleepHold.sleepIsDisabled()) == true else {
+                return "Lid-closed mode has ended. The Mac sleeps when you close the lid."
+            }
+            return "Lid-closed mode has ended, but sleep is still turned off on this Mac. "
+                + "Something else did that. \(Self.turnSleepOn)"
+        }
+    }
+
+    private nonisolated static let turnSleepOn = "To turn sleep on again: sudo pmset -a disablesleep 0"
+
+    /// `reason` with one full stop. The helper and macOS do not agree on whether
+    /// they send one.
+    private nonisolated static func sentence(_ reason: String) -> String {
+        reason.hasSuffix(".") ? reason : reason + "."
     }
 
     /// What the user is told when the HELPER refused to end its hold.
@@ -2854,6 +2908,7 @@ public final class ServingModel {
     /// `FloorSleepGate` decides it. Unknown power releases and never sleeps.
     private func reconcileSafety() {
         guard floorSleep != nil else { return }
+        if let ended = lidHoldEndedAt, monotonicNow() - ended > 86_400 { lidHoldEnded = nil }
         let floor = reading.source == .battery && reading.percent.map { $0 <= controller.floorInForce } == true
         let condition: SafetyCondition = floor ? .floor : (reading.isKnown ? .normal : .unknown)
         if condition != safetyCondition {
@@ -2870,6 +2925,7 @@ public final class ServingModel {
         }
         guard condition != .normal else {
             releaseError = nil
+            sleepIsOffWithoutHelper = false
             return
         }
         releaseLidHold()
@@ -2892,16 +2948,27 @@ public final class ServingModel {
             return
         }
         // No helper, so nothing to ask and nothing that failed. That is every
-        // unsigned build. A hold armed with the command has its own watchdog.
+        // unsigned build. But sleep can still be off: a hold armed with the
+        // command, which has its own watchdog, or one whose helper was switched
+        // off under Login Items, which has nobody.
         guard registration.registeredHelperIsActive() else {
             finishSafetyRevert(.reverted(wasArmed: false), attempt: attempt)
+            Task { [weak self, sleepHold] in
+                let isOff = (try? await sleepHold.sleepIsDisabled()) == true
+                guard let self else { return }
+                sleepIsOffWithoutHelper = isOff && safetyCondition != .normal
+            }
             return
         }
+        let ended = "coffee-bar ended lid-closed mode" + (safetyCondition == .floor
+            ? " at \(reading.percent ?? 0)%." : ", because it cannot read the battery.")
         // Only the first answer is worth waiting for. A retry falls due as the
         // countdown ends, and must not hold it at its last second.
         safetyRevertWaiting = safetyCondition == .floor && isFirst
         Task { [weak self, removal] in
             let outcome = await removal.revert()
+            // Whatever became of this attempt meanwhile: the hold is gone.
+            if case .reverted(wasArmed: true) = outcome { self?.announce(ended) }
             self?.finishSafetyRevert(outcome, attempt: attempt)
             // A refresh, so what follows the answer uses the power there is now
             // and not the power there was when the question was asked.
@@ -2916,6 +2983,11 @@ public final class ServingModel {
             self?.safetyRevertTimedOut(attempt: attempt)
             self?.refresh(forceAdvisory: false)
         }
+    }
+
+    private func announce(_ ended: String) {
+        lidHoldEnded = ended
+        lidHoldEndedAt = monotonicNow()
     }
 
     private func finishSafetyRevert(_ outcome: HelperRevertOutcome, attempt: UUID, timedOut: Bool = false) {
