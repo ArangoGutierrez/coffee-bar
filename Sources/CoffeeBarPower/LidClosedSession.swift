@@ -337,9 +337,9 @@ public protocol WatchdogEnvironmentSensing: Sendable {
 
 /// The production sensor: `ProcessInfo` for heat, IOKit for the battery.
 public struct SystemWatchdogEnvironment: WatchdogEnvironmentSensing {
-    private let powerReader: any PowerReadingProviding
+    let powerReader: any PowerReadingProviding
 
-    public init(powerReader: any PowerReadingProviding = SystemPowerReader()) {
+    public init(powerReader: any PowerReadingProviding = SteadyPowerReader()) {
         self.powerReader = powerReader
     }
 
@@ -553,7 +553,7 @@ public struct WatchdogService: Sendable {
                 // 15% is not draining, and reverting there would refuse to hold
                 // on a machine that is in no danger.
                 onBattery: reading.source == .battery,
-                powerReadingKnown: reading.source != .unknown)
+                powerReadingKnown: reading.isKnown)
 
             let decision = decide(inputs, policy: policy)
             guard case .revert(let reason) = decision else { return decision }

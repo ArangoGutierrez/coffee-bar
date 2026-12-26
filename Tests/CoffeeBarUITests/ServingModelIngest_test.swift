@@ -571,7 +571,7 @@ private func makeModel(listener: any IngestListening,
 }
 
 @MainActor
-@Test func theShippedClockForSilenceStopsWhileTheMacSleeps() throws {
+@Test func theShippedClocksAndReaderAreTheRightOnes() throws {
     // Every other check here brings its own clock, so nothing else would see the
     // app measure silence on the one that keeps counting. On a Mac that has not
     // slept since it started, which is every build server, the two agree. So the
@@ -581,8 +581,15 @@ private func makeModel(listener: any IngestListening,
         .appending(path: "Sources/CoffeeBarUI/ServingModel.swift")
     let defaults = try String(contentsOf: source, encoding: .utf8)
         .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { $0.hasPrefix("awakeNow: @escaping") }
-    #expect(defaults == ["awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },"])
+    func shipped(_ name: String) -> [String] { defaults.filter { $0.hasPrefix(name + ": ") } }
+    #expect(shipped("awakeNow")
+        == ["awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },"])
+    // The end of a request and of a hold is a time the user was given, so it
+    // passes while the Mac sleeps.
+    #expect(shipped("monotonicNow")
+        == ["monotonicNow: @escaping @Sendable () -> TimeInterval = { SystemMonotonicClock.now() },"])
+    #expect(shipped("reader") == ["reader: any PowerReadingProviding = SteadyPowerReader(),"],
+            "one lost reading ends every hold")
 
     // `floorSleep` is named so that this is the shipping initialiser and not the
     // one in the test target.

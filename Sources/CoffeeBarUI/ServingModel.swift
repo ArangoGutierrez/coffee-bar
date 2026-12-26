@@ -1597,7 +1597,7 @@ public final class ServingModel {
     /// `now` is injected so the stale-timeout checks move the clock by hand
     /// instead of waiting five real minutes.
     public init(holder: any AssertionHolding = AssertionHolder(),
-                reader: any PowerReadingProviding = SystemPowerReader(),
+                reader: any PowerReadingProviding = SteadyPowerReader(),
                 floorSleep: FloorSleep?,
                 health: any HookHealthProviding = HookHealthReader(),
                 helper: any PrivilegedHelperStateProviding = PrivilegedHelperReader(),
@@ -2855,8 +2855,7 @@ public final class ServingModel {
     private func reconcileSafety() {
         guard floorSleep != nil else { return }
         let floor = reading.source == .battery && reading.percent.map { $0 <= controller.floorInForce } == true
-        let unknown = reading.source == .unknown || (reading.source == .battery && reading.percent == nil)
-        let condition: SafetyCondition = floor ? .floor : (unknown ? .unknown : .normal)
+        let condition: SafetyCondition = floor ? .floor : (reading.isKnown ? .normal : .unknown)
         if condition != safetyCondition {
             safetyCondition = condition
             safetyAttempt = nil
@@ -3227,10 +3226,7 @@ public final class ServingModel {
     private static func reason(_ suppression: HoldSuppression?,
                                stillTrueOf reading: PowerReading,
                                underFloor floor: Int) -> HoldSuppression? {
-        if suppression == .unknownPower {
-            return reading.source == .unknown || (reading.source == .battery && reading.percent == nil)
-                ? .unknownPower : nil
-        }
+        if suppression == .unknownPower { return reading.isKnown ? nil : .unknownPower }
         guard case .batteryFloor(let measured, _) = suppression,
               reading.source == .battery,
               let percent = reading.percent,

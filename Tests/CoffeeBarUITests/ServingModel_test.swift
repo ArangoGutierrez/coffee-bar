@@ -3288,7 +3288,7 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
                            monotonicNow: armedAtMonotonic + 10,
                            lastHeartbeat: now,
                            isBootEvaluation: false, thermal: .nominal,
-                           batteryPercent: percent, onBattery: true),
+                           batteryPercent: percent, onBattery: true, powerReadingKnown: true),
             policy: .default) == .revert(.batteryFloor)
     }
     // The HIGHEST charge that still reverts is the floor. `PowerBroker` and

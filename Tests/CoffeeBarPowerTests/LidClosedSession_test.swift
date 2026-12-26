@@ -2832,6 +2832,22 @@ private struct UnsafePathHold {
             < ThermalLevel.serious.rawValue)
 }
 
+@Test(arguments: [PowerReading(source: .unknown, percent: nil), PowerReading(source: .unknown, percent: 80),
+                  PowerReading(source: .battery, percent: nil)])
+func theWatchdogRevertsWhenItCannotReadThePower(reading: PowerReading) throws {
+    // Through the daemon, for the reason of the two tests above. Named bug this
+    // catches: the daemon leaves out whether the reading is known, and an
+    // unreadable battery counts as a charger for the whole hold.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(
+        root: root, record: armedRecord(priorValue: false, ttlSeconds: 28_800),
+        environment: FakeEnvironment(reading: reading))
+    #expect(try armed.service.evaluate(now: fixedNow.addingTimeInterval(60), monotonicNow: uptime(after: 60),
+                                       lastHeartbeat: nil) == .revert(.unknownPower))
+    #expect(armed.power.state.current == false)
+}
+
 @Test func theWatchdogDoesNothingWhenNothingIsArmed() throws {
     // The idle case, which runs every 5 s forever. It must not notify, must not
     // touch the setting, and must not uninstall the daemon that is running it.

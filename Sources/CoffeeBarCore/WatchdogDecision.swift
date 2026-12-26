@@ -126,7 +126,7 @@ public struct WatchdogInputs: Sendable {
     public init(journal: JournalRecord?, now: Date, monotonicNow: TimeInterval,
                 lastHeartbeat: Date?,
                 isBootEvaluation: Bool, thermal: ThermalLevel,
-                batteryPercent: Int?, onBattery: Bool, powerReadingKnown: Bool = true) {
+                batteryPercent: Int?, onBattery: Bool, powerReadingKnown: Bool) {
         self.journal = journal
         self.now = now
         self.monotonicNow = monotonicNow

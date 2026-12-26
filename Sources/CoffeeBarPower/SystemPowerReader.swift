@@ -15,6 +15,9 @@ public struct PowerReading: Equatable, Sendable {
         self.source = source
         self.percent = percent
     }
+
+    /// Whether it says what the Mac runs on, and on battery how much is left.
+    public var isKnown: Bool { source == .ac || (source == .battery && percent != nil) }
 }
 
 /// Injection seam: the app depends on this, tests supply a fake.
