@@ -94,7 +94,7 @@ public enum SessionHub {
     ///
     /// Only that process can say that its work is over, so the event is not even
     /// noted: an idle second window must not vouch for a call of the first one. A
-    /// second window that sent the newest event is the one that works.
+    /// second window that worked last is the one that works.
     private static func isAnotherWindow(_ event: HookEvent, by transition: Transition,
                                         than session: AgentSession) -> Bool {
         guard transition.state == .starting || transition.state == .done,
@@ -285,7 +285,11 @@ public enum SessionHub {
             (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
             session.newestProcess = nil
         }
-        if let process = event.process { session.note(process) }
+        if let process = event.process {
+            session.note(process)
+            // The end of a turn and an idle prompt come from a window that waits.
+            if transition.state == .working { session.newestProcess = process }
+        }
 
         // Every recorded payload carries `cwd`, but the decoder allows it to be
         // absent, and an event without one must not blank the repository name
@@ -308,10 +312,7 @@ public enum SessionHub {
 
         // What is open then belongs to a subagent, and the count was reported.
         let isLate = transition.isReminder && before.turnIsOver
-        // With nothing in the background there is no subagent, so a call that opens
-        // is a turn that began without a prompt.
-        let opensOwnCall = transition.calls == .opens && before.backgroundTasks == 0
-        if startsAfresh || transition.startsTurn || opensOwnCall { session.turnIsOver = false }
+        if startsAfresh || transition.startsTurn { session.turnIsOver = false }
         if transition.state == .awaitingInput { session.turnIsOver = true }
 
         switch isLate ? .unchanged : transition.calls {
