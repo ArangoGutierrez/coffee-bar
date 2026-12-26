@@ -134,13 +134,12 @@ private func releaseDmgScriptWithoutComments() throws -> String {
 /// Reads the pipe BEFORE waiting. Waiting first deadlocks as soon as the output
 /// outgrows the pipe buffer, which `hdiutil` output does.
 @discardableResult
-private func run(_ args: [String], env extra: [String: String] = [:]) throws -> (rc: Int32, out: String) {
+private func run(_ args: [String], env extra: [String: String] = [:],
+                 inherited: [String: String] = ProcessInfo.processInfo.environment) throws -> (rc: Int32, out: String) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     p.arguments = args
-    var env = ProcessInfo.processInfo.environment
-    for (k, v) in extra { env[k] = v }
-    p.environment = env
+    p.environment = withoutRepository(inherited).merging(extra) { $1 }
 
     let pipe = Pipe()
     p.standardOutput = pipe
@@ -356,6 +355,228 @@ private struct WithProducedImage: SuiteTrait, TestScoping {
         // 14.0 is the independent literal: Package.swift declares `.macOS(.v14)`.
         #expect(out.contains("| Minimum macOS | 14.0 |"),
                 "the Minimum macOS row does not read 14.0, the floor Package.swift declares:\n\(out)")
+    }
+}
+
+/// An image is offered to everyone as version X. These hold that it was built from the
+/// commit the tag of X names, and from nothing else.
+///
+/// The real script runs in a small repository whose `build-app.sh` only says that it was
+/// reached. So a refusal is seen to come before anything is built, signed or sent to Apple.
+struct ReleaseFromItsTagTests {
+
+    private static let reached = "BUILD REACHED"
+
+    /// The script's answer for a clean checkout tagged v9.9.9, after `change`.
+    private func release(notarise: String = "1", env: [String: String] = [:], build stub: String = "exit 1",
+                         after change: (URL) throws -> Void = { _ in }) throws -> (rc: Int32, out: String) {
+        try withTemporaryFolder { root in
+            let files = FileManager.default
+            try files.createDirectory(at: root.appending(path: "scripts"), withIntermediateDirectories: true)
+            try files.createDirectory(at: root.appending(path: "Sources"), withIntermediateDirectories: true)
+            try files.copyItem(at: releaseDmgScript(), to: root.appending(path: "scripts/release-dmg.sh"))
+            let build = root.appending(path: "scripts/build-app.sh")
+            try "#!/bin/bash\necho '\(Self.reached)'\n\(stub)\n".write(to: build, atomically: true, encoding: .utf8)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: build.path)
+            try "// app\n".write(to: root.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+            try "build/\n.DS_Store\n".write(to: root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+            try git(root, "init", "-q")
+            try git(root, "add", "-A")
+            try git(root, "commit", "-q", "-m", "a release")
+            try git(root, "tag", "v9.9.9")
+            try change(root)
+            // "-" so that a script which lost its refusal still reaches for no key.
+            return try run([root.appending(path: "scripts/release-dmg.sh").path],
+                           env: ["SIGN_IDENTITY": "-", "NOTARIZE": notarise, "VERSION": "9.9.9"]
+                               .merging(env) { $1 })
+        }
+    }
+
+    private func git(_ root: URL, _ arguments: String...) throws {
+        let made = try run(["git", "-C", root.path, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                            "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+                            "-c", "core.hooksPath=/dev/null"] + arguments)
+        try #require(made.rc == 0, "git \(arguments) failed:\n\(made.out)")
+    }
+
+    private func refusals(_ out: String) -> [String] {
+        out.components(separatedBy: "\n").filter { $0.hasPrefix("error:") }
+    }
+
+    @Test func aReleaseIsBuiltFromItsOwnTag() throws {
+        let made = try release()
+        #expect(refusals(made.out) == ["error: build-app.sh failed"], "\(made.out)")
+        #expect(made.out.contains(Self.reached))
+    }
+
+    /// The build does not read it, and a desk always has something lying on it.
+    @Test func anUntrackedFileTheBuildDoesNotReadIsNoReasonToRefuse() throws {
+        let made = try release { try Data().write(to: $0.appending(path: "notes from a call.zip")) }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    @Test func aChangeThatIsNotCommittedIsRefused() throws {
+        let made = try release {
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains(" M Sources/App.swift\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// The compiler takes every Swift file in `Sources`, and every manifest at the top.
+    @Test(arguments: ["Sources/Extra.swift", "assets/extra.png", "scripts/extra.sh", "Package@swift-6.3.swift"])
+    func anUntrackedFileTheBuildReadsIsRefused(_ path: String) throws {
+        let made = try release {
+            let file = $0.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Data("//".utf8).write(to: file)
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains("?? \(path)\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// `build/` in `.gitignore` is about every folder of that name, and the compiler does
+    /// not read `.gitignore`.
+    @Test func anIgnoredFileTheBuildReadsIsRefused() throws {
+        let made = try release {
+            let folder = $0.appending(path: "Sources/build")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("//".utf8).write(to: folder.appending(path: "Extra.swift"))
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains("!! Sources/build/Extra.swift\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// The Finder leaves one in every folder that was opened, and no build reads it.
+    @Test func whatTheFinderLeavesIsNoReasonToRefuse() throws {
+        let made = try release { try Data().write(to: $0.appending(path: "Sources/.DS_Store")) }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    /// Git answers nothing then, and nothing is also what it answers for a clean checkout.
+    @Test func aCheckoutThatGitCannotReadIsRefused() throws {
+        let made = try release {
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+            let index = $0.appending(path: ".git/index")
+            try Data(contentsOf: index).prefix(8).write(to: index)
+        }
+        #expect(refusals(made.out) == ["error: git cannot tell what differs from v9.9.9"], "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A build takes minutes. The compiler may have read what somebody saved meanwhile.
+    @Test func aChangeDuringTheBuildIsRefused() throws {
+        // A bundle without a program, so that a script which lost its refusal ends there.
+        let made = try release(build: """
+            cd "$(dirname "$0")/.." && mkdir -p build/CoffeeBar.app/Contents/MacOS
+            echo '// changed' > Sources/App.swift
+            """)
+        #expect(made.out.contains(Self.reached))
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains(" M Sources/App.swift\n"))
+        #expect(!made.out.contains("==> signing"))
+        #expect(made.rc == 1)
+    }
+
+    /// Git sets these for its hooks, and they win over the folder a command names.
+    @Test func theRepositoryOfTheCallerIsNotTheOneThatIsReleased() throws {
+        try withTemporaryFolder { other in
+            try git(other, "init", "-q")
+            let made = try release(env: ["GIT_DIR": other.appending(path: ".git").path, "GIT_WORK_TREE": other.path])
+            #expect(refusals(made.out) == ["error: build-app.sh failed"], "\(made.out)")
+        }
+    }
+
+    /// Otherwise the fixture above commits and tags in the repository of the caller.
+    @Test func theRepositoryOfTheCallerIsNotTheOneThatIsTested() throws {
+        try withTemporaryFolder { root in
+            try git(root, "init", "-q")
+            let made = try run(["git", "-C", root.path, "rev-parse", "--git-dir"],
+                               inherited: ["PATH": "/usr/bin:/bin", "GIT_DIR": "/nowhere/.git",
+                                           "GIT_WORK_TREE": "/nowhere", "GIT_INDEX_FILE": "/nowhere/index"])
+            #expect(made.out == ".git\n")
+        }
+    }
+
+    @Test func aCommitAfterTheTagIsRefused() throws {
+        let made = try release { try git($0, "commit", "-q", "--allow-empty", "-m", "one more") }
+        #expect(refusals(made.out) == ["error: v9.9.9 names another commit than the one checked out"], "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A branch of that name is not a tag, and git would resolve it without a word.
+    @Test func aVersionWithoutATagIsRefused() throws {
+        let made = try release {
+            try git($0, "tag", "-d", "v9.9.9")
+            try git($0, "branch", "v9.9.9")
+        }
+        #expect(refusals(made.out) == ["error: there is no tag v9.9.9; a release is built from its own tag"],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    @Test func anAppBuiltEarlierIsRefused() throws {
+        let made = try release(env: ["APP_SRC": "/tmp"])
+        #expect(refusals(made.out) == ["error: APP_SRC names an app built earlier; a release builds its own"],
+                "\(made.out)")
+        #expect(made.rc == 1)
+    }
+
+    /// Anything but 1 would skip the tag, the notarisation and the staple.
+    @Test(arguments: ["true", "yes", "2", " 1"])
+    func aSwitchThatIsNeitherOnNorOffIsRefused(_ value: String) throws {
+        let made = try release(notarise: value)
+        #expect(refusals(made.out) == ["error: NOTARIZE is 1 for a release or 0 for a candidate, not \"\(value)\""],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A candidate has the file name of the release. A release that stops halfway must
+    /// not leave it there to be uploaded.
+    @Test func theImageOfAnEarlierRunIsGoneBeforeTheBuild() throws {
+        var image: URL?
+        let made = try release(build: "ls \"$(dirname \"$0\")/../build/dist\"; exit 1") { root in
+            let folder = root.appending(path: "build/dist")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "coffee-bar-9.9.9.dmg")
+            try "a candidate".write(to: file, atomically: true, encoding: .utf8)
+            image = file
+        }
+        #expect(image != nil && made.out.contains(Self.reached), "\(made.out)")
+        #expect(!made.out.contains("coffee-bar-9.9.9.dmg"), "\(made.out)")
+    }
+
+    /// Acceptance runs on an image like this, before there is a tag.
+    @Test func aCandidateNeedsNoTag() throws {
+        let made = try release(notarise: "0") {
+            try git($0, "tag", "-d", "v9.9.9")
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+        }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    /// Nor after the build, which goes on here until it finds no program in the bundle.
+    @Test func aCandidateIsNotAskedAfterTheBuildEither() throws {
+        let made = try release(notarise: "0", build: """
+            cd "$(dirname "$0")/.." && mkdir -p build/CoffeeBar.app/Contents/MacOS
+            echo '// changed' > Sources/App.swift
+            """)
+        #expect(refusals(made.out) == ["error: Contents/MacOS holds no files; nothing to sign"], "\(made.out)")
     }
 }
 

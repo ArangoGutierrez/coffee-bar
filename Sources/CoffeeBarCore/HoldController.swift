@@ -400,6 +400,10 @@ public struct HoldController: Equatable, Sendable {
     private static func hasEnded(_ suppression: HoldSuppression?,
                                  powerSource: PowerSource,
                                  batteryPercent: Int?) -> Bool {
+        // A reading that says something ends the episode of one that did not.
+        if suppression == .unknownPower {
+            return powerSource == .ac || (powerSource == .battery && batteryPercent != nil)
+        }
         guard case .batteryFloor(_, let floor) = suppression else { return false }
         guard powerSource == .battery else { return true }
         guard let percent = batteryPercent else { return false }

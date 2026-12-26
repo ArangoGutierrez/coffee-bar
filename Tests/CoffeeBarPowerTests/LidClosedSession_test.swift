@@ -1145,7 +1145,8 @@ private struct FailedRollback {
     #expect(watched.contains("every 5 seconds"))
     #expect(!alone.contains("every 5 seconds"))
     // `pmset` by hand would leave the journal, and that refuses every later arm.
-    #expect(alone.contains("sudo coffee-bar-probe revert"))
+    // The whole path: the folder is on nobody's PATH.
+    #expect(alone.contains("sudo /Library/PrivilegedHelperTools/coffee-bar-probe revert"))
 }
 
 @Test func aJournalThatVanishedIsWrittenAgainWhenSleepCannotBeRestored() throws {
@@ -1162,7 +1163,7 @@ private struct FailedRollback {
         try? supervisor.uninstall()
     }
 
-    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: true)) { try rig.arm.arm(ttlSeconds: 3600) }
+    #expect(throws: ArmError.sleepNotRestored("\(ArmError.journalVanished)", retrying: true)) { try rig.arm.arm(ttlSeconds: 3600) }
     #expect(rig.power.state.current)
     #expect(rig.supervisor.isLoaded)
     #expect(try rig.store.load()?.priorValue == false)
@@ -1183,7 +1184,7 @@ private struct FailedRollback {
         supervisor.refusesInstall = true
     }
 
-    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: false)) {
+    #expect(throws: ArmError.sleepNotRestored("\(ArmError.journalVanished)", retrying: false)) {
         try rig.arm.arm(ttlSeconds: 3600)
     }
     #expect(rig.power.state.current)
@@ -2382,60 +2383,248 @@ private func recordFromTheEarlierBoot() -> JournalRecord {
     #expect(try armed.store.load() == nil)
 }
 
-@Test func unsafeJournalDirectoryRequiresRepairBeforeWatchdogEvaluation() throws {
-    // An attacker can replace a lock in a writable directory. Acting without
-    // the same lock as an armer can race its power change, so preserve the
-    // journal and report the fault until the directory is repaired.
-    let root = try makeScratchRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
-
+/// A hold that is armed, and a path that somebody then made unsafe: an installer
+/// that runs `chmod` on a shared directory, or a lock file that was replaced.
+private struct UnsafePathHold {
+    let root: URL
+    let url: URL
+    let store: FileJournalStore
+    let power: RecordingPower
     let log = CallLog()
-    let url = root.appending(path: "state/probe-journal.json")
-    let store = FileJournalStore(url: url)
-    try store.write(armedRecord(priorValue: false, ttlSeconds: 3600))
-
-    // The gap SECURITY.md "One gap stays open on purpose" names: a directory the store did not create.
-    let stateDir = url.deletingLastPathComponent()
-    try FileManager.default.setAttributes([.posixPermissions: 0o777],
-                                          ofItemAtPath: stateDir.path)
-
-    let power = RecordingPower(log: log, state: .init(true))
     let notifier = RecordingNotifier()
-    let service = WatchdogService(
-        reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
-        power: power,
-        supervisor: RecordingSupervisor(log: log),
-        notifier: notifier,
-        environment: FakeEnvironment())
+    let service: WatchdogService
 
-    #expect(throws: JournalRefusal.self) {
-        try service.evaluate(now: fixedNow.addingTimeInterval(5),
-                             monotonicNow: uptime(after: 5), lastHeartbeat: nil)
+    var lock: URL { url.deletingLastPathComponent().appending(path: ".journal.lock") }
+
+    init(armed: Bool = true, priorValue: Bool = true) throws {
+        root = try makeScratchRoot()
+        url = root.appending(path: "state/probe-journal.json")
+        store = FileJournalStore(url: url)
+        try store.write(armedRecord(priorValue: priorValue, ttlSeconds: 3600))
+        if !armed { try store.clear() }
+        power = RecordingPower(log: log, state: .init(true))
+        service = WatchdogService(
+            reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
+            power: power, supervisor: RecordingSupervisor(log: log),
+            notifier: notifier, environment: FakeEnvironment(), bootSession: { fixedBootSession })
     }
-    #expect(power.state.current)
-    #expect(try store.load()?.priorValue == false)
-    #expect(!log.calls.contains("watchdog.uninstall"))
-    #expect(notifier.posted.isEmpty)
+
+    // The gap SECURITY.md "One gap stays open on purpose" names: a directory the
+    // store did not create.
+    func openDirectory() throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o777],
+                                              ofItemAtPath: url.deletingLastPathComponent().path)
+    }
+
+    func tick(_ seconds: TimeInterval = 5) throws -> WatchdogDecision {
+        try service.evaluate(now: fixedNow.addingTimeInterval(seconds),
+                             monotonicNow: uptime(after: seconds), lastHeartbeat: nil)
+    }
 }
 
-@Test func unsafeJournalDirectoryRequiresRepairBeforeManualRevert() throws {
+@Test func aHoldWhosePathBecameUnsafeStillEndsWithNormalSleep() throws {
+    // Named bug this catches: the transaction refused the path before anything
+    // read the journal, so no limit could end the hold: not the time, the
+    // battery, the heat or a reboot. Refusing to TRUST the path is not a reason
+    // to leave the Mac awake, and putting sleep back needs no lock: nothing can
+    // arm over the same path, and a tick that loses a race is followed by the next.
+    let hold = try UnsafePathHold()
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    try hold.openDirectory()
+
+    #expect(try hold.tick() == .revert(.journalRefused))
+
+    // `priorValue` is true in this journal. Nobody can vouch for it here.
+    #expect(hold.power.state.current == false)
+    #expect(try hold.store.load() != nil, "the evidence went")
+    #expect(!hold.log.calls.contains("watchdog.uninstall"))
+    #expect(hold.notifier.posted.count == 1)
+    #expect(hold.notifier.posted.first?.contains("so restored sleep") == true)
+
+    // Later ticks report the fault and change nothing.
+    #expect(throws: JournalRefusal.self) { try hold.tick(10) }
+    #expect(hold.notifier.posted.count == 1)
+}
+
+@Test func revertRestoresSleepAlsoOverAnUnsafePath() throws {
+    let hold = try UnsafePathHold()
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    try hold.openDirectory()
+
+    #expect(try hold.service.revertNow())
+
+    #expect(hold.power.state.current == false)
+    #expect(hold.notifier.posted.count == 1)
+    // Named bug this catches: the second click on End read as a failure, and the
+    // helper could not be removed, over a Mac that slept normally.
+    #expect(try hold.service.revertNow() == false)
+    #expect(hold.notifier.posted.count == 1)
+}
+
+@Test func aHoldWhoseRecordWentWithItsDirectoryStillEnds() throws {
+    // Named bug this catches: a clean-up tool removed the directory and something
+    // made it again, open to everybody. There was no journal to find over the
+    // unsafe path, so the watchdog reported a fault every five seconds and left the
+    // Mac awake for good.
+    let hold = try UnsafePathHold()
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    let directory = hold.url.deletingLastPathComponent()
+    try FileManager.default.removeItem(at: directory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    try hold.openDirectory()
+
+    #expect(try hold.tick(10) == .revert(.journalRefused))
+    #expect(hold.power.state.current == false)
+    #expect(hold.notifier.posted.count == 1)
+
+    // That hold is over. What somebody sets by hand after it is theirs.
+    hold.power.state.current = true
+    #expect(throws: JournalRefusal.self) { try hold.tick(15) }
+    #expect(hold.power.state.current)
+    #expect(hold.notifier.posted.count == 1)
+}
+
+@Test(arguments: [false, true])
+func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
+    // Named bug this catches: "no journal" meant "nothing armed" to a watchdog that
+    // had read the journal five seconds before.
+    let hold = try UnsafePathHold(priorValue: priorValue)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    try hold.store.clear()
+
+    #expect(try hold.tick(10) == (priorValue ? .hold : .revert(.journalLost)))
+    #expect(hold.power.state.current == priorValue)
+    #expect(hold.notifier.posted.count == (priorValue ? 0 : 1))
+    hold.power.state.current = true
+    #expect(try hold.tick(15) == .hold)
+    #expect(hold.power.state.current)
+}
+
+@Test func aLostRecordNeverTurnsSleepOff() throws {
+    // Named bug this catches: `disablesleep` was on before the hold, and the user
+    // turned sleep on again since. The watchdog put the old value "back" from memory,
+    // with no journal, no time limit and nothing on the Mac that knew.
+    let hold = try UnsafePathHold(priorValue: true)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    hold.power.state.current = false
+    try hold.store.clear()
+    for seconds in [10.0, 15] {
+        #expect(try hold.tick(seconds) == .hold)
+        #expect(hold.power.state.current == false)
+    }
+    #expect(try hold.service.revertNow() == false)
+    #expect(hold.power.state.current == false)
+    #expect(hold.notifier.posted.isEmpty)
+}
+
+@Test func aLostRecordIsRememberedUntilSleepIsRestored() throws {
+    let hold = try UnsafePathHold(priorValue: false)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    try hold.store.clear()
+    hold.power.refusesRestore.current = true
+    #expect(throws: (any Error).self) { try hold.tick(10) }
+    #expect(hold.notifier.posted.isEmpty)
+    hold.power.refusesRestore.current = false
+    #expect(try hold.tick(15) == .revert(.journalLost))
+    #expect(hold.power.state.current == false)
+}
+
+@Test func aHoldThatAnotherProcessEndedIsNotEndedAgain() throws {
+    // `sudo coffee-bar-probe revert`, beside the helper that watches the hold.
+    let hold = try UnsafePathHold(priorValue: false)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    hold.power.state.current = false
+    try hold.store.clear()
+    #expect(try hold.tick(10) == .hold)
+    // And one that this service ended itself.
+    try hold.store.write(armedRecord(ttlSeconds: 3600))
+    hold.power.state.current = true
+    #expect(try hold.tick(15) == .hold)
+    #expect(try hold.service.revertNow())
+    hold.power.state.current = true
+    #expect(try hold.tick(20) == .hold)
+    #expect(hold.power.state.current)
+}
+
+@Test func aRecordThatIsNotInForceDoesNotStopANewHold() throws {
+    // Named bug this catches: after `sudo pmset -a disablesleep 0`, which the window
+    // itself names, the record stayed for hours. Arming said "it is on already".
     let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rig = FailedRollback(root: root, displayFails: false)
+    try rig.arm.arm(ttlSeconds: 3600)
+    #expect(throws: ArmError.alreadyArmed) { try rig.arm.arm(ttlSeconds: 60) }
+
+    rig.power.state.current = false
+    #expect(try rig.arm.arm(ttlSeconds: 60) == 60)
+    #expect(rig.power.state.current)
+    #expect(try rig.store.load()?.ttlSeconds == 60)
+}
+
+@Test func aReplacedLockDoesNotKeepTheMacAwake() throws {
+    let hold = try UnsafePathHold()
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    try Data().write(to: hold.lock)
+    try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: hold.lock.path)
+
+    #expect(try hold.tick() == .revert(.journalRefused))
+    #expect(hold.power.state.current == false)
+}
+
+@Test func aBusyLockIsNotAnUnsafeOne() throws {
+    // Another process is in the middle of its change, and it will finish.
+    let hold = try UnsafePathHold()
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    let fd = open(hold.lock.path, O_RDWR | O_CREAT, 0o600)
+    try #require(fd >= 0)
+    defer { close(fd) }
+    try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+
+    #expect(throws: (any Error).self) { try hold.tick() }
+    #expect(hold.power.state.current)
+    #expect(hold.notifier.posted.isEmpty)
+}
+
+@Test func anUnsafePathWithNothingArmedChangesNoSetting() throws {
+    // The user's own `disablesleep` is not ours to undo.
+    let hold = try UnsafePathHold(armed: false)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    try hold.openDirectory()
+
+    #expect(throws: JournalRefusal.self) { try hold.tick() }
+    #expect(throws: JournalRefusal.self) { try hold.service.revertNow() }
+    #expect(hold.power.state.current)
+    #expect(hold.notifier.posted.isEmpty)
+}
+
+@Test func aRefusedRestoreOverAnUnsafePathIsTriedAgain() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let log = CallLog()
     let url = root.appending(path: "state/probe-journal.json")
     let store = FileJournalStore(url: url)
     try store.write(armedRecord(priorValue: false, ttlSeconds: 3600))
     try FileManager.default.setAttributes([.posixPermissions: 0o777],
                                           ofItemAtPath: url.deletingLastPathComponent().path)
-    let log = CallLog()
-    let power = RecordingPower(log: log, state: .init(true))
+    let refuses = RecordingPower.StateBox(true)
+    let power = RecordingPower(log: log, state: .init(true), refusesRestore: refuses)
     let notifier = RecordingNotifier()
-    let service = WatchdogService(reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
-                                  power: power, supervisor: RecordingSupervisor(log: log),
-                                  notifier: notifier, environment: FakeEnvironment())
-    #expect(throws: JournalRefusal.self) { try service.revertNow() }
-    #expect(power.state.current)
-    #expect(try store.load()?.priorValue == false)
-    #expect(!log.calls.contains("watchdog.uninstall"))
-    #expect(notifier.posted.isEmpty)
+    let service = WatchdogService(
+        reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
+        power: power, supervisor: RecordingSupervisor(log: log),
+        notifier: notifier, environment: FakeEnvironment())
+
+    #expect(throws: PowerControlError.self) { try service.revertNow() }
+    #expect(notifier.posted.isEmpty, "announced a restore that did not happen: \(notifier.posted)")
+
+    refuses.current = false
+    #expect(try service.revertNow())
+    #expect(power.state.current == false)
 }
 
 @Test func aRefusedJournalThatCannotRestoreSleepIsTriedAgain() throws {
@@ -2752,6 +2941,22 @@ private func recordFromTheEarlierBoot() -> JournalRecord {
             >= ThermalLevel.serious.rawValue)
     #expect(SystemWatchdogEnvironment.level(from: .fair).rawValue
             < ThermalLevel.serious.rawValue)
+}
+
+@Test(arguments: [PowerReading(source: .unknown, percent: nil), PowerReading(source: .unknown, percent: 80),
+                  PowerReading(source: .battery, percent: nil)])
+func theWatchdogRevertsWhenItCannotReadThePower(reading: PowerReading) throws {
+    // Through the daemon, for the reason of the two tests above. Named bug this
+    // catches: the daemon leaves out whether the reading is known, and an
+    // unreadable battery counts as a charger for the whole hold.
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(
+        root: root, record: armedRecord(priorValue: false, ttlSeconds: 28_800),
+        environment: FakeEnvironment(reading: reading))
+    #expect(try armed.service.evaluate(now: fixedNow.addingTimeInterval(60), monotonicNow: uptime(after: 60),
+                                       lastHeartbeat: nil) == .revert(.unknownPower))
+    #expect(armed.power.state.current == false)
 }
 
 @Test func theWatchdogDoesNothingWhenNothingIsArmed() throws {

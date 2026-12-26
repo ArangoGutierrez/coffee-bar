@@ -114,6 +114,17 @@ public protocol ProcessInspecting: Sendable {
     /// `ProcGovernor.demote(_:)` refuses outright rather than journalling an
     /// entry it could not identify.
     func identity(of pid: pid_t) -> ProcIdentity?
+
+    /// Every process on this Mac: who started it, and the path of its program.
+    func processTable() -> ProcessTable
+
+    /// The group that macOS puts an app and everything it starts in. A process
+    /// stays in it when its parent ends, and then nothing else leads back to the
+    /// app.
+    ///
+    /// The number of the group with the start of the Mac before it: the numbers
+    /// begin again then. `nil` when macOS does not tell both.
+    func coalition(of pid: pid_t) -> String?
 }
 
 /// The real inspector, over `proc_pidinfo`.
@@ -191,6 +202,33 @@ public struct SystemProcessInspector: ProcessInspecting {
         return ProcIdentity(pid: pid_t(bitPattern: info.pbi_pid),
                             startedAtSeconds: info.pbi_start_tvsec,
                             startedAtMicroseconds: info.pbi_start_tvusec)
+    }
+
+    public func processTable() -> ProcessTable {
+        // More start while the list is read, so there is room for them.
+        var pids = [pid_t](repeating: 0, count: max(0, Int(proc_listallpids(nil, 0))) + 256)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        return ProcessTable(pids.prefix(max(0, Int(count))).compactMap { pid in
+            var short = proc_bsdshortinfo()
+            let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &short, size) == size else { return nil }
+            let length = max(0, Int(proc_pidpath(pid, &path, UInt32(path.count))))
+            return ProcessTable.Entry(pid: pid, parent: pid_t(bitPattern: short.pbsi_ppid),
+                                      path: String(decoding: path.prefix(length), as: UTF8.self))
+        })
+    }
+
+    /// The flavour is not in the public header, so a later macOS may stop to
+    /// answer it. Then only the parents lead to a process, as before.
+    /// `aProcessKeepsTheCoalitionOfTheOneThatStartedIt` measures that it answers.
+    public func coalition(of pid: pid_t) -> String? {
+        let flavour: Int32 = 20 // PROC_PIDCOALITIONINFO
+        guard let start = SystemBootTime.currentSessionID() else { return nil }
+        var info = (resource: UInt64(0), jetsam: UInt64(0), reserved: (UInt64(0), UInt64(0), UInt64(0)))
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, flavour, 0, &info, size) == size, info.resource != 0 else { return nil }
+        return "\(start)/\(info.resource)"
     }
 
     /// The privileged record. `nil` when the kernel refuses it, which it does

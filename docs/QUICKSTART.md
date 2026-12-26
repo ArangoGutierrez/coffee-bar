@@ -3,9 +3,12 @@
 Three steps: install it, wire the hooks, check it is listening.
 
 coffee-bar learns what your agent sessions are doing from agent hooks and from
-nothing else: it never polls them, and it looks at a process only to notice that
-it has ended. It never writes your settings file for you. Until you add the
-hooks, the app runs but no session event reaches it.
+nothing else: it never polls them, and of the process of a session it only notices
+that it has ended. It never writes your settings file for you. Until you add the
+hooks, the app runs but no session event reaches it. It looks at what else runs only
+if you list apps that may [make room for an agent](#optional-make-room-for-the-agents),
+and once at its start if an earlier version left a socket behind, to see whether
+somebody still uses it.
 
 This page wires Claude Code, which is the agent it documents. Codex and Cursor
 have adapters in the code and no documented wiring yet. The `coffeebar hook`
@@ -19,11 +22,16 @@ different shape from Claude Code's and this page documents neither.
   places that assert whether a release exists. Keep it that way: the tag flips
   these two and nothing else.
 -->
-**v0.3.0 is released** as a signed, notarised DMG, and Homebrew builds v0.3.0
+**v0.3.1 is released** as a signed, notarised DMG, and Homebrew builds v0.3.1
 from source. That source build is ad-hoc signed, so the app cannot register the
 privileged helper: lid-closed mode there is armed from the command line rather
 than from the button. To build that source yourself, see
 [Building](BUILDING.md). It takes about a minute.
+
+This page describes `main`, which is on its way to v0.4.0. With v0.3.1, follow
+[the quick start of v0.3.1](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/docs/QUICKSTART.md)
+and paste the hooks by hand. The plugin below does nothing with that version, and
+takes no notice of it: with the plugin alone, Auto would never hold the Mac.
 
 The install through Homebrew is:
 
@@ -40,6 +48,37 @@ Homebrew formulae do not write to `/Applications`, so the app lands in the
 Homebrew prefix and the install prints the one command that links it there.
 
 ## 2. Wire the Claude Code hooks
+
+**One command does it.** The plugin brings the hooks, so there is nothing to paste.
+Run this in a terminal and start a new session:
+
+```bash
+claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar
+```
+
+It needs coffee-bar 0.4.0 or later and Claude Code 2.1.335 or later. It finds the app
+in `Applications`, in that of the Mac or in your own, or where Homebrew puts it. Without
+the app its hooks do nothing and say nothing. The panel tells you when the plugin is on
+and does not find the app.
+
+- It also brings [the tools](#let-an-agent-ask) with which Claude can ask for the
+  Mac, and a short text that tells it when to use them.
+- Its hooks run [`coffeebar hook`](#alternative-wire-it-with-coffeebar-hook), so a
+  session ends when its process does.
+- Everything it runs is in the folder
+  [`plugin`](https://github.com/ArangoGutierrez/coffee-bar/tree/main/plugin): one
+  short shell script that finds the app and starts `coffeebar`.
+- If you pasted the hooks by hand before, take them out. Both together still count
+  every event once, and start two programs for each. If you ran `claude mcp add`,
+  run `claude mcp remove coffee-bar`, or Claude has every tool twice.
+- Install it for yourself and not for one project. With `--scope project` the hooks
+  work, but coffee-bar reads only `~/.claude/settings.json`. So the panel goes on
+  asking for them, and a command that prints nothing holds the Mac for 1 hour and
+  not for 4.
+- After an update of the app, run `claude plugin update coffee-bar@coffee-bar`. To
+  take the plugin out, run `claude plugin uninstall coffee-bar@coffee-bar`.
+
+### Or copy the hooks into your settings
 
 **Let coffee-bar write the entries for you.** Open Preferences… from the foot of
 the panel, or press ⌘, while coffee-bar is frontmost. Under **Agent tools** each
@@ -210,7 +249,8 @@ all of them except `Interrupt` before it reports the install as complete.
 ### If you wired an earlier version
 
 Versions before 0.4.0 asked for five of these. The panel names what your file
-lacks. Copy the snippet again and add the missing entries:
+lacks, all but `Interrupt`: Claude Code knows that one only from 2.1.335 on, so
+only Preferences mentions it. Copy the snippet again and add the missing entries:
 
 | Entry | What it adds |
 |---|---|
@@ -293,8 +333,9 @@ printed.
 ## 3. Check it is listening
 
 The app creates the socket, so start coffee-bar before the next Claude Code
-session. If the socket is missing, the `curl` fails and Claude Code reports a
-hook error on every event.
+session. If the socket is missing, the plugin and `coffeebar hook` stay silent and
+nothing arrives. Only the `curl` line fails, and then Claude Code reports a hook
+error on every event.
 
     ls -l "$HOME/Library/Application Support/coffee-bar/ingest.sock"
 
@@ -363,6 +404,7 @@ starts something large.
 
 ### Give your agent the tools
 
+The [plugin](#2-wire-the-claude-code-hooks) brings them to Claude Code. Without it,
 Preferences has the lines under **Requests from agents**, with the path of your
 copy. For Claude Code it is one command:
 
@@ -378,6 +420,17 @@ Codex takes a table in `~/.codex/config.toml`, and Cursor an entry in
 | `keep_awake` | Holds the Mac awake for 1 to 240 minutes, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work |
 | `release` | Ends such a request as soon as the work is done |
 | `power_status` | Says what holds the Mac and why, how much battery is left, what the lid does, and whether there is room for heavy work or the Mac is already busy, hot or short of memory |
+
+The plugin also tells Claude when to use them. For Codex and Cursor you can put
+that into the `AGENTS.md` that they read:
+
+```text
+When work goes on after your turn, such as a long build or a wait for CI, call
+keep_awake with the minutes it needs and a short reason, and call release when it
+is done. Call power_status before heavy work, and use fewer workers when it says
+that the Mac is busy, hot or short of memory. If coffee-bar refuses, tell the user
+and do not keep the Mac awake in another way.
+```
 
 A request ends by itself after its time. If it names a process, it also ends
 within half a minute after that process does. If it names none, it ends with the
@@ -415,8 +468,50 @@ from there: agents start their MCP servers outside of that sandbox.
 - **Revoke** in the panel ends one request and refuses new ones for an hour.
   **Allow** ends that early.
 - A request never changes the lid, the floor or the position of the control. It
-  does count as an agent at work, so with **Quiet everything else** on, the apps
-  you named are slowed down while it lasts and the Mac is on battery.
+  does count as an agent at work, so it can bring up the offer to
+  [make room](#optional-make-room-for-the-agents), and with **Quiet everything
+  else** on, the apps you listed are slowed down while it lasts and the Mac is on
+  battery.
+
+## Optional: make room for the agents
+
+A build on a Mac that is short of memory is slow for everybody. Under **Focus** in
+Preferences, list the apps that you can do without while an agent works. Open the
+app, then pick it from **Add an app**. The list is empty until you do, and no request
+to coffee-bar can read or change it. It is an ordinary preference of the app, so a
+program that runs as you can, as with every app.
+
+Finder and other parts of macOS cannot be listed, and neither can the terminals,
+editors, agent apps and container apps that coffee-bar knows. Agents work in those.
+Do not list one that it does not know.
+
+### When memory runs low
+
+macOS says when memory is short. If an agent works then, or has asked for the Mac,
+the panel offers to quit the listed apps that you have not used for 10 minutes, and
+the cup gets a dot.
+
+- **Quit** asks each app as its own Quit command does. One with unsaved work asks
+  you, and stays open until you answer. coffee-bar forces none. After 30 seconds
+  the panel names those that are still open.
+- **Not now** keeps the offer away for an hour.
+- When no agent has needed the Mac for 5 minutes, the panel offers to open the apps
+  again, behind your other windows. **Leave closed** forgets them. The offer
+  survives a restart of coffee-bar.
+
+These are not offered: the app in front, an app that keeps the Mac or its screen
+awake, as a call, a film or music does, and an app that runs an agent, that an agent
+started, or that a request names. coffee-bar knows Claude Code, Codex and the Cursor
+agent by their programs, and others when they use `coffeebar hook` or make a request.
+[What it does not see](ACCEPTED-RISKS.md#making-room-does-not-see-everything-an-app-does-v040)
+has the rest.
+
+### On battery
+
+**Quiet everything else** slows the listed apps down while an agent works or has
+asked for the Mac, with everything they started. The app in front keeps its speed,
+and one that you go to gets it back at once. The others get it back when the work
+ends, when you connect power, or when you turn the switch off.
 
 ## Optional: lid-closed mode
 
@@ -435,25 +530,44 @@ coffee-bar**, and it takes no credentials from you to do it.
 Settings → General → Login Items & Extensions and turn coffee-bar on there.
 There is no dialog to accept and **no password at any point**. Until you flip
 that switch the helper is installed and will not run, and the button reports a
-refusal that reads like a bug and is not one.
+refusal that reads like a bug and is not one. **Then click the button again.**
+The first click armed nothing, and the switch alone arms nothing either.
 
 The window then tells you the hold is armed and for how long, taken from what
 the helper recorded rather than from the slider you set. **It cannot tell you
-again later** — the journal that records the hold belongs to root and coffee-bar
-runs as you — so ask the probe instead:
+again later** how much time is left, because the record of the hold belongs to
+root. Whether the hold is still there is something you can ask as yourself:
 
-    sudo /Library/PrivilegedHelperTools/coffee-bar-probe report
+    /Applications/CoffeeBar.app/Contents/MacOS/coffeebar status
 
-**To take it away**, use **Remove the helper** in the same window. It ends the
+One line of the answer says whether closing the lid puts the Mac to sleep.
+
+**To end it before its time**, use **End lid-closed mode** in the same window. The
+helper stays for the next time.
+
+**To take it away**, use **Remove the helper** there. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
-with nothing to put it back.
+with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
+itself holds, and this hold belongs to the helper. It also ends when its time is
+up, at the battery floor, and when the Mac gets too hot. The panel says for a day
+that it ended, unless coffee-bar was opened again since you armed it. It gives the
+cause only when coffee-bar ended the hold itself: the helper reports none.
 
 ### On an unsigned build
 
-**The button is disabled**, and a Homebrew install is unsigned by design: the
-formula compiles the source on your machine, so the bundle carries no team
-identifier and macOS has nothing to pin a helper to. The window says as much and
-names the command instead.
+**Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
+refuses the answer of the helper that came with them. Once that helper is approved,
+expect the window to say that it did not work while the Mac stays awake with its lid
+closed all the same, until the time you chose is up. `pmset -g` shows
+`SleepDisabled 1` then, and `sudo pmset -a disablesleep 0` ends it at once.
+
+The button works from v0.4.0 on. The helper of an earlier image goes on running after
+the update: choose **Remove the helper** once, and then **Arm lid-closed mode**.
+
+**The button copies the command instead**, and says so. A Homebrew install is
+unsigned by design: the formula compiles the source on your machine, so the bundle
+carries no team identifier and macOS has nothing to pin a helper to. The window
+says as much.
 
 Lid-closed mode still works there, by the route it has always had, and **that
 route is not deprecated**. It is two commands, because the probe refuses to arm
@@ -464,6 +578,9 @@ every boot, so a binary somebody else could swap is root persistence:
       /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe \
       /Library/PrivilegedHelperTools/coffee-bar-probe
     sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm
+
+With `report` in place of `arm`, the same command says what is held and for how
+long, and `revert` ends it.
 
 A Homebrew install does not land in `/Applications`, so take the source path
 from the Preferences window rather than from this page: it asks the running app
@@ -632,7 +749,8 @@ need nothing installed:
 coffee-bar can change here. It is documented rather than fixed.
 
 The panel holds the Serving control, a battery line, the Waiting on you list,
-the version, Preferences…, and Quit.
+the version, Preferences…, and Quit. A dot on the cup means that it also holds an
+[offer to make room](#optional-make-room-for-the-agents).
 
 Display, Battery floor and Quiet everything else live in the Preferences window.
 Open it with Preferences… at the foot of the panel, or with ⌘, once coffee-bar is
@@ -643,7 +761,9 @@ frontmost.
 | Serving | The panel | Whether to hold at all. Off is an absolute veto. |
 | Display | Preferences | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Preferences | How much battery a hold may spend. |
-| Quiet everything else | Preferences | Whether processes you have named are demoted while an agent works or has asked for the Mac. |
+| The list under Focus | Preferences | Which apps coffee-bar may offer to quit or slow down. Empty until you add one. |
+| Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
+| Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
 The Battery floor control ships at 15%.
@@ -651,16 +771,22 @@ On battery, coffee-bar does not hold at or below 15%. It releases its holds at
 once and asks the helper to restore Coffee Bar's lid setting. This applies in
 Off, Auto, and On.
 
-At the battery floor it also puts the Mac to sleep, but only when nobody is
-there. After 5 minutes without a key press or a pointer move it shows a
+At the battery floor it also puts the Mac to sleep, in Auto and On, but only when
+nobody is there. After 5 minutes without a key press or a pointer move it shows a
 60-second countdown in the top right corner, then asks macOS to sleep, even if
 another app has a wake assertion. Press a key or move the pointer to cancel. The
 button in the window puts it off for 15 minutes and keeps nothing awake. After a
 wake, the 5 minutes start again. coffee-bar learns how long ago the last input
 was and nothing about what it was, so macOS asks you for no permission.
 
+**Put an idle Mac to sleep at the battery floor** in Preferences turns this off.
+The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than
+that, so look at your number when you update: an idle Mac now goes to sleep there.
+
 macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
-again. Missing battery data releases holds without asking for sleep. A failed
+again. When the battery cannot be read, the last good reading counts for up to a
+minute. After that coffee-bar releases its holds, On goes back to Auto or Off, and
+it does not ask for sleep. A failed
 helper call has a bounded wait and does not hold up the countdown. While another
 user is on the screen, coffee-bar cannot tell whether anybody is there, so it
 releases its holds and does not ask for sleep.

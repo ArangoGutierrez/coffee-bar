@@ -93,16 +93,21 @@ body:
 
         - [ ] `main` is clean and pushed — `git status -sb` shows no divergence.
         - [ ] The suite is green against the FINAL commit, not an earlier one.
-              Check the exit code, and check the suite count against THIS tree:
+              Check the exit code, and check that no test run ended early:
               ```
-              swift test; echo "rc=$?"                    # expect: rc=0
-              grep -rhoE '^@Suite' Tests --include='*.swift' | wc -l
+              log="$(mktemp)"; (set -o pipefail; swift test 2>&1 | tee "$log"); echo "rc=$?"   # expect: rc=0
+              scripts/check-test-log.sh "$log"            # expect: all finished and passed
               ```
-              The second command counts the suites the tree declares now, and
-              the `Test run with N tests in M suites passed` line must report the
-              same M. Do NOT compare against a count written into this template.
-              An earlier draft expected 4 suites; #14 took the tree to 11 and the
-              expectation was stale for every release after it.
+              `swift test` exits 0 when a test ends its own process, and then the
+              tests after it have not run. The script finds that. Do NOT compare
+              the number of tests or suites with one written down somewhere: it
+              is stale after the next change.
+        - [ ] The signing key works. The suite skips this test, because it uses
+              the private key in your keychain:
+              ```
+              COFFEE_BAR_SIGN_WITH_REAL_KEY=1 swift test --filter theRealKeychainIdentity
+              ```
+              Expect `1 test` and `passed`, and not `skipped`.
         - [ ] The tree compiles from a CLEAN scratch path. Report this
               separately from the run above — it is a different claim:
               ```
@@ -132,22 +137,26 @@ body:
     attributes:
       label: Phase 2 — build, sign, notarise
       value: |
-        - [ ] Build the app. Before the tag exists, `git describe` cannot supply
-              the version, so pass it explicitly:
+        - [ ] Hardware acceptance passed on a candidate built from this commit. A
+              candidate needs no tag and is not notarised:
               ```
-              COFFEE_BAR_VERSION=X.Y.Z scripts/build-app.sh
+              NOTARIZE=0 VERSION=X.Y.Z scripts/release-dmg.sh
               ```
-        - [ ] Record the architectures. **Do not assume universal** — v0.1.1
+        - [ ] The signed tag exists on THIS Mac and is not pushed yet (the first
+              step of phase 3). The script builds a release only from the commit
+              its tag names, and refuses any changed file:
+              ```
+              scripts/release-dmg.sh
+              ```
+              It builds, signs, notarises and staples the app, then makes the DMG
+              around the stapled app and does the same for the DMG. If something
+              has to change after this, delete the local tag, commit, tag again and
+              build again. A pushed tag is never moved.
+        - [ ] Record the architectures. **Do not assume universal**: v0.1.1
               shipped `arm64` only, and the notes had to say so:
               ```
               lipo -archs build/CoffeeBar.app/Contents/MacOS/coffee-bar
               ```
-        - [ ] Sign the app, notarise it, and staple it.
-        - [ ] **WARNING: staple the APP before the DMG is rebuilt around it.** A
-              DMG notarised on its own leaves the dragged-out app dependent on an
-              online check.
-        - [ ] Rebuild the DMG around the stapled app, then notarise and staple
-              the DMG.
         - [ ] `notarytool submit --wait` outlives the 10-minute command cap. Run
               it in the background; history is authoritative:
               ```
@@ -240,7 +249,7 @@ body:
         stays wrong until phase 5 merges. Have the phase 5 commit written and
         reviewed BEFORE you tick the push step.
 
-        - [ ] Create the signed, annotated tag:
+        - [ ] Create the signed, annotated tag, before phase 2 builds the image:
               ```
               git tag -s vX.Y.Z -m "vX.Y.Z — <summary>"
               git tag -v vX.Y.Z          # expect: Good "git" signature
@@ -371,13 +380,32 @@ body:
               just the one you were looking at. `everyPageCarriesTheSameSidebar`
               requires the sidebar to be byte-identical everywhere, so a partial
               edit fails that guard as well as the version guard above.
-        - [ ] Update or add the DMG download link.
+        - [ ] Update the DMG download link and the size beside it on
+              `site/index.html` and `site/install.html`, and the SHA-256 on
+              `site/install.html`. While the image does not exist, write
+              `SET-AT-RELEASE` for the size and the digest, on the pages and in
+              the table of `CHANGELOG.md`. `pages.yml` refuses to deploy while that
+              word is left anywhere.
+        - [ ] Set the date of both headings to the day of the release.
+        - [ ] Update every other line that states the version. The test
+              `everyLineThatStatesTheReleaseNamesTheOneInLatestJSON` names each
+              one in `README.md`, `SECURITY.md`, `docs/QUICKSTART.md` and `site/`
+              as soon as `site/latest.json` has the new version.
+        - [ ] Update `site/latest.json`. Every installed copy reads it and offers
+              the version it names, so `pages.yml` refuses to deploy until the DMG
+              of that version is public and has the digest `CHANGELOG.md` states:
+              ```
+              scripts/check-published-release.sh
+              ```
+              When the deploy was refused because it came too early, publish the
+              release first and then run the `Pages` workflow again by hand.
         - [ ] **Run the suite by hand before merging the site change.**
-              `.github/workflows/pages.yml` checks only that `site/index.html` is
-              non-empty and that the `DO NOT PUBLISH THIS SECTION` marker is
-              absent. It never runs `swift test`, so `DocsClaims_test.swift` —
-              the guard that reads the page — does not gate the publish. That is
-              how a leaked username reached the live site.
+              `.github/workflows/pages.yml` checks that `site/index.html` is
+              non-empty, that the `DO NOT PUBLISH THIS SECTION` marker is absent
+              and that the announced DMG is public. It never runs `swift test`,
+              so the guard that reads the page, `DocsClaims_test.swift`, does not
+              gate the publish. That is how a leaked username reached the live
+              site.
               ```
               swift test
               ```
@@ -402,7 +430,7 @@ body:
       value: |
         - [ ] Close any issue this release resolves, and any issue it made stale.
         - [ ] Update `docs/ROADMAP.md` if the release changed a decision.
-        - [ ] **Version coherence — all four must agree.** This is the check that
+        - [ ] **Version coherence: all five must agree.** This is the check that
               v0.1.1 failed: the tag said one thing, the tap and the site said
               another.
               ```
@@ -410,6 +438,7 @@ body:
               # DMG stamp, from the mounted image in phase 2                   # X.Y.Z
               grep 'tags/v' "$(brew --repository ArangoGutierrez/coffee-bar)/Formula/coffee-bar.rb"
               curl -sS https://arangogutierrez.github.io/coffee-bar/ | grep -o 'X\.Y\.Z'
+              grep '"version"' plugin/.claude-plugin/plugin.json              # X.Y.Z
               ```
               The tap line expects `tags/vX.Y.Z.tar.gz`. It reads the checkout
               that `brew` resolves, so run it AFTER the `brew update` in phase 4

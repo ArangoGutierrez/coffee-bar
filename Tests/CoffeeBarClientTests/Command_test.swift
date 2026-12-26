@@ -153,10 +153,11 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
                     power: IngestStatus.Power = .init(source: .battery, charge: 64, floor: 15),
                     work: HeavyWork = HeavyWork(memory: .normal, loadPerCore: 0.41, heat: .nominal),
                     lid: Bool? = true, leases: [IngestStatus.Request] = [], paused: Int? = nil,
-                    refuses: LeaseRefusal? = nil) -> IngestStatus {
+                    refuses: LeaseRefusal? = nil, appsToQuit: Int? = nil) -> IngestStatus {
     IngestStatus(version: "t", intent: .auto, standing: .auto, holding: holding, because: because, working: working,
                  attention: 1, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
-                 leases: leases, requestsPausedFor: paused, refuses: refuses, hookHealth: .wired, hooks: [:], listening: true)
+                 leases: leases, requestsPausedFor: paused, refuses: refuses, appsToQuit: appsToQuit,
+                 hookHealth: .wired, hooks: [:], listening: true)
 }
 
 @Test func theStatusReadsLikeThis() {
@@ -181,6 +182,17 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Agents: 0 working, 1 waiting for the user.
         A new request would be refused: the user revoked one, and that counts for 30 min more.
         """)
+}
+
+@Test func anAgentHearsThatTheUserCanMakeRoom() {
+    let short = HeavyWork(memory: .warning, loadPerCore: 0.41, heat: .nominal)
+    func said(_ count: Int) -> String? {
+        Words.of(status(work: short, appsToQuit: count)).split(separator: "\n").dropFirst(4).first.map(String.init)
+    }
+    #expect(said(1) == "In its menu, coffee-bar offers the user to quit an app that is not in use. Only the user can "
+        + "do that.")
+    #expect(said(2) == "In its menu, coffee-bar offers the user to quit 2 apps that are not in use. Only the user can "
+        + "do that.")
 }
 
 @Test func whatAnotherProgramWroteCannotPassForCoffeeBarsOwnWords() {

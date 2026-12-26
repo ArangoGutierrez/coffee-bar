@@ -11,6 +11,9 @@ public enum HookHealthStatus: Equatable, Sendable {
     /// telling the user to paste entries that are already there is how a
     /// settings file gets clobbered.
     case unreadable
+    /// The Claude Code plugin is on and does not find the app, so its hooks send
+    /// nothing.
+    case strandedPlugin
 }
 
 /// Checks that the user's Claude Code settings still point at our socket.
@@ -208,8 +211,8 @@ public enum HookHealth {
     /// `nil` — `aToolWithAnAdvisoryAlwaysReachesAVerdict` holds that. `??` is
     /// the safe direction anyway: a tool with nothing to check must never report
     /// `.wired`.
-    public static func status(ofSettings data: Data?) -> HookHealthStatus {
-        status(of: data, for: .claudeCode) ?? .unreadable
+    public static func status(ofSettings data: Data?, pluginFindsApp: Bool = true) -> HookHealthStatus {
+        status(of: data, for: .claudeCode, pluginFindsApp: pluginFindsApp) ?? .unreadable
     }
 
     /// What `tool`'s hook file says, or `nil` when that tool has no advisory.
@@ -223,10 +226,20 @@ public enum HookHealth {
     /// Pure, and it never throws. All three files are user-editable, so every
     /// malformed shape has to reach a verdict rather than an error the panel
     /// would have to handle.
-    public static func status(of data: Data?, for tool: AgentTool) -> HookHealthStatus? {
+    ///
+    /// - Parameter pluginFindsApp: whether the plugin would find the app. The
+    ///   plugin drops every event in silence when it does not.
+    public static func status(of data: Data?, for tool: AgentTool, pluginFindsApp: Bool = true) -> HookHealthStatus? {
         guard let required = requiredEvents(for: tool) else { return nil }
         guard let data, let root = decodeObject(data) else { return .unreadable }
 
+        let status = statusOfHooks(in: root, for: tool, required: required)
+        guard tool == .claudeCode, hasPlugin(root), status != .wired else { return status }
+        return pluginFindsApp ? .wired : .strandedPlugin
+    }
+
+    private static func statusOfHooks(in root: [String: Any], for tool: AgentTool,
+                                      required: [String]) -> HookHealthStatus {
         // A readable hook file with no `hooks` key simply has no entries. That
         // is MISSING, not unreadable: the user can fix it by pasting, and
         // telling them the file is broken would send them somewhere else.
@@ -248,9 +261,19 @@ public enum HookHealth {
     /// entry: a file is both for a moment while another program rewrites it.
     public static func reportsInterrupts(inSettings data: Data?) -> Bool? {
         guard let data, let root = decodeObject(data) else { return nil }
+        if hasPlugin(root) { return true }
         guard let hooks = root["hooks"] as? [String: Any] else { return false }
         let event = HookEventKind.interrupt.rawValue
         return isWired(hooks[event], event: event, nesting: nesting(of: .claudeCode))
+    }
+
+    /// Whether these Claude Code settings have our plugin on. It wires every event,
+    /// from a file of its own.
+    ///
+    /// Only an install for the user is in this file. One for a single project is in
+    /// that project's settings, where this app does not look.
+    private static func hasPlugin(_ settings: [String: Any]) -> Bool {
+        (settings["enabledPlugins"] as? [String: Any])?[ControlSnippet.pluginID] as? Bool == true
     }
 
     /// The parsed top level, or `nil` when the bytes are not a JSON object.

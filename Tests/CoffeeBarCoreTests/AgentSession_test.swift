@@ -33,6 +33,7 @@ private let wireFixture = """
   "openCalls": ["toolu_01"],
   "backgroundTasks": 2,
   "backgroundIsGuess": true,
+  "turnIsOver": true,
   "promptedAwake": 5100,
   "attentionSince": 800000030,
   "turnCount": 7
@@ -56,6 +57,7 @@ private func wireFixture(state: String) -> Data {
       "openCalls": [],
       "backgroundTasks": 0,
       "backgroundIsGuess": false,
+      "turnIsOver": false,
       "attentionSince": 800000030,
       "turnCount": 7
     }
@@ -80,7 +82,7 @@ private func wireFixture(state: String) -> Data {
     // the Date representation are pinned by the literal above, so a CodingKeys
     // rename or a changed date strategy fails here. Every optional carries a
     // real value, so URL, pid_t and the two optional Dates are exercised.
-    let expected = AgentSession(
+    var expected = AgentSession(
         tool: .codex,
         sessionID: "01JQ8ZK9",
         cwd: URL(fileURLWithPath: "/Users/carlos/src/coffee-bar"),
@@ -97,6 +99,7 @@ private func wireFixture(state: String) -> Data {
         promptedAwake: 5100,
         attentionSince: Date(timeIntervalSinceReferenceDate: 800_000_030),
         turnCount: 7)
+    expected.turnIsOver = true
 
     let decoded = try JSONDecoder().decode(AgentSession.self,
                                            from: Data(wireFixture.utf8))

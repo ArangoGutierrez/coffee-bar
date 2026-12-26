@@ -37,9 +37,14 @@ private final class FakeKernel: ProcessInspecting, DarwinBackgroundSetting, @unc
     private var identities: [pid_t: ProcIdentity]
     private var _calls: [(on: Bool, pid: pid_t)] = []
     private var _snapshotQueries = 0
+    private var coalitions: [pid_t: String] = [:]
+    private var forks: [pid_t: ProcSnapshot] = [:]
     private let result: Int32
+    /// Which start of the Mac this is.
+    private let boot: Int
 
-    init(table: [pid_t: ProcSnapshot], identities: [pid_t: ProcIdentity], result: Int32 = 0) {
+    init(table: [pid_t: ProcSnapshot], identities: [pid_t: ProcIdentity], result: Int32 = 0, boot: Int = 1) {
+        self.boot = boot
         self.table = table
         self.identities = identities
         self.result = result
@@ -64,9 +69,56 @@ private final class FakeKernel: ProcessInspecting, DarwinBackgroundSetting, @unc
 
     func identity(of pid: pid_t) -> ProcIdentity? { lock.withLock { identities[pid] } }
 
+    /// Each app that a test starts with is alone in its own.
+    func coalition(of pid: pid_t) -> String? {
+        lock.withLock {
+            var app = pid
+            while coalitions[app] == nil, let parent = table[app]?.ppid, table[parent] != nil { app = parent }
+            return table[pid] == nil ? nil : coalitions[app] ?? "\(boot)/\(app)"
+        }
+    }
+
+    func processTable() -> ProcessTable {
+        lock.withLock {
+            ProcessTable(table.values.map {
+                ProcessTable.Entry(pid: $0.pid, parent: $0.ppid, path: $0.name == "claude" ? "/bin/claude" : "/x/\($0.name)")
+            })
+        }
+    }
+
+    /// A process that starts now, as the kernel does it: with the state of its
+    /// parent.
+    func start(_ snapshot: ProcSnapshot) { lock.withLock { begin(snapshot) } }
+
+    /// The parent of this process ends, and launchd takes its place.
+    func orphan(_ pid: pid_t) {
+        let coalition = coalition(of: pid)
+        lock.withLock {
+            guard let was = table[pid] else { return }
+            coalitions[pid] = coalition
+            table[was.ppid] = nil
+            table[pid] = ProcSnapshot(pid: pid, uid: was.uid, ppid: 1, pgid: was.pgid, name: was.name, flags: was.flags)
+        }
+    }
+
+    /// `child` starts just before a process gets its speed back: its parent, or
+    /// `other`.
+    func fork(_ child: ProcSnapshot, before other: pid_t? = nil) {
+        lock.withLock { forks[other ?? child.ppid] = child }
+    }
+
+    private func begin(_ snapshot: ProcSnapshot) {
+        let inherited = (table[snapshot.ppid]?.flags ?? 0) & ProcSnapshot.externalDarwinBackground
+        table[snapshot.pid] = ProcSnapshot(pid: snapshot.pid, uid: snapshot.uid, ppid: snapshot.ppid,
+                                           pgid: snapshot.pgid, name: snapshot.name, flags: snapshot.flags | inherited)
+        identities[snapshot.pid] = ProcIdentity(
+            pid: snapshot.pid, startedAtSeconds: UInt64(Date().timeIntervalSince1970) + 1, startedAtMicroseconds: 0)
+    }
+
     func setBackground(_ on: Bool, for pid: pid_t) -> Int32 {
         lock.withLock {
             _calls.append((on, pid))
+            if !on, let child = forks.removeValue(forKey: pid) { begin(child) }
             guard let was = table[pid] else { return }
             let flags = on
                 ? was.flags | ProcSnapshot.externalDarwinBackground
@@ -78,18 +130,20 @@ private final class FakeKernel: ProcessInspecting, DarwinBackgroundSetting, @unc
     }
 }
 
-/// A fixed list of pids, and a fixed frontmost pid.
+/// Fixed applications, and a fixed frontmost pid.
 ///
-/// It hands back PIDS ONLY, and no display name, because that is the whole
-/// shape of the real one: a provider that could answer with
-/// `NSRunningApplication.localizedName` is a provider somebody can match the
-/// demotable set against, and that match fails closed and looks like a dead
-/// setting. See `theDemotableSetIsMatchedAgainstTheKernelNameNeverADisplayName`.
+/// The display name is one that no check lists. The demotable set must match
+/// the name of the kernel and never this one, or it looks like a dead setting.
+/// See `theDemotableSetIsMatchedAgainstTheKernelNameNeverADisplayName`.
 private struct FakeApplications: RunningApplicationsProviding {
     let pids: [pid_t]
     var frontmost: pid_t?
+    var ids: [pid_t: String] = [:]
+    var name = "Display Name"
 
-    func runningApplicationPIDs() -> [pid_t] { pids }
+    func runningApplications() -> [RunningApp] {
+        pids.map { RunningApp(id: ids[$0] ?? "", name: name, pid: $0) }
+    }
     func frontmostApplicationPID() -> pid_t? { frontmost }
 }
 
@@ -108,7 +162,7 @@ private final class CountingApplications: RunningApplicationsProviding, @uncheck
 
     var frontmostQueries: Int { lock.withLock { _frontmostQueries } }
 
-    func runningApplicationPIDs() -> [pid_t] { pids }
+    func runningApplications() -> [RunningApp] { pids.map { RunningApp(id: "", name: "", pid: $0) } }
 
     func frontmostApplicationPID() -> pid_t? {
         lock.withLock { _frontmostQueries += 1 }
@@ -256,7 +310,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: true,
             workingAgentCount: 1,
             protectedAgentPIDs: [777],
-            demotableNames: ["Slack"],
+            listed: [], demotableNames: ["Slack"],
             quietEverythingElse: true)
 
         #expect(decision == .quiet)
@@ -283,7 +337,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: false,
             workingAgentCount: 1,
             protectedAgentPIDs: [777],
-            demotableNames: ["Slack"],
+            listed: [], demotableNames: ["Slack"],
             quietEverythingElse: true)
 
         #expect(decision == .restore)
@@ -302,7 +356,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: true,
             workingAgentCount: 0,
             protectedAgentPIDs: [],
-            demotableNames: ["Slack"],
+            listed: [], demotableNames: ["Slack"],
             quietEverythingElse: true)
 
         #expect(decision == .restore)
@@ -326,7 +380,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: true,
             workingAgentCount: 1,
             protectedAgentPIDs: [777],
-            demotableNames: [],
+            listed: [], demotableNames: [],
             quietEverythingElse: true)
 
         #expect(decision == .restore)
@@ -349,7 +403,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: true,
             workingAgentCount: 1,
             protectedAgentPIDs: [777],
-            demotableNames: ["Slack"],
+            listed: [], demotableNames: ["Slack"],
             quietEverythingElse: false)
 
         #expect(decision == .restore)
@@ -374,16 +428,17 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         #expect(kernelName.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["Code"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["Code"], quietEverythingElse: true) == .quiet)
         #expect(kernelName.kernel.demoted == [slackPID],
                 "the kernel's own name for the process did not match the set")
 
-        let displayName = Fixture(running: [slackPID], table: [snapshot(slackPID, "Code")])
+        let displayName = Fixture(running: [slackPID], table: [snapshot(slackPID, "Code")],
+                                  applications: FakeApplications(pids: [slackPID], name: "Visual Studio Code"))
         defer { displayName.removeJournal() }
 
         #expect(displayName.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["Visual Studio Code"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["Visual Studio Code"], quietEverythingElse: true) == .quiet)
         #expect(displayName.kernel.demoted.isEmpty,
                 "a display name matched a process whose kernel name is Code")
     }
@@ -404,7 +459,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         #expect(fixture.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["Slack"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["Slack"], quietEverythingElse: true) == .quiet)
 
         #expect(fixture.kernel.demoted.isEmpty,
                 "the application the user is looking at was demoted")
@@ -419,7 +474,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         #expect(fixture.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [slackPID],
-            demotableNames: ["Slack"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["Slack"], quietEverythingElse: true) == .quiet)
 
         #expect(fixture.kernel.demoted.isEmpty, "a tracked agent's process was demoted")
     }
@@ -453,7 +508,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         #expect(fixture.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["zsh"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["zsh"], quietEverythingElse: true) == .quiet)
 
         #expect(fixture.kernel.demoted == [twinShellPID], """
             either coffee-bar's own parent shell was demoted, or the twin that is \
@@ -502,7 +557,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         #expect(fixture.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["coffeebar-hook"], quietEverythingElse: true) == .quiet)
+            listed: [], demotableNames: ["coffeebar-hook"], quietEverythingElse: true) == .quiet)
 
         #expect(fixture.kernel.demoted.isEmpty, "coffee-bar's own hook shim was demoted")
     }
@@ -522,7 +577,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
         for _ in 0..<3 {
             _ = fixture.governance.reconcile(
                 onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-                demotableNames: ["Slack"], quietEverythingElse: true)
+                listed: [], demotableNames: ["Slack"], quietEverythingElse: true)
         }
 
         #expect(fixture.kernel.demoted == [slackPID], "the same process was demoted repeatedly")
@@ -538,12 +593,12 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
 
         _ = fixture.governance.reconcile(
             onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["Slack"], quietEverythingElse: true)
+            listed: [], demotableNames: ["Slack"], quietEverythingElse: true)
         #expect(fixture.kernel.demoted == [slackPID], "nothing was quieted, so nothing can restore")
 
         let decision = fixture.governance.reconcile(
             onBattery: false, workingAgentCount: 1, protectedAgentPIDs: [777],
-            demotableNames: ["Slack"], quietEverythingElse: true)
+            listed: [], demotableNames: ["Slack"], quietEverythingElse: true)
 
         #expect(decision == .restore)
         #expect(fixture.kernel.restored == [slackPID], "the process stayed demoted on AC power")
@@ -594,7 +649,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
             onBattery: true,
             workingAgentCount: 1,
             protectedAgentPIDs: [],
-            demotableNames: ["Slack"],
+            listed: [], demotableNames: ["Slack"],
             quietEverythingElse: true)
 
         #expect(decision == .quiet)
@@ -627,7 +682,7 @@ private func slackRunning(frontmost: pid_t? = nil) -> Fixture {
         for _ in 0..<3 {
             _ = fixture.governance.reconcile(
                 onBattery: true, workingAgentCount: 1, protectedAgentPIDs: [777],
-                demotableNames: [], quietEverythingElse: true)
+                listed: [], demotableNames: [], quietEverythingElse: true)
         }
 
         #expect(fixture.kernel.calls.isEmpty,
@@ -800,13 +855,15 @@ private struct NoLid: MachineReading {
 
 @MainActor
 private func makeModel(fixture: Fixture, settings: FakeSettings,
-                       source: PowerSource = .battery) -> ServingModel {
+                       source: PowerSource = .battery,
+                       processes: any ProcessInspecting = SystemProcessInspector()) -> ServingModel {
     ServingModel(holder: NoHold(),
                  reader: FixedPower(reading: PowerReading(source: source, percent: 80)),
                  health: WiredHooks(),
                  settings: settings,
                  listener: NoIngest(),
                  governance: fixture.governance,
+                 processes: processes,
                  machine: NoLid())
 }
 
@@ -922,6 +979,25 @@ private func aToolCall(session: String = "s1") -> HookEvent {
     }
 
     @MainActor
+    @Test func aListedAppIsQuietAndGetsItsSpeedBackWhenTheUserGoesToIt() {
+        // What the list in Preferences and the notice of macOS lead to, through
+        // the model. Slack is known by its identifier here, not by its name.
+        let fixture = Fixture(running: [slackPID], table: [snapshot(slackPID, "Slack"),
+                                                           snapshot(4_244, "Helper", ppid: slackPID)],
+                              applications: FakeApplications(pids: [slackPID], ids: [slackPID: "com.example.slack"]))
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.listedApplications: ["com.example.slack"]]))
+        model.ingest(from: .claudeCode, aToolCall())
+        #expect(fixture.kernel.demoted == [slackPID, 4_244])
+        #expect(fixture.kernel.restored.isEmpty)
+        model.applicationCameToFront(slackPID)
+        #expect(Set(fixture.kernel.restored) == [slackPID, 4_244])
+    }
+
+    @MainActor
     @Test func anAgentWhoseHookNamesItIsNeverQuieted() {
         // The user listed the terminal that the agent itself runs as.
         let fixture = slackRunning()
@@ -933,6 +1009,22 @@ private func aToolCall(session: String = "s1") -> HookEvent {
         var call = aToolCall()
         call.process = identity(slackPID)
         model.ingest(from: .claudeCode, call)
+        #expect(fixture.kernel.demoted.isEmpty)
+    }
+
+    @MainActor
+    @Test func theProcessThatARequestNamesIsNeverQuieted() throws {
+        // The user listed the app that does the build. The Mac is held for it.
+        let fixture = slackRunning()
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.demotableProcessNames: ["Slack"]]),
+            processes: fixture.kernel)
+        let request = try LeaseRequest(id: "a", holder: "Codex", reason: "tests", seconds: 600, pid: slackPID)
+        #expect(model.answer(.hold(request))
+                == .granted(id: "a", seconds: 600, pid: slackPID, lidCausesSleep: nil))
         #expect(fixture.kernel.demoted.isEmpty)
     }
 
@@ -1040,4 +1132,314 @@ private func aToolCall(session: String = "s1") -> HookEvent {
         #expect(model.quietEverythingElse == true,
                 "the model without a governance stopped reading its own settings")
     }
+}
+
+// MARK: - The whole app, and only while it is due
+
+private let browserPID: pid_t = 5000
+private let musicPID: pid_t = 5100
+private let editorPID: pid_t = 5200
+private let browser = "com.example.browser", music = "com.example.music", editor = "com.example.editor"
+
+/// Three apps with helpers. The editor runs an agent, and the agent runs a
+/// browser of its own.
+private func threeApps(frontmost: pid_t? = nil, journal: (any DemotionJournalStoring)? = nil)
+    -> (governance: ProcessGovernance, kernel: FakeKernel, journal: any DemotionJournalStoring) {
+    let table = [
+        snapshot(browserPID, "Browser"), snapshot(5001, "Helper", ppid: browserPID), snapshot(5002, "Page", ppid: 5001),
+        snapshot(musicPID, "Music"), snapshot(5101, "Helper", ppid: musicPID),
+        snapshot(editorPID, "Editor"), snapshot(5201, "Helper", ppid: editorPID),
+        snapshot(5202, "claude", ppid: editorPID), snapshot(5203, "Browser", ppid: 5202),
+        snapshot(selfPID, "coffee-bar", ppid: 1, pgid: selfPGID),
+    ]
+    let kernel = FakeKernel(table: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, $0) }),
+                            identities: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, identity($0.pid)) }))
+    let journal = journal ?? FileDemotionJournalStore(url: journalPath())
+    let applications = FakeApplications(
+        pids: [browserPID, musicPID, editorPID, 5203], frontmost: frontmost,
+        ids: [browserPID: browser, musicPID: music, editorPID: editor, 5203: browser])
+    return (ProcessGovernance(applications: applications, inspector: kernel, journal: journal, setter: kernel,
+                              selfPID: selfPID, selfUID: getuid(), selfPGID: selfPGID, report: { _ in }),
+            kernel, journal)
+}
+
+private func pids(in journal: any DemotionJournalStoring) throws -> Set<pid_t> {
+    Set(try journal.load()?.entries.map(\.identity.pid) ?? [])
+}
+
+private extension ProcessGovernance {
+    func quietListed(_ listed: Set<String>, names: Set<String> = [], agents: Set<pid_t> = []) {
+        reconcile(onBattery: true, workingAgentCount: 1, protectedAgentPIDs: agents, listed: listed,
+                  demotableNames: names, quietEverythingElse: true)
+    }
+}
+
+@Suite struct WholeAppTests {
+
+    @Test func aListedAppIsSlowedDownWithEverythingItStarted() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        #expect(Set(kernel.demoted) == [browserPID, 5001, 5002], "and not the browser that the agent drives")
+        #expect(try pids(in: journal) == [browserPID, 5001, 5002])
+    }
+
+    @Test func theNamesOfAnOlderVersionReachTheHelpersToo() {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([], names: ["Music"])
+        #expect(Set(kernel.demoted) == [musicPID, 5101])
+    }
+
+    @Test func anAppThatRunsAnAgentIsLeftAloneAsAWhole() {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([editor, music])
+        #expect(Set(kernel.demoted) == [musicPID, 5101])
+    }
+
+    @Test func anAgentThatAHookNamedKeepsItsAppAtFullSpeed() {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser, music], agents: [5101])
+        #expect(Set(kernel.demoted) == [browserPID, 5001, 5002])
+    }
+
+    @Test func aProtectedAppIsLeftAloneAlsoWhenItIsListed() {
+        let kernel = FakeKernel(table: [6000: snapshot(6000, "Terminal"), 6001: snapshot(6001, "zsh", ppid: 6000)],
+                                identities: [6000: identity(6000), 6001: identity(6001)])
+        let governance = ProcessGovernance(
+            applications: FakeApplications(pids: [6000], ids: [6000: "com.apple.Terminal"]), inspector: kernel,
+            journal: FileDemotionJournalStore(url: journalPath()), setter: kernel, selfPID: selfPID,
+            selfUID: getuid(), selfPGID: selfPGID, report: { _ in })
+        governance.quietListed(["com.apple.Terminal"], names: ["Terminal"])
+        #expect(kernel.demoted.isEmpty)
+    }
+
+    @Test func theAppInFrontKeepsItsHelpersAtFullSpeed() {
+        let (governance, kernel, journal) = threeApps(frontmost: browserPID)
+        defer { try? journal.clear() }
+        governance.quietListed([browser, music])
+        #expect(Set(kernel.demoted) == [musicPID, 5101])
+    }
+
+    @Test func theAppInFrontKeepsItsSpeedAlsoWhenAListedAppStartedIt() {
+        let table = [snapshot(browserPID, "Browser"), snapshot(5001, "Helper", ppid: browserPID),
+                     snapshot(musicPID, "Music", ppid: 5001), snapshot(5101, "Helper", ppid: musicPID)]
+        let kernel = FakeKernel(
+            table: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, $0) }),
+            identities: Dictionary(uniqueKeysWithValues: table.map { ($0.pid, identity($0.pid)) }))
+        let journal = FileDemotionJournalStore(url: journalPath())
+        defer { try? journal.clear() }
+        let governance = ProcessGovernance(
+            applications: FakeApplications(pids: [browserPID, musicPID], frontmost: musicPID,
+                                           ids: [browserPID: browser, musicPID: music]),
+            inspector: kernel, journal: journal, setter: kernel, selfPID: selfPID, selfUID: getuid(),
+            selfPGID: selfPGID, report: { _ in })
+        governance.quietListed([browser])
+        #expect(Set(kernel.demoted) == [browserPID, 5001])
+    }
+
+    @Test func anAppTakenOffTheListIsGivenBackAndTheOthersStaySlow() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser, music])
+        governance.quietListed([browser])
+        #expect(Set(kernel.restored) == [musicPID, 5101])
+        #expect(try pids(in: journal) == [browserPID, 5001, 5002])
+    }
+
+    @Test func theAppThatComesToTheFrontIsGivenBackAtOnce() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser, music])
+        // Started since the last look, and so slow and in no journal.
+        kernel.start(snapshot(5003, "Page", ppid: 5001))
+        governance.applicationCameToFront(browserPID)
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003])
+        #expect(try pids(in: journal) == [musicPID, 5101])
+        governance.applicationCameToFront(editorPID)
+        #expect(kernel.restored.count == 4, "an app that was never slow is not touched")
+    }
+
+    /// A launcher starts a game, and the user plays it.
+    @Test(arguments: [true, false])
+    func anAppThatASlowAppStartedIsGivenBackWhenItIsInFront(byNotice: Bool) throws {
+        let (_, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        func governance(front: pid_t?) -> ProcessGovernance {
+            ProcessGovernance(
+                applications: FakeApplications(pids: [browserPID, 5003], frontmost: front, ids: [browserPID: browser]),
+                inspector: kernel, journal: journal, setter: kernel, selfPID: selfPID, selfUID: getuid(),
+                selfPGID: selfPGID, report: { _ in })
+        }
+        governance(front: nil).quietListed([browser])
+        kernel.start(snapshot(5003, "Game", ppid: 5001))
+        kernel.start(snapshot(5004, "Sound", ppid: 5003))
+        if byNotice {
+            governance(front: nil).applicationCameToFront(5003)
+        } else {
+            governance(front: 5003).quietListed([browser])
+        }
+        #expect(Set(kernel.restored) == [5003, 5004])
+        #expect(try pids(in: journal) == [browserPID, 5001, 5002], "the launcher stays slow")
+    }
+
+    @Test func aProcessThatOutlivedItsAppIsGivenBackWhenTheWorkEnds() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser, music])
+        kernel.start(snapshot(5003, "Daemon", ppid: 5001))
+        kernel.orphan(5003)
+        governance.restoreEverythingDemoted()
+        #expect(Set(kernel.restored) == [browserPID, 5002, 5003, musicPID, 5101])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func aSlowProcessThatBelongsToNoListedAppStaysSlow() throws {
+        // Somebody else slowed it down, and it has no parent either.
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(7000, "Backup"))
+        _ = kernel.setBackground(true, for: 7000)
+        governance.quietListed([browser])
+        governance.restoreEverythingDemoted()
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002])
+    }
+
+    @Test func theOthersOfAnAppStaySlowWhenOneOfThemIsInFront() throws {
+        // The game is in the coalition of its launcher. That it is back at full
+        // speed says nothing about the daemon that the launcher let go of.
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(5003, "Game", ppid: browserPID))
+        kernel.start(snapshot(5004, "Daemon", ppid: 5001))
+        kernel.orphan(5004)
+        kernel.fork(snapshot(5005, "Tab", ppid: browserPID), before: 5003)
+        governance.applicationCameToFront(5003)
+        #expect(kernel.restored == [5003], "and a helper that starts meanwhile is the launcher's, and not the game's")
+        #expect(try pids(in: journal).isSuperset(of: [browserPID, 5002, 5004]))
+    }
+
+    @Test func aHelperThatStartsDuringTheRecoveryIsGivenBackToo() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(5003, "Page", ppid: 5001))
+        kernel.fork(snapshot(5004, "Worker", ppid: 5003))
+        governance.applicationCameToFront(browserPID)
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003, 5004])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func everyGenerationThatStartsDuringTheRecoveryIsGivenBack() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(5003, "Page", ppid: 5001))
+        for pid in pid_t(5004)...5006 { kernel.fork(snapshot(pid, "Worker", ppid: pid - 1)) }
+        governance.applicationCameToFront(browserPID)
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003, 5004, 5005, 5006])
+        #expect(try journal.load() == nil)
+    }
+
+    /// This runs on the main thread, and a program can start others without an end.
+    @Test func aProgramThatStartsOthersWithoutAnEndIsGivenUp() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([music])
+        for pid in pid_t(6_001)...6_050 {
+            kernel.fork(snapshot(pid, "Worker", ppid: pid == 6_001 ? 5_101 : pid - 1))
+        }
+        governance.applicationCameToFront(musicPID)
+        #expect(kernel.restored == [musicPID, 5_101, 6_001, 6_002, 6_003, 6_004])
+        #expect(try pids(in: journal) == [6_005], "the next run goes on from there")
+        governance.restoreEverythingDemoted()
+        #expect(kernel.restored.suffix(5) == [6_005, 6_006, 6_007, 6_008, 6_009])
+    }
+
+    /// Numbers of processes and of coalitions start again with the Mac. Here somebody else
+    /// slowed two processes down that have the numbers of the browser in the journal.
+    @Test func whatTheMacCountedBeforeItsLastStartSaysNothing() throws {
+        let (governance, _, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        #expect(try pids(in: journal) == [browserPID, 5001, 5002])
+
+        let others = [snapshot(browserPID, "Other"), snapshot(5001, "Tool")]
+        let later = FakeKernel(
+            table: Dictionary(uniqueKeysWithValues: others.map { ($0.pid, $0) }),
+            identities: Dictionary(uniqueKeysWithValues: others.map {
+                ($0.pid, ProcIdentity(pid: $0.pid, startedAtSeconds: 4_000_000_000, startedAtMicroseconds: 0))
+            }), boot: 2)
+        later.start(snapshot(8001, "Child", ppid: 5001))
+        later.start(snapshot(8002, "Daemon", ppid: browserPID))
+        later.orphan(8002)
+        for pid in [pid_t(8001), 8002] { _ = later.setBackground(true, for: pid) }
+        ProcessGovernance(applications: FakeApplications(pids: []), inspector: later, journal: journal,
+                          setter: later, selfPID: selfPID, selfUID: getuid(), selfPGID: selfPGID,
+                          report: { _ in }).restoreEverythingDemoted()
+        #expect(later.restored == [])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func aProcessThatWasBornSlowIsWrittenDown() throws {
+        // Its parent may end before it does, and then nothing else leads to it.
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(5003, "Page", ppid: 5001))
+        governance.quietListed([browser])
+        #expect(!kernel.demoted.contains(5003), "it is slow already")
+        let entry = try #require(try journal.load()?.entries.first { $0.identity.pid == 5003 })
+        #expect(entry.appliedByThisApp)
+        kernel.start(snapshot(5004, "Page", ppid: 5003))
+        governance.quietListed([browser])
+        #expect(try journal.load()?.entries.count == 5, "also one of the second generation")
+        governance.restoreEverythingDemoted()
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003, 5004])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func aHelperThatSomebodyElseSlowedDownStaysSlow() throws {
+        // It started long before coffee-bar touched the app.
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        _ = kernel.setBackground(true, for: 5001)
+        governance.quietListed([browser])
+        governance.restoreEverythingDemoted()
+        #expect(Set(kernel.restored) == [browserPID, 5002])
+    }
+
+    @Test func anAppWithManyHelpersCostsOneWrite() {
+        // Every write waits for the disk, on the main thread.
+        let journal = CountingJournal()
+        let (governance, _, _) = threeApps(journal: journal)
+        governance.quietListed([browser, music])
+        #expect(journal.writes == 1)
+        governance.quietListed([browser, music])
+        #expect(journal.writes == 1, "nothing new, nothing written")
+        governance.restoreEverythingDemoted()
+        #expect(journal.writes == 2)
+    }
+}
+
+private final class CountingJournal: DemotionJournalStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var record: DemotionJournalRecord?
+    private var _writes = 0
+    var writes: Int { lock.withLock { _writes } }
+
+    private func set(_ entries: [DemotionEntry]) {
+        lock.withLock {
+            _writes += 1
+            record = entries.isEmpty ? nil : DemotionJournalRecord(entries: entries)
+        }
+    }
+    func load() throws -> DemotionJournalRecord? { lock.withLock { record } }
+    func append(_ entry: DemotionEntry) throws { set((try load()?.entries ?? []) + [entry]) }
+    func replace(with entries: [DemotionEntry]) throws { set(entries) }
+    func clear() throws { set([]) }
 }

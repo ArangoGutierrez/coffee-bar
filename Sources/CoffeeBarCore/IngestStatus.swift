@@ -36,11 +36,11 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         case unreadable
 
         init(_ health: HookHealthStatus) {
-            // Written as a switch rather than a default, so a fourth case stops
-            // the build here instead of quietly reporting one of these.
+            // Written as a switch rather than a default, so a new case stops the
+            // build here instead of quietly reporting one of these.
             switch health {
             case .wired: self = .wired
-            case .missing: self = .missing
+            case .missing, .strandedPlugin: self = .missing
             case .unreadable: self = .unreadable
             }
         }
@@ -122,6 +122,9 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public let requestsPausedFor: Int?
     /// Why a new request would be refused now. Left out when it would not.
     public let refuses: LeaseRefusal?
+    /// How many apps the user is offered to quit now, because memory is low. A
+    /// number and never their names. Left out without an offer.
+    public let appsToQuit: Int?
     public let hookHealth: HookChannel
     /// The same for each tool the user runs, under the name `--tool` takes.
     public let hooks: [String: HookChannel]
@@ -135,7 +138,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public init(version: String, intent: UserIntent, standing: UserIntent, holding: Bool,
                 because: Cause, working: Int, attention: Int, power: Power,
                 memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?,
-                leases: [Request], requestsPausedFor: Int?, refuses: LeaseRefusal?,
+                leases: [Request], requestsPausedFor: Int?, refuses: LeaseRefusal?, appsToQuit: Int?,
                 hookHealth: HookHealthStatus, hooks: [AgentTool: HookHealthStatus],
                 listening: Bool) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -153,6 +156,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         self.leases = leases
         self.requestsPausedFor = requestsPausedFor
         self.refuses = refuses
+        self.appsToQuit = appsToQuit
         self.hookHealth = HookChannel(hookHealth)
         self.hooks = Dictionary(uniqueKeysWithValues: hooks.map { ($0.key.shimName, HookChannel($0.value)) })
         self.listening = listening

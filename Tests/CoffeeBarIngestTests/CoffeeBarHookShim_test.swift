@@ -36,13 +36,28 @@ private final class CoffeeBarHookShimAnchor: NSObject {}
 /// the product silently stops every wired hook being recognised as coffee-bar's.
 private let shimProductName = "coffeebar-hook"
 
-/// The two names of one hook. Both have to keep its contract.
+/// The ways to one hook. All have to keep its contract.
 private enum HookSpelling: String, CaseIterable {
     case shim = "coffeebar-hook"
     case command = "coffeebar hook"
+    /// The script in the plugin, which looks for an app to run the command of.
+    case plugin = "coffeebar hook, from the plugin"
 
-    /// The product, and what comes before the hook's own arguments.
-    var words: [String] { rawValue.components(separatedBy: " ") }
+    /// The program, and what comes before the hook's own arguments. `home` is
+    /// where the plugin finds its app.
+    func line(home: URL) throws -> [String] {
+        switch self {
+        case .shim: return [try shimBinaryPath()]
+        case .command: return [try builtProduct("coffeebar"), "hook"]
+        case .plugin:
+            let programs = home.appending(path: "Applications/CoffeeBar.app/Contents/MacOS")
+            try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(
+                atPath: programs.appending(path: "coffeebar").path, withDestinationPath: try builtProduct("coffeebar"))
+            let repository = fixtureRoot.deletingLastPathComponent().deletingLastPathComponent()
+            return [repository.appending(path: "plugin/scripts/coffeebar").path, "hook"]
+        }
+    }
 }
 
 func builtProduct(_ name: String) throws -> String {
@@ -212,7 +227,10 @@ private func shimEnvironment(totalTimeout: TimeInterval?,
 /// reads as a choice rather than an omission — which is the entire point.
 private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInterval?,
                      as spelling: HookSpelling = .shim) throws -> ShimRun {
-    let binary = try builtProduct(spelling.words[0])
+    let home = FileManager.default.temporaryDirectory.appending(path: "cb-shim-home-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let line = try spelling.line(home: home)
 
     let inputFile = FileManager.default.temporaryDirectory
         .appending(path: "cb-shim-stdin-\(UUID().uuidString)")
@@ -237,12 +255,13 @@ private func runShim(_ arguments: [String], stdin: Data, totalTimeout: TimeInter
     }
 
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: binary)
-    process.arguments = spelling.words.dropFirst() + arguments
+    process.executableURL = URL(fileURLWithPath: line[0])
+    process.arguments = line.dropFirst() + arguments
     process.standardInput = input
     process.standardOutput = outPipe
     process.standardError = errPipe
     process.environment = shimEnvironment(totalTimeout: totalTimeout)
+    if spelling == .plugin { process.environment?["HOME"] = home.path }
 
     let started = Date()
     try process.run()
@@ -703,6 +722,11 @@ private func anAbsentSocketIsSilentAndCostsNothing(_ spelling: HookSpelling) thr
                           totalTimeout: nil)
     expectHookModeContract(run)
 
+    // The answer is worth a quarter of the budget and not all of it: what is lost
+    // is one line in the agent's log, and this runs twice per tool call.
+    #expect(HookShim.answerTimeout(of: HookShim.totalTimeout) == 0.25)
+    #expect(HookShim.answerTimeout(of: 5) == 1.25)
+
     // Five seconds against a 1 s bound. The slack absorbs the CPU
     // oversubscription this suite is sized for, and is still far below the
     // 10 s `UnixSocketIngestListener.defaultIdleTimeout` a shim with no bound
@@ -826,7 +850,7 @@ private func helpIsWrittenToStandardErrorAndNeverToStandardOutput(_ spelling: Ho
     #expect(run.status == 0, "asking for help is not an error")
     #expect(run.standardOutput.isEmpty,
             "usage went to stdout, which the agent reads as a decision")
-    #expect(run.errorText.contains("usage: \(spelling.rawValue) "))
+    #expect(run.errorText.contains(spelling == .shim ? "usage: coffeebar-hook " : "usage: coffeebar hook "))
     #expect(run.errorText.contains("--tool="))
     for tool in AgentTool.hookTools {
         #expect(run.errorText.contains(tool.shimName),
@@ -956,6 +980,58 @@ private final class PseudoTerminal {
     process.waitUntilExit()
     #expect(result == .success, "the shim waited for stdin after its deadline")
     #expect(process.terminationStatus == 0)
+}
+
+/// Writes `payload` to the hook through a pipe, as an agent does, and answers with
+/// how much it took and how it ended.
+private func written(_ payload: Data, to spelling: HookSpelling, _ arguments: [String])
+    throws -> (count: Int, status: Int32) {
+    let home = FileManager.default.temporaryDirectory.appending(path: "cb-shim-home-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let line = try spelling.line(home: home)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: line[0])
+    process.arguments = line.dropFirst() + arguments
+    process.environment = shimEnvironment(totalTimeout: shimRefusalBudget)
+    if spelling == .plugin { process.environment?["HOME"] = home.path }
+    let input = Pipe()
+    process.standardInput = input
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    try process.run()
+    let watchdog = DispatchWorkItem { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + shimWatchdogSeconds, execute: watchdog)
+    defer { watchdog.cancel() }
+
+    // Without this a hook that leaves early ends the test process, as it ends an
+    // agent that does not expect it.
+    let end = input.fileHandleForWriting.fileDescriptor
+    _ = fcntl(end, F_SETNOSIGPIPE, 1)
+    var count = 0
+    payload.withUnsafeBytes { bytes in
+        while count < bytes.count {
+            let taken = Darwin.write(end, bytes.baseAddress! + count, bytes.count - count)
+            if taken < 0 { if errno == EINTR { continue } else { break } }
+            count += taken
+        }
+    }
+    try? input.fileHandleForWriting.close()
+    process.waitUntilExit()
+    return (count, process.terminationStatus)
+}
+
+@Test(arguments: HookSpelling.allCases)
+private func anEventIsReadToItsEndAlsoWhenNothingIsPosted(as spelling: HookSpelling) throws {
+    // Named bug this catches: the hook left at the size limit, or at an argument
+    // it does not know, while the agent was still writing the event. The write
+    // failed with EPIPE, and the agent saw a broken hook.
+    let large = Data(repeating: 0x61, count: 3 * HookShim.maximumRequestBytes)
+    for arguments in [["--socket=/nonexistent/coffee-bar.sock"], ["--from-a-later-version"], ["--tool=unknown"]] {
+        let end = try written(large, to: spelling, arguments)
+        #expect(end.count == large.count, "\(arguments)")
+        #expect(end.status == 0, "\(arguments)")
+    }
 }
 
 private final class SlowPeerProgress: @unchecked Sendable {

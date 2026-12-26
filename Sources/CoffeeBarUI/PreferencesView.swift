@@ -143,6 +143,7 @@ public struct PreferencesView: View {
                         .monospacedDigit()
                 }
 
+                Toggle(ServingModel.floorSleepLabel, isOn: $model.sleepsAtFloor)
                 Text(ServingModel.floorSleepNote)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -341,10 +342,14 @@ public struct PreferencesView: View {
                             // enabling this control safe: the branch above ends
                             // at the pasteboard, and this branch is closed to
                             // an unavailable build twice over.
+                            if let refusal = model.lidHoldRefusal() {
+                                helperStatus = refusal
+                                return
+                            }
                             armingInFlight = true
                             Task {
-                                let outcome = await PrivilegedHelperClient()
-                                    .arm(seconds: model.holdInForce)
+                                let outcome = await model.afterReadingTheMac(
+                                    PrivilegedHelperClient().arm(seconds: model.holdInForce))
                                 helperStatus = outcome.statusLine
                                 armingInFlight = false
                             }
@@ -400,6 +405,15 @@ public struct PreferencesView: View {
                     // land while the other is in flight is how a helper gets
                     // unregistered between the register and the arm.
                     if model.registeredHelperIsActive {
+                        Button(ServingModel.endLidHoldLabel) {
+                            removalInFlight = true
+                            Task {
+                                helperStatus = await model.endLidHold()
+                                removalInFlight = false
+                            }
+                        }
+                        .disabled(armingInFlight || removalInFlight)
+
                         Button(ServingModel.removeHelperLabel) {
                             removalInFlight = true
                             Task {
@@ -415,7 +429,12 @@ public struct PreferencesView: View {
                 // The availability sentence always, the outcome only once there
                 // has been one. An empty line would read as "nothing happened",
                 // which is a claim this window cannot make about a root daemon.
-                Text(helperStatus ?? helperAvailability.explanation)
+                Text(helperStatus ?? model.lidHoldEnded ?? helperAvailability.explanation)
+                    // "Armed for 4 hours" is the answer to a click, and not true
+                    // any more once coffee-bar ended the hold.
+                    .onChange(of: model.lidHoldEnded) { _, ended in
+                        if ended != nil { helperStatus = nil }
+                    }
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -459,16 +478,22 @@ public struct PreferencesView: View {
                 // machine, but what it does to everything that is not the
                 // agent.
                 //
-                // The SECOND of two opt-ins, and it does nothing on its own —
-                // the demotable set is empty by default, so a user who has
-                // named nothing sees this switch change nothing whatever. The
+                // The list first, because the switch does nothing without it:
+                // it is empty until the user adds an app, and then coffee-bar
+                // offers to quit those apps, and the switch slows them down. The
                 // label comes from the model for the reason the picker's do,
                 // and its wording is constrained besides: macOS cannot promote
                 // a process, so any label implying a speed-up is a false claim
                 // (handoff §2.2).
                 Text("Focus").font(.headline)
 
+                if let room = model.room { ListedAppsView(room: room) }
+
                 Toggle(ServingModel.quietOthersLabel, isOn: $model.quietEverythingElse)
+                Text(ServingModel.quietOthersCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 // Issue #48, and its own section because it is a different
                 // question again: not what coffee-bar does while it runs, but
