@@ -162,6 +162,8 @@ public final class ServingModel {
     @ObservationIgnored private var listenerStarted = false
     /// Whether the socket ever answered. One that never did belongs to another copy.
     @ObservationIgnored private var listenerHasServed = false
+    /// Until when a started socket may be not open yet. macOS binds it later.
+    @ObservationIgnored private var listenerDeadline: TimeInterval = 0
 
     /// Every agent session ingest is tracking right now.
     ///
@@ -2398,12 +2400,14 @@ public final class ServingModel {
         let start = "Lid-closed mode did not start: "
         // The helper ends a hold at a floor of its own, which no setting moves.
         let floor = max(controller.floorInForce, WatchdogPolicy.default.batteryFloorPercent)
+        guard safetyCondition != .unknown, !reading.isRemembered else {
+            return start + "coffee-bar cannot read the battery now, and it does not keep a Mac awake then."
+        }
         if let percent = reading.percent, reading.source == .battery, percent <= floor {
             return start + "the charge is \(percent)%, and coffee-bar ends it at or below \(floor)%. "
                 + "Connect the charger first."
         }
-        return safetyCondition == .unknown
-            ? start + "coffee-bar cannot read the battery now, and it does not keep a Mac awake then." : nil
+        return nil
     }
 
     /// That coffee-bar ended lid-closed mode by itself, and why. It stays until the
@@ -2412,7 +2416,8 @@ public final class ServingModel {
     private var lidHoldEndedAt: TimeInterval?
     /// When a hold that this app armed is over, while nothing says that it is.
     private var lidHoldDeadline: TimeInterval?
-    private var isConfirmingLidHold = false
+    /// When the Mac may be asked again whether the hold is over. `pmset` runs as a child.
+    private var nextLidHoldCheck: TimeInterval = 0
 
     /// The label of the control that ends lid-closed mode and keeps the helper.
     nonisolated static let endLidHoldLabel = "End lid-closed mode"
@@ -2458,26 +2463,33 @@ public final class ServingModel {
         return outcome
     }
 
-    /// Notices a lid hold that ended without this app: its time was up, or the helper
-    /// ended it. The lid is a cheap question and `pmset` runs as a child, so the first
-    /// decides whether to ask the second.
+    /// Notices a lid hold that ended without this app. The Mac says that it did, and
+    /// nothing says why. The lid is a cheap question, so before the time is up it
+    /// decides whether to ask the other one.
     private func noticeEndOfLidHold() {
-        guard let deadline = lidHoldDeadline else { return }
-        guard monotonicNow() < deadline else {
-            return announce("Lid-closed mode has ended, because its time was up.")
-        }
-        // At the floor, or without a battery to read, the helper is asked anyway.
-        guard safetyCondition == .normal, !isConfirmingLidHold, machine.lidCausesSleep() == true else { return }
-        isConfirmingLidHold = true
+        let now = monotonicNow()
+        guard let deadline = lidHoldDeadline, now >= nextLidHoldCheck,
+              now >= deadline || machine.lidCausesSleep() == true else { return }
+        nextLidHoldCheck = now + 30
         Task { [weak self, sleepHold] in
             let isOff = try? await sleepHold.sleepIsDisabled()
-            guard let self else { return }
-            isConfirmingLidHold = false
-            guard isOff == false, lidHoldDeadline == deadline else { return }
-            announce("Lid-closed mode ended before its time was up. coffee-bar ends it when the Mac gets too "
-                     + "hot, when the battery runs low, and when it cannot read the battery.")
+            guard let self, lidHoldDeadline == deadline else { return }
+            // The helper looks every few seconds, so it gets a minute.
+            let isLate = monotonicNow() >= deadline + 60
+            switch isOff {
+            case false?: announce(Self.lidHoldIsOver)
+            case true?:
+                guard isLate else { return }
+                announce("The time of lid-closed mode was up, but sleep stayed turned off on this Mac. "
+                         + Self.turnSleepOn)
+            case nil: if isLate { lidHoldDeadline = nil }
+            }
         }
     }
+
+    private nonisolated static let lidHoldIsOver = "Lid-closed mode has ended. It ends when its time is up, "
+        + "when the battery runs low or cannot be read, when the Mac gets too hot, and when somebody turns "
+        + "sleep on again."
 
     private nonisolated static let turnSleepOn = "To turn sleep on again: sudo pmset -a disablesleep 0"
 
@@ -2622,6 +2634,8 @@ public final class ServingModel {
         } catch {
             return .refused(Self.sleepUnreadableRefusal(error))
         }
+        // The hold is over, also when the helper did not answer.
+        lidHoldDeadline = nil
 
         do {
             try removal.unregisterHelper()
@@ -3053,7 +3067,7 @@ public final class ServingModel {
             // has a floor of its own and looks more often, so it is mostly the one that
             // ended it, and has nothing left to end when it is asked.
             if case .reverted(let wasArmed) = outcome, wasArmed || self?.lidHoldDeadline != nil {
-                self?.announce(ended)
+                self?.announce(wasArmed ? ended : Self.lidHoldIsOver)
             }
             self?.finishSafetyRevert(outcome, attempt: attempt)
             // A refresh, so what follows the answer uses the power there is now
@@ -3302,10 +3316,12 @@ public final class ServingModel {
     private func keepListening() {
         guard !ingestListening else {
             listenerHasServed = true
+            listenerDeadline = 0
             return
         }
         guard listenerHasServed else { return }
         guard !listenerStarted else {
+            guard monotonicNow() >= listenerDeadline else { return }
             // Its lock is let go in a moment, so the next pass starts the new one.
             listener.stop()
             listenerStarted = false
@@ -3340,6 +3356,7 @@ public final class ServingModel {
         // explaining a refusal that has stopped happening.
         listenerRefusal = nil
         listenerStarted = true
+        listenerDeadline = monotonicNow() + 10
     }
 
     /// The panel explains a condition that is still true, or it says nothing.

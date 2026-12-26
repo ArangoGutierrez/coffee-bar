@@ -106,18 +106,23 @@ private final class FlakyListener: IngestListening, @unchecked Sendable {
     private let lock = NSLock()
     private let refused: Set<Int>
     private var attempts = 0
+    private var stops = 0
     private var ready = false
+    /// A bind is decided after `start()` has returned. While this is false, it is not.
+    private var binds = true
     init(refusing refused: Set<Int> = [1]) { self.refused = refused }
     var startCount: Int { lock.withLock { attempts } }
+    var stopCount: Int { lock.withLock { stops } }
+    func bind(_ now: Bool) { lock.withLock { binds = now; ready = now } }
 
     func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws {
         lock.lock(); defer { lock.unlock() }
         attempts += 1
         if refused.contains(attempts) { throw IngestError.alreadyServing(AlreadyServingListener.takenPath) }
-        ready = true
+        ready = binds
     }
 
-    func stop() { lock.lock(); defer { lock.unlock() }; ready = false }
+    func stop() { lock.lock(); defer { lock.unlock() }; ready = false; stops += 1 }
     var isReady: Bool { lock.lock(); defer { lock.unlock() }; return ready }
 }
 
@@ -1161,6 +1166,36 @@ private func makeModel(listener: any IngestListening,
     model.refresh()
     #expect(listener.startCount == 3)
     model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aSocketThatIsBeingOpenedIsNotStoppedAgain() throws {
+    // Named bug this catches: two refreshes in one turn, as after a wake, stopped the
+    // new listener before macOS had bound it, and so on for as long as they came.
+    let listener = FlakyListener(refusing: [])
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    defer { model.timer?.invalidate() }
+    model.refresh()
+    #expect(model.ingestListening)
+    listener.bind(false)
+    model.refresh()
+    model.refresh()
+    #expect(listener.startCount == 2)
+    let stops = listener.stopCount
+    for _ in 0..<5 { model.refresh() }
+    #expect(listener.stopCount == stops)
+
+    // But one that never gets there is not waited for without end.
+    clock.advance(11)
+    model.refresh()
+    #expect(listener.stopCount == stops + 1)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    listener.bind(true)
+    model.refresh()
+    #expect(model.ingestListening)
 }
 
 @MainActor

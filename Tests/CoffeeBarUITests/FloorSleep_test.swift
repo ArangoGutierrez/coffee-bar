@@ -584,6 +584,20 @@ func aLidHoldThatCanLastIsNotRefused(source: PowerSource, percent: Int?) {
 }
 
 @MainActor
+@Test(arguments: [(PowerSource.ac, 80), (.battery, 80), (.battery, 5)])
+func aRememberedReadingDoesNotDecideAboutALidHold(source: PowerSource, percent: Int) {
+    // Named bug this catches: "Connect the charger first", to somebody who just had,
+    // or a hold on battery because a charger was there a minute ago.
+    let rig = FloorRig(source: source, percent: percent, idleFor: 0, readsSteadily: true)
+    rig.model.refresh()
+    rig.reader.set(source: .unknown, percent: nil)
+    #expect(rig.model.lidHoldRefusal() == """
+        Lid-closed mode did not start: coffee-bar cannot read the battery now, \
+        and it does not keep a Mac awake then.
+        """)
+}
+
+@MainActor
 @Test func aLidHoldThatTheFloorEndsIsAnnouncedUntilTheNextOne() async throws {
     // Named bug this catches: the window went on saying "armed for 4 hours" over
     // a Mac that was free to sleep, and the panel said nothing at all.
@@ -618,19 +632,52 @@ func aLidHoldThatCanLastIsNotRefused(source: PowerSource, percent: Int?) {
     try #require(await waitFor { await removal.calls == 1 })
     await removal.answerFirst(.reverted(wasArmed: false))
     #expect(await waitFor { rig.model.lidHoldEnded != nil })
-    #expect(rig.model.lidHoldEnded == "coffee-bar ended lid-closed mode at 14%.")
+    // The helper says that nothing was armed, and not why.
+    #expect(rig.model.lidHoldEnded == lidHoldIsOver)
 }
 
+private let lidHoldIsOver = """
+    Lid-closed mode has ended. It ends when its time is up, when the battery runs low or cannot be read, \
+    when the Mac gets too hot, and when somebody turns sleep on again.
+    """
+
 @MainActor
-@Test func aLidHoldWhoseTimeIsUpIsAnnounced() async {
-    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true)
+@Test func aLidHoldWhoseTimeIsUpIsAnnouncedOnceTheMacSaysSo() async {
+    // Named bug this catches: "its time was up", without a look at the Mac. The lid
+    // was shut, the battery had ended the hold hours before, or it had not ended.
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
     _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
     rig.clock.advance(59)
     rig.model.refresh()
-    #expect(rig.model.lidHoldEnded == nil)
+    #expect(rig.flag.reads == 0)
+    // The helper looks every five seconds, so the hold may outlive its time a little.
     rig.clock.advance(1)
     rig.model.refresh()
-    #expect(rig.model.lidHoldEnded == "Lid-closed mode has ended, because its time was up.")
+    #expect(await waitFor { rig.flag.reads == 1 })
+    #expect(rig.model.lidHoldEnded == nil)
+
+    // A hook event refreshes too, and `pmset` runs as a child.
+    for _ in 0..<5 { rig.model.refresh() }
+    #expect(!(await waitFor(turns: 5) { rig.flag.reads > 1 }))
+    rig.flag.set(false)
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded != nil })
+    #expect(rig.model.lidHoldEnded == lidHoldIsOver)
+}
+
+@MainActor
+@Test func aLidHoldThatOutlivesItsTimeIsReported() async {
+    // The helper cannot restore sleep, or was switched off under Login Items.
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
+    rig.clock.advance(121)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded != nil })
+    #expect(rig.model.lidHoldEnded == """
+        The time of lid-closed mode was up, but sleep stayed turned off on this Mac. \
+        To turn sleep on again: sudo pmset -a disablesleep 0
+        """)
 }
 
 @MainActor
@@ -651,11 +698,9 @@ func aLidHoldThatCanLastIsNotRefused(source: PowerSource, percent: Int?) {
 
     rig.flag.set(false)
     rig.clock.advance(30)
-    #expect(await waitFor { rig.model.refresh(); return rig.model.lidHoldEnded != nil })
-    #expect(rig.model.lidHoldEnded == """
-        Lid-closed mode ended before its time was up. coffee-bar ends it when the Mac gets too hot, \
-        when the battery runs low, and when it cannot read the battery.
-        """)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded != nil })
+    #expect(rig.model.lidHoldEnded == lidHoldIsOver)
 }
 
 @MainActor
@@ -684,23 +729,25 @@ func aLidHoldThatCanLastIsNotRefused(source: PowerSource, percent: Int?) {
     try #require(await waitFor { await removal.calls == 1 })
     await removal.answerFirst(.refused("busy"))
     _ = await line.value
+    rig.flag.set(false)
     rig.clock.advance(60)
     rig.model.refresh()
-    #expect(rig.model.lidHoldEnded == "Lid-closed mode has ended, because its time was up.")
+    #expect(await waitFor { rig.model.lidHoldEnded == lidHoldIsOver })
 }
 
 @MainActor
-@Test func removingTheHelperIsNoNewsOfItsHold() async throws {
+@Test(arguments: [HelperRevertOutcome.reverted(wasArmed: true), .unanswered("Nobody answered")])
+func removingTheHelperIsNoNewsOfItsHold(answer: HelperRevertOutcome) async throws {
     let removal = SuspendedRevert()
     let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal)
     _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
     let removed = Task { await rig.model.removeRegisteredHelper() }
     try #require(await waitFor { await removal.calls == 1 })
-    await removal.answerFirst(.reverted(wasArmed: true))
+    await removal.answerFirst(answer)
     #expect(await removed.value == .removed)
     rig.clock.advance(60)
     rig.model.refresh()
-    #expect(rig.model.lidHoldEnded == nil)
+    #expect(!(await waitFor(turns: 5) { rig.model.lidHoldEnded != nil }))
 }
 
 @MainActor
