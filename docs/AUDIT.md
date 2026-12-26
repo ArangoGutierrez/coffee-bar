@@ -63,6 +63,14 @@ defects, and those are fixed too.
 | R3 | High | Nothing tests that the app connects the sleep request. `systemSleep` defaults to `nil`; dropping the argument in `main.swift` disables the feature silently. | Traced | `2033eb1`, `5019826` |
 | R4 | Medium | `SECURITY.md` says an unreadable charge keeps a lid hold and cites a test that no longer exists. The code now releases it. | Traced | `cd0d8ad` |
 
+## Review before the merge
+
+Agents that saw only the code, and none of its descriptions, reviewed the whole release,
+and then the fixes that came out of it. What they found worth a change is fixed in this
+release. The most serious ones: a lid-closed hold that did not end when its record was
+gone or unsafe, a battery floor that put a Mac on Off to sleep, and one lost battery
+reading that ended every hold. What stays is in the [accepted risks](ACCEPTED-RISKS.md).
+
 ## Published release
 
 | ID | Severity | Finding | Mark | Fixed in |
