@@ -20,6 +20,7 @@ private final class SmallApp {
         // daemon of a program does. The child then has no parent but launchd.
         process.arguments = ["-c", """
             all=""
+            echo running
             while read how; do
               if [ "$how" = alone ]; then pid=$(sh -c 'sleep 60 >/dev/null & echo $!')
               else sleep 60 >/dev/null & pid=$!; fi
@@ -29,6 +30,9 @@ private final class SmallApp {
             """]
         (process.standardInput, process.standardOutput) = (input, output)
         try process.run()
+        // `/bin/sh` starts another shell in its own place. A change of its speed in
+        // that moment is lost: 6 of 300 were, although macOS said that they worked.
+        #expect(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) == "running\n")
     }
 
     func startChild(alone: Bool = false) throws -> pid_t {
@@ -123,6 +127,7 @@ func aChildThatIsBornSlowIsGivenBackWithItsApp(looksAgain: Bool) throws {
                      journal: journal, inspector: KernelOfOneTest(pids: pids), setter: SystemDarwinBackground())
     }
     #expect(try governor([app.pid]).demote(all: [app.pid]).isEmpty)
+    #expect(try isSlow(app.pid))
     let daemon = try app.startChild(alone: true)
     #expect(try isSlow(daemon) && kernel.snapshot(of: daemon)?.ppid == 1)
 
