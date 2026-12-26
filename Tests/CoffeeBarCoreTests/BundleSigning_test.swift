@@ -535,7 +535,11 @@ func theRealKeychainIdentityProducesATeamPinnedBundle() throws {
         let r = try runTool([signBundleScript().path, app.path],
                             env: ["SIGN_IDENTITY": "Developer ID Application: Nobody At All (ZZZZZZZZZZ)"])
         #expect(r.rc != 0, "the script reported success:\n\(r.out)")
-        #expect(r.out.contains("no identity found"), "\(r.out)")
+        // `codesign` does not say it the same way everywhere: the second is what a
+        // GitHub runner answers.
+        let reasons = ["no identity found", "The specified item could not be found in the keychain."]
+        #expect(reasons.contains(where: { r.out.contains($0) }), "\(r.out)")
+        #expect(r.out.contains("error: cannot sign nested binary"), "the script does not say what it stopped at:\n\(r.out)")
     }
 }
 
