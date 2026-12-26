@@ -160,6 +160,8 @@ public final class ServingModel {
     /// the app with no ingest and an error nobody sees. Set only on success, so
     /// a refused socket can still be retried.
     @ObservationIgnored private var listenerStarted = false
+    /// Whether the socket ever answered. One that never did belongs to another copy.
+    @ObservationIgnored private var listenerHasServed = false
 
     /// Every agent session ingest is tracking right now.
     ///
@@ -2884,6 +2886,7 @@ public final class ServingModel {
         // returned cleanly is not proof the socket is serving, and `stop()`
         // takes it away again.
         ingestListening = listener.isReady
+        keepListening()
         // `isServing` still holds the previous reconcile's ACTUAL result here,
         // because it is only reassigned below — and that is exactly the fact the
         // controller needs. It decides what should happen; IOKit decided what
@@ -3288,6 +3291,30 @@ public final class ServingModel {
         tokens?.readSettings()
 
         guard !listenerStarted else { return }
+        try startListening()
+    }
+
+    /// Starts a socket again that served and stopped by itself: its listener failed,
+    /// or somebody deleted the node. Without it no hook reaches the app, and Auto lets
+    /// the Mac sleep under an agent that works.
+    ///
+    /// One that never served is left alone, for the reason `App.init` gives.
+    private func keepListening() {
+        guard !ingestListening else {
+            listenerHasServed = true
+            return
+        }
+        guard listenerHasServed else { return }
+        guard !listenerStarted else {
+            // Its lock is let go in a moment, so the next pass starts the new one.
+            listener.stop()
+            listenerStarted = false
+            return
+        }
+        try? startListening()
+    }
+
+    private func startListening() throws {
         // `assumeIsolated` is sound here ONLY because the listener delivers on
         // the main thread. `UnixSocketIngestListener` starts every connection
         // on `DispatchQueue.main` for this reason, and
