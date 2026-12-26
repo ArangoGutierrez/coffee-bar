@@ -1145,7 +1145,8 @@ private struct FailedRollback {
     #expect(watched.contains("every 5 seconds"))
     #expect(!alone.contains("every 5 seconds"))
     // `pmset` by hand would leave the journal, and that refuses every later arm.
-    #expect(alone.contains("sudo coffee-bar-probe revert"))
+    // The whole path: the folder is on nobody's PATH.
+    #expect(alone.contains("sudo /Library/PrivilegedHelperTools/coffee-bar-probe revert"))
 }
 
 @Test func aJournalThatVanishedIsWrittenAgainWhenSleepCannotBeRestored() throws {
@@ -1162,7 +1163,7 @@ private struct FailedRollback {
         try? supervisor.uninstall()
     }
 
-    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: true)) { try rig.arm.arm(ttlSeconds: 3600) }
+    #expect(throws: ArmError.sleepNotRestored("\(ArmError.journalVanished)", retrying: true)) { try rig.arm.arm(ttlSeconds: 3600) }
     #expect(rig.power.state.current)
     #expect(rig.supervisor.isLoaded)
     #expect(try rig.store.load()?.priorValue == false)
@@ -1183,7 +1184,7 @@ private struct FailedRollback {
         supervisor.refusesInstall = true
     }
 
-    #expect(throws: ArmError.sleepNotRestored("journalVanished", retrying: false)) {
+    #expect(throws: ArmError.sleepNotRestored("\(ArmError.journalVanished)", retrying: false)) {
         try rig.arm.arm(ttlSeconds: 3600)
     }
     #expect(rig.power.state.current)

@@ -81,9 +81,30 @@ public enum ArmError: Error, Equatable {
     public static func restoreNotice(retrying: Bool) -> String {
         "macOS then refused to restore sleep. Sleep is still disabled, and "
             + (retrying
-               ? "coffee-bar tries again every 5 seconds."
+               ? "coffee-bar tries again every 5 seconds"
                : "nothing is left running that tries again. To restore it: "
-                 + "sudo coffee-bar-probe revert")
+                 + "sudo /Library/PrivilegedHelperTools/coffee-bar-probe revert")
+    }
+}
+
+/// What the window and the terminal show after "did not start: ". No full stop,
+/// because the sentence around it brings one.
+extension ArmError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .alreadyArmed:
+            return "it is on already. End it first to change its time"
+        case .unknownBootIdentity:
+            return "macOS did not say which start of this Mac it is, and no hold may outlive a restart"
+        case .displayStayedAwake:
+            return "the display stayed lit after it was told to sleep"
+        case .journalPathRefused(let refusal):
+            return "its record is not safe from other users (\(refusal))"
+        case .journalVanished:
+            return "its record disappeared while it started"
+        case .sleepNotRestored(let reason, let retrying):
+            return "\(reason). \(Self.restoreNotice(retrying: retrying))"
+        }
     }
 }
 
