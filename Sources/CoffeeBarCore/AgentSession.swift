@@ -132,7 +132,7 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Another process that an event named since. The second event from it makes
     /// it `process`.
     public internal(set) var otherProcess: ProcIdentity?
-    /// The process that the newest event named.
+    /// The process that worked last.
     var newestProcess: ProcIdentity?
     public internal(set) var state: SessionState
     public internal(set) var stateEnteredAt: Date
@@ -208,7 +208,6 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Two copies of an event may name two processes: the agent, and a wrapper
     /// that is another one every time. The one that comes back is the agent.
     mutating func note(_ named: ProcIdentity) {
-        newestProcess = named
         if named == process {
             processIsConfirmed = true
         } else if named == otherProcess {

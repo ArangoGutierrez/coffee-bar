@@ -143,6 +143,21 @@ func aSecondWindowDoesNotEndTheWorkOfTheFirst(name: String) {
     #expect(both.openCalls == ["build"])
 }
 
+@Test func anIdlePromptDoesNotMakeAWindowTheOneThatWorks() {
+    // Named bug this catches: the first window waits, and the second one left a build
+    // behind. The idle prompt of the first one, a minute later, made it the newest, so
+    // closing it ended the hold on the build.
+    var idle = HookEvent(hookEventName: "Notification", sessionID: "s", notification: .idlePrompt)
+    idle.process = agent
+    let working = sessions(after: [event("PreToolUse", from: agent), event("Stop", from: agent),
+                                   event("UserPromptSubmit", from: second), event("PreToolUse", from: second, call: "b"),
+                                   event("Stop", from: second, background: 1), idle])
+    #expect(working[0].process == second && working[0].backgroundTasks == 1)
+    let closed = SessionHub.apply(from: .claudeCode, event("SessionEnd", from: agent), to: working, now: t0)[0]
+    #expect(closed.state == .awaitingInput)
+    #expect(closed.backgroundTasks == 1)
+}
+
 @Test func theOwnProcessStillStartsAndEndsItsSession() {
     let working = sessions(after: [event("PreToolUse", from: agent, call: "a"), event("PreToolUse", from: agent)])
     let restarted = SessionHub.apply(from: .claudeCode, event("SessionStart", from: agent), to: working, now: t0)[0]
