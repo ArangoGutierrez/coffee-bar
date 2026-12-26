@@ -50,9 +50,9 @@ private func cursorRaw(_ name: String) throws -> [String: Any] {
 
 private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .cursor) -> AgentSession {
-    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
+    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 attentionSince: nil, turnCount: 0)
 }
 
 /// Applies a recorded Cursor payload through the same path the listener uses.
@@ -191,6 +191,16 @@ private func cursorSessionID() throws -> String {
     #expect(out.first?.sessionID == (try cursorSessionID()))
 }
 
+@Test func aCursorStartThatArrivesLateDoesNotEndTheWork() throws {
+    // Cursor runs each hook as its own process, so nothing promises that the
+    // start is delivered before the first prompt.
+    let sid = try cursorSessionID()
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.working, id: sid)]).map(\.state) == [.working])
+    #expect(try applyCursor("session-start.json",
+                            to: [session(.done, id: sid)]).map(\.state) == [.starting])
+}
+
 @Test func everyCursorWorkEventIsWorking() throws {
     // Cursor reports what the agent is DOING — running a command, reading a
     // file, editing one. All four mean the agent has the turn.
@@ -309,6 +319,26 @@ private func cursorSessionID() throws -> String {
     #expect(named.first?.repoName == "alpha")
 }
 
+@Test func aCursorNameThatIsFarTooLongIsNotKept() throws {
+    // The limits of `HookEvent`, which the other tools' payloads go through.
+    func event(session: String = "c", folder: String? = nil, roots: [String] = []) throws -> CursorHookEvent {
+        var body: [String: Any] = ["hook_event_name": "stop", "conversation_id": session, "workspace_roots": roots]
+        body["cwd"] = folder
+        return try JSONDecoder().decode(CursorHookEvent.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+    let longest = String(repeating: "s", count: HookEvent.longestSessionID)
+    #expect(try event(session: longest).sessionID == longest)
+    #expect(throws: DecodingError.self) { try event(session: longest + "s") }
+
+    let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
+    #expect(try event(folder: deep).workingDirectory == deep)
+    #expect(try event(folder: deep + "d").workingDirectory == nil)
+    #expect(try event(roots: [deep]).workingDirectory == deep)
+    #expect(try event(roots: [deep + "d"]).workingDirectory == nil)
+    // One of two that is dropped does not make the other one the only one.
+    #expect(try event(roots: [deep + "d", "/src"]).workingDirectory == nil)
+}
+
 @Test func anExplicitCwdWinsOverTheWorkspaceRoot() throws {
     let raw = try cursorRaw("before-shell-execution.json")
     let cwd = try #require(raw["cwd"] as? String)
@@ -392,7 +422,7 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
 
 @Test func theSessionACursorEventProducesCarriesNoContent() throws {
     // The boundary that matters to the user: what reaches the panel. A field
-    // dropped at decode but rebuilt into `lastMessage` would leak just the same.
+    // dropped at decode but rebuilt on the session would leak just the same.
     for name in try cursorNames() {
         let out = try applyCursor(name, to: [], now: t0)
         let rendered = String(describing: out)
@@ -402,8 +432,6 @@ private let forbiddenCursorKeys = ["content", "output", "edits", "user_email",
             #expect(!rendered.contains(recorded),
                     "the AgentSession from \(name) renders the `\(key)`")
         }
-        #expect(out.first?.lastMessage == nil,
-                "\(name) produced a lastMessage; no recorded Cursor event carries text fit to render")
     }
 }
 

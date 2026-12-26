@@ -9,8 +9,8 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
 private func session(_ state: SessionState) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 state: state, stateEnteredAt: t0, lastEventAt: t0,
+                 attentionSince: nil, turnCount: 0)
 }
 
 @Test func aFreshControllerIsOnAutoAndHoldsNothingYet() {
@@ -29,7 +29,7 @@ private func session(_ state: SessionState) -> AgentSession {
     // And it follows a session the moment there is one, which is what makes
     // the case `.auto` rather than a differently-spelled `.stop`.
     #expect(c.evaluate(powerSource: .ac, batteryPercent: 80,
-                       sessions: [session(.working)]).idleSleepAssertion == true)
+                       holds: holds([session(.working)])).idleSleepAssertion == true)
 }
 
 @Test func togglingOnHolds() {
@@ -84,14 +84,14 @@ private func session(_ state: SessionState) -> AgentSession {
     // The user's only cure is to quit and relaunch.
     var c = HoldController()
     c.userToggled(to: .auto)
-    let working = [session(.working)]
+    let working = holds([session(.working)])
 
     // Precondition: `.auto` is genuinely holding, so the release below is a
     // release and not a hold that never started.
     #expect(c.evaluate(powerSource: .battery, batteryPercent: 16,
-                       sessions: working).idleSleepAssertion == true)
+                       holds: working).idleSleepAssertion == true)
 
-    let atFloor = c.evaluate(powerSource: .battery, batteryPercent: 15, sessions: working)
+    let atFloor = c.evaluate(powerSource: .battery, batteryPercent: 15, holds: working)
     #expect(atFloor.idleSleepAssertion == false)
     #expect(atFloor.suppression == .batteryFloor(percent: 15, floor: 15))
 
@@ -103,7 +103,7 @@ private func session(_ state: SessionState) -> AgentSession {
     // user action at all. Without this the expectation above could hold for a
     // controller that keeps the label `.auto` while some other piece of state
     // stays latched off.
-    let recovered = c.evaluate(powerSource: .battery, batteryPercent: 21, sessions: working)
+    let recovered = c.evaluate(powerSource: .battery, batteryPercent: 21, holds: working)
     #expect(recovered.idleSleepAssertion == true,
             "Auto never recovered after one dip below the floor")
     #expect(c.intent == .auto)
@@ -150,31 +150,17 @@ private func session(_ state: SessionState) -> AgentSession {
     #expect(c.lastSuppression == .batteryFloor(percent: 12, floor: 15))
 }
 
-@Test func evaluateForwardsTheSessionsAndTheKnobToTheBroker() {
-    // `sessions` and `holdAwakeWhileBlocked` are pass-throughs, and a dropped
-    // pass-through is invisible while M1 never supplies a session. Named bug
-    // this catches: `evaluate` hard-coding `sessions: []` and
-    // `holdAwakeWhileBlocked: false` into the `PowerInputs` it builds. Every
-    // other test in this file stays green, and the defect surfaces in M2 as
-    // "an active agent session never holds the machine awake".
+@Test func evaluateForwardsTheHoldsToTheBroker() {
+    // Named bug this catches: `evaluate` hard-coding an empty list into the
+    // `PowerInputs` it builds, so an active agent never holds the machine awake.
     //
-    // Design spec §6 permits this: it reads the wake predicate for a session
-    // in a known state. It asserts no transition between states.
-    var c = HoldController()
-
     // Intent is never toggled, so a hold here can only come from the session:
     // the default `.auto` contributes nothing of its own.
+    var c = HoldController()
     #expect(c.evaluate(powerSource: .ac, batteryPercent: 80,
-                       sessions: [session(.working)]).idleSleepAssertion == true)
-
-    // The knob is the only thing that flips a blocked state, so this proves
-    // the knob arrives at the broker rather than being defaulted away.
+                       holds: holds([session(.working)])).idleSleepAssertion == true)
     #expect(c.evaluate(powerSource: .ac, batteryPercent: 80,
-                       sessions: [session(.awaitingPermission)],
-                       holdAwakeWhileBlocked: false).idleSleepAssertion == false)
-    #expect(c.evaluate(powerSource: .ac, batteryPercent: 80,
-                       sessions: [session(.awaitingPermission)],
-                       holdAwakeWhileBlocked: true).idleSleepAssertion == true)
+                       holds: holds([session(.awaitingInput)])).idleSleepAssertion == false)
 }
 
 @Test func togglingOnClearsTheStaleSuppressionReason() {
@@ -246,13 +232,13 @@ private func session(_ state: SessionState) -> AgentSession {
     // that FAILED leaves them holding strictly less than before they touched the
     // control.
     var c = HoldController()                       // 1. the shipping default.
-    let working = [session(.working)]
+    let working = holds([session(.working)])
 
     // 2-3. The battery is under the floor. The user clicks On, and the floor
     // refuses the hold.
     c.userToggled(to: .serve)
     let refused = c.evaluate(powerSource: .battery, batteryPercent: 12,
-                             sessions: working)
+                             holds: working)
     #expect(refused.idleSleepAssertion == false)
     #expect(refused.suppression == .batteryFloor(percent: 12, floor: 15))
 
@@ -262,7 +248,7 @@ private func session(_ state: SessionState) -> AgentSession {
 
     // 4-5. The battery recovers to 100% on AC and the agent is still working.
     let recovered = c.evaluate(powerSource: .ac, batteryPercent: 100,
-                               sessions: working)
+                               holds: working)
     #expect(recovered.idleSleepAssertion == true,
             "the Mac sleeps under a working agent because one refused click vetoed .auto")
 }
@@ -278,22 +264,22 @@ private func session(_ state: SessionState) -> AgentSession {
     // clicker ends on the absolute veto, so the Mac sleeps under a working agent
     // — the single failure this product exists to prevent — while the user who
     // left the control alone keeps serving.
-    let working = [session(.working)]
+    let working = holds([session(.working)])
 
     var clicked = HoldController()
     clicked.userToggled(to: .serve)
     #expect(clicked.evaluate(powerSource: .battery, batteryPercent: 15,
-                             sessions: working).idleSleepAssertion == false)
+                             holds: working).idleSleepAssertion == false)
 
     var untouched = HoldController()
     #expect(untouched.evaluate(powerSource: .battery, batteryPercent: 15,
-                               sessions: working).idleSleepAssertion == false)
+                               holds: working).idleSleepAssertion == false)
 
     // The same recovery reaches both.
     let afterClick = clicked.evaluate(powerSource: .ac, batteryPercent: 100,
-                                      sessions: working)
+                                      holds: working)
     let afterNothing = untouched.evaluate(powerSource: .ac, batteryPercent: 100,
-                                          sessions: working)
+                                          holds: working)
 
     // The control, against a literal. Without it both sides could be `false`
     // and the comparison below would hold for a controller that never holds.
@@ -357,7 +343,7 @@ private func session(_ state: SessionState) -> AgentSession {
 
     #expect(c.intent == .stop)
     #expect(c.evaluate(powerSource: .ac, batteryPercent: 100,
-                       sessions: [session(.working)]).idleSleepAssertion == false,
+                       holds: holds([session(.working)])).idleSleepAssertion == false,
             "a click that failed undid the user's off switch")
 }
 
@@ -461,7 +447,7 @@ private func session(_ state: SessionState) -> AgentSession {
     // No click. A working session asks for the hold under `.auto`, and the same
     // floor refuses it.
     _ = c.evaluate(powerSource: .battery, batteryPercent: 14,
-                   sessions: [session(.working)])
+                   holds: holds([session(.working)]))
 
     #expect(c.lastSuppression == .batteryFloor(percent: 14, floor: 15),
             "precondition: that evaluate really did suppress")
@@ -501,11 +487,28 @@ private func session(_ state: SessionState) -> AgentSession {
     // Days later the battery drains under the floor again, with the control
     // still standing where the cancel left it. The cancel must NOT come back.
     _ = c.evaluate(powerSource: .battery, batteryPercent: 14,
-                   sessions: [session(.working)])
+                   holds: holds([session(.working)]))
 
     #expect(c.lastSuppression == .batteryFloor(percent: 14, floor: 15),
             "precondition: the later drain really did suppress")
     #expect(c.cancelledServe == nil, "a refusal from an earlier episode replayed onto a later one")
+}
+
+@Test(arguments: [(PowerSource.battery, 80 as Int?), (.ac, nil)])
+func aCancelFromUnreadablePowerEndsWithTheNextGoodReading(source: PowerSource, percent: Int?) {
+    // Named bug this catches: the record outlived the reading that made it, and
+    // hours later the floor blamed "your On click" for its own refusal.
+    var c = HoldController()
+    c.userToggled(to: .serve)
+    _ = c.evaluate(powerSource: .unknown, batteryPercent: nil)
+    _ = c.evaluate(powerSource: .battery, batteryPercent: nil)
+    #expect(c.cancelledServe == .refused(returnedTo: .auto), "still unreadable, so still the reason")
+
+    _ = c.evaluate(powerSource: source, batteryPercent: percent)
+    #expect(c.cancelledServe == nil)
+    _ = c.evaluate(powerSource: .battery, batteryPercent: 14, holds: holds([session(.working)]))
+    #expect(c.lastSuppression == .batteryFloor(percent: 14, floor: 15))
+    #expect(c.cancelledServe == nil)
 }
 
 @Test func aRefusalUnderOneFloorDiesWhenTheFloorMoves() {
@@ -529,7 +532,7 @@ private func session(_ state: SessionState) -> AgentSession {
     // refused the click, below the new one. A working session asks for the hold,
     // so a new suppression fires on this same call.
     _ = c.evaluate(powerSource: .battery, batteryPercent: 28,
-                   sessions: [session(.working)], batteryFloorPercent: 30)
+                   holds: holds([session(.working)]), batteryFloorPercent: 30)
 
     #expect(c.lastSuppression == .batteryFloor(percent: 28, floor: 30),
             "precondition: a NEW episode really did start")
@@ -588,7 +591,7 @@ private func session(_ state: SessionState) -> AgentSession {
     // Unplugged again, still under the floor, with a session asking for a hold.
     // The click is two power transitions old and must not come back.
     _ = c.evaluate(powerSource: .battery, batteryPercent: 14,
-                   sessions: [session(.working)])
+                   holds: holds([session(.working)]))
     #expect(c.cancelledServe == nil, "a refusal replayed across a charge")
 }
 
@@ -678,4 +681,10 @@ private func session(_ state: SessionState) -> AgentSession {
     // decision would use if one were asked right now. Anything else would make
     // the panel's first frame quote a number no decision has ever used.
     #expect(HoldController().floorInForce == BatteryFloor.default)
+}
+
+@Test func theControllerPassesTheLeasesOn() {
+    var controller = HoldController(intent: .auto)
+    #expect(controller.evaluate(powerSource: .ac, batteryPercent: 80, leases: 1).idleSleepAssertion)
+    #expect(!controller.evaluate(powerSource: .ac, batteryPercent: 80, leases: 0).idleSleepAssertion)
 }

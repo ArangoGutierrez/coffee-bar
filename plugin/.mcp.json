@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "coffee-bar": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/coffeebar",
+      "args": ["mcp"]
+    }
+  }
+}

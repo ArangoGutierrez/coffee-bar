@@ -11,8 +11,8 @@ import Testing
     let sessions = ids.map { id in
         AgentSession(tool: .claudeCode, sessionID: id,
                      cwd: URL(fileURLWithPath: "/tmp/repo"), repoName: "repo",
-                     pid: nil, state: .awaitingInput, stateEnteredAt: .distantPast,
-                     lastEventAt: .distantPast, lastMessage: nil,
+                     state: .awaitingInput, stateEnteredAt: .distantPast,
+                     lastEventAt: .distantPast, 
                      attentionSince: .distantPast, turnCount: 1)
     }
     let names = SessionLabel.rowNames(for: sessions)

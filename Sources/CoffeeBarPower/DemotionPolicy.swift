@@ -92,6 +92,7 @@ public struct DemotionPolicy: Sendable {
     ]
 
     private let demotableNames: Set<String>
+    private let demotablePIDs: Set<pid_t>
     private let agentPIDs: Set<pid_t>
     private let frontmostPID: pid_t?
     private let selfPID: pid_t
@@ -103,6 +104,7 @@ public struct DemotionPolicy: Sendable {
     /// - Parameters:
     ///   - demotableNames: what the user opted in. Empty by default everywhere
     ///     it is built, per handoff §2.3.
+    ///   - demotablePIDs: the processes of the apps that the user listed.
     ///   - agentPIDs: the agent tools coffee-bar is tracking right now.
     ///   - frontmostPID: the application the user is looking at, when known.
     ///     `nil` protects nothing extra; it never widens what is allowed.
@@ -110,6 +112,7 @@ public struct DemotionPolicy: Sendable {
     ///   - extraProtectedNames: added to `alwaysProtectedNames`, never replacing
     ///     it. A caller cannot shrink the floor.
     public init(demotableNames: Set<String>,
+                demotablePIDs: Set<pid_t> = [],
                 agentPIDs: Set<pid_t> = [],
                 frontmostPID: pid_t? = nil,
                 selfPID: pid_t,
@@ -118,6 +121,7 @@ public struct DemotionPolicy: Sendable {
                 ancestorPIDs: Set<pid_t> = [],
                 extraProtectedNames: Set<String> = []) {
         self.demotableNames = demotableNames
+        self.demotablePIDs = demotablePIDs
         self.agentPIDs = agentPIDs
         self.frontmostPID = frontmostPID
         self.selfPID = selfPID
@@ -152,7 +156,7 @@ public struct DemotionPolicy: Sendable {
         // kernel truncates a name at `SystemProcessInspector.nameLimit`, and a
         // prefix rule would let one long name stand for every other name that
         // starts the same way.
-        guard demotableNames.contains(snapshot.name) else {
+        guard demotablePIDs.contains(snapshot.pid) || demotableNames.contains(snapshot.name) else {
             return .refused(.notInDemotableSet)
         }
         return .allowed

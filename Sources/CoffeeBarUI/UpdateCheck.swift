@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarCore
 import Foundation
 
 // The update check, issue #29 — and what it deliberately is not.

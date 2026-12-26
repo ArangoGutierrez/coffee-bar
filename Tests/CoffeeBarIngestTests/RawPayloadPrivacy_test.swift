@@ -119,13 +119,25 @@ private var packageRoot: URL {
 /// that file against design §7.
 ///
 /// Cross-checked by a second instrument. `AppLayerBoundary_test` pins the same
-/// two paths inside `expectedAppLayerEntries`, read from `swift package
+/// paths inside `expectedAppLayerEntries`, read from `swift package
 /// describe` — what SwiftPM COMPILES — while this list is compared against a
 /// directory walk. A file that defeats one of those is caught by the other.
 private let ingestPathEntries = [
+    "Sources/CoffeeBarIngest/Exchange.swift",
+    "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/LoopbackOTLPReceiver.swift",
+    "Sources/CoffeeBarIngest/OTLPReceiver.swift",
+    "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
+]
+
+/// Outside of that target, the two files that hold a message of token counts before
+/// anything is taken out of it. Such a message carries the address of the account.
+private let tokenMessageEntries = [
+    "Sources/CoffeeBarCore/OTLPMetrics.swift",
+    "Sources/CoffeeBarUI/TokenTap.swift",
 ]
 
 /// Where a value could leave this process as text.
@@ -658,7 +670,7 @@ private func ingestPathEntriesFound() throws -> [String] {
     // writes every Stop payload verbatim to the unified log — and all 383
     // checks stayed green, `PrivacyBoundary_test` among them, because the line
     // names no forbidden field and the bytes never become a typed property.
-    let files = try ingestPathSources()
+    let files = try ingestPathSources() + tokenMessageEntries.map { packageRoot.appending(path: $0) }
 
     // Anchored on the file the finding is about. A scan that reached the wrong
     // directory, or nothing at all, satisfies every check below.

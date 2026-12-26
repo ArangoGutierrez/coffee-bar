@@ -41,6 +41,13 @@ struct HTTPRequestFramer {
     /// value. See the comment there.
     static let maximumBytes = 1_048_576
 
+    /// The most the header block may take of that.
+    ///
+    /// Every question about a header reads the whole block, on the main thread
+    /// and before anybody knows who sent it. `curl` sends about 200 bytes and
+    /// Codex about 300.
+    static let maximumHeaderBytes = 16_384
+
     enum Outcome: Equatable {
         case needMore
         case body(Data)
@@ -50,7 +57,24 @@ struct HTTPRequestFramer {
 
     private static let terminator = Data("\r\n\r\n".utf8)
 
+    private let limit: Int
     private var buffer = Data()
+    private var headerBlock: Data?
+
+    /// `maximumBytes` is the hook channel's cap. The metrics receiver has its own.
+    init(maximumBytes: Int = HTTPRequestFramer.maximumBytes) {
+        limit = maximumBytes
+    }
+
+    /// True once the headers have arrived and declare a length.
+    var hasHeaders: Bool { bodyBounds != nil }
+
+    /// The first header with this name, or `nil` while the headers are not whole.
+    /// `name` is in lower case.
+    func value(ofHeader name: String) -> String? {
+        headerBlock.flatMap { Self.value(of: name, in: $0) }
+    }
+
     // Test seams count the actual search range and completed header parses.
     private(set) var headerScanBytes = 0
     private(set) var headerParseCount = 0
@@ -89,7 +113,7 @@ struct HTTPRequestFramer {
 
     mutating func append(_ chunk: Data) -> Outcome {
         buffer.append(chunk)
-        if buffer.count > Self.maximumBytes { return .tooLarge }
+        if buffer.count > limit { return .tooLarge }
 
         if bodyBounds == nil {
             // Only the final three bytes can start a terminator split across
@@ -98,10 +122,12 @@ struct HTTPRequestFramer {
             headerScanBytes += scanRange.count
             guard let separator = buffer.range(of: Self.terminator, in: scanRange) else {
                 nextHeaderScan = max(0, buffer.count - (Self.terminator.count - 1))
-                return .needMore
+                return buffer.count < Self.maximumHeaderBytes + Self.terminator.count ? .needMore : .tooLarge
             }
+            guard separator.lowerBound <= Self.maximumHeaderBytes else { return .tooLarge }
 
             let headers = buffer[..<separator.lowerBound]
+            headerBlock = Data(headers)
             headerParseCount += 1
             // One parse yields both fields, so their validity agrees.
             let line = Self.requestLine(in: headers)
@@ -115,7 +141,7 @@ struct HTTPRequestFramer {
             }
 
             // Refuse an oversized declared length before buffering its body.
-            guard length <= Self.maximumBytes else { return .tooLarge }
+            guard length <= limit else { return .tooLarge }
             bodyBounds = (separator.upperBound, length)
         }
 
@@ -159,14 +185,17 @@ struct HTTPRequestFramer {
     /// rather than a wrapped value. Every one of those lands the caller on
     /// `.malformed`.
     private static func contentLength(in headers: Data) -> Int? {
+        value(of: "content-length", in: headers).flatMap { Int($0) }
+    }
+
+    private static func value(of name: String, in headers: Data) -> String? {
         guard let text = String(data: headers, encoding: .utf8) else { return nil }
         for line in text.split(separator: "\r\n") {
-            let parts = line.split(separator: ":", maxSplits: 1)
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2,
-                  parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-                    == "content-length"
+                  parts[0].trimmingCharacters(in: .whitespaces).lowercased() == name
             else { continue }
-            return Int(parts[1].trimmingCharacters(in: .whitespaces))
+            return parts[1].trimmingCharacters(in: .whitespaces)
         }
         return nil
     }

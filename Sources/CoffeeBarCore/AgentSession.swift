@@ -98,10 +98,9 @@ extension AgentTool {
 
 /// The seven session states from handoff §5.1.
 ///
-/// `awaitingPermission` and `awaitingInput` are the ATTENTION states — the
-/// agent is blocked on the human. They do not hold the wake assertion unless
-/// `holdAwakeWhileBlocked` is set, because staying awake while waiting on a
-/// person burns battery for nothing.
+/// `awaitingPermission` and `awaitingInput` are the ATTENTION states: the agent
+/// is blocked on the human. Whether a session holds the machine awake is not
+/// readable from its state alone. `SessionHub.holds(_:under:)` decides it.
 public enum SessionState: String, Codable, Sendable, CaseIterable {
     case starting
     case working
@@ -114,40 +113,111 @@ public enum SessionState: String, Codable, Sendable, CaseIterable {
 
 /// One agent conversation. Handoff §5.1.
 ///
-/// M1 never constructs one of these outside a test: there is no ingest until
-/// M2. The type exists now so M2 adds a producer rather than reshaping every
-/// consumer.
+/// It keeps facts and no conclusions. `SessionHub.holds(_:under:)` is what reads
+/// them.
 public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public let tool: AgentTool
     public let sessionID: String
-    public let cwd: URL?
-    public let repoName: String?
-    public let pid: pid_t?
-    public let state: SessionState
-    public let stateEnteredAt: Date
-    public let lastEventAt: Date
-    public let lastMessage: String?
-    public let attentionSince: Date?
-    public let turnCount: Int
+    public internal(set) var cwd: URL?
+    /// The first folder an event named. `cwd` follows every `cd` of the agent,
+    /// and this one stays.
+    public internal(set) var startFolder: URL?
+    public internal(set) var repoName: String?
+    /// The process that the events come from. Only the hook command names one,
+    /// and not the `curl` line.
+    public internal(set) var process: ProcIdentity?
+    /// Whether a second event named it. A wrapper around the hook ends with the
+    /// event, and the session must not end with it.
+    public internal(set) var processIsConfirmed: Bool
+    /// Another process that an event named since. The second event from it makes
+    /// it `process`.
+    public internal(set) var otherProcess: ProcIdentity?
+    /// The process that worked last.
+    var newestProcess: ProcIdentity?
+    public internal(set) var state: SessionState
+    public internal(set) var stateEnteredAt: Date
+    public internal(set) var lastEventAt: Date
+
+    /// `lastEventAt` on the clock that stops while the Mac sleeps. See `Moment`.
+    public internal(set) var lastEventAwake: TimeInterval
+
+    /// The tool calls that started and have not reported an end.
+    ///
+    /// A call is silent for its whole length, so this is what tells a long build
+    /// from a dead agent.
+    public internal(set) var openCalls: Set<String>
+
+    /// The background tasks that the last finished turn reported.
+    ///
+    /// Kept beside the state, because a subagent sends events of its own and the
+    /// state follows the newest one.
+    public internal(set) var backgroundTasks: Int
+
+    /// Whether `backgroundTasks` is older than the turn that ended last.
+    ///
+    /// A turn that ends in an error or with Esc lists no tasks, so the number
+    /// left from the turn before may count work that is over.
+    public internal(set) var backgroundIsGuess: Bool
+
+    /// Whether the last turn has ended and no prompt has started another.
+    ///
+    /// The state cannot say it: a subagent in the background goes on calling
+    /// tools after the turn, and that reads as work.
+    var turnIsOver = false
+
+    /// When a permission prompt appeared, while a call it may belong to is still
+    /// open. Same clock as `lastEventAwake`.
+    ///
+    /// Nothing reports which call the prompt was for, or that somebody answered.
+    public internal(set) var promptedAwake: TimeInterval?
+
+    public internal(set) var attentionSince: Date?
+    public internal(set) var turnCount: Int
 
     /// Keyed by (tool, sessionID) per §5.1 — two tools may use the same
     /// session id and must not merge.
     public var id: String { "\(tool.rawValue):\(sessionID)" }
 
-    public init(tool: AgentTool, sessionID: String, cwd: URL?, repoName: String?,
-                pid: pid_t?, state: SessionState, stateEnteredAt: Date,
-                lastEventAt: Date, lastMessage: String?, attentionSince: Date?,
+    public init(tool: AgentTool, sessionID: String, cwd: URL?, startFolder: URL? = nil,
+                repoName: String?, process: ProcIdentity? = nil, processIsConfirmed: Bool = false,
+                state: SessionState, stateEnteredAt: Date, lastEventAt: Date, lastEventAwake: TimeInterval,
+                openCalls: Set<String> = [], backgroundTasks: Int = 0,
+                backgroundIsGuess: Bool = false, promptedAwake: TimeInterval? = nil, attentionSince: Date?,
                 turnCount: Int) {
         self.tool = tool
         self.sessionID = sessionID
         self.cwd = cwd
+        self.startFolder = startFolder
         self.repoName = repoName
-        self.pid = pid
+        self.process = process
+        self.processIsConfirmed = processIsConfirmed
         self.state = state
         self.stateEnteredAt = stateEnteredAt
         self.lastEventAt = lastEventAt
-        self.lastMessage = lastMessage
+        self.lastEventAwake = lastEventAwake
+        self.openCalls = openCalls
+        self.backgroundTasks = backgroundTasks
+        self.backgroundIsGuess = backgroundIsGuess
+        self.promptedAwake = promptedAwake
         self.attentionSince = attentionSince
         self.turnCount = turnCount
+    }
+
+    /// Takes in that an event came from `named`.
+    ///
+    /// Two copies of an event may name two processes: the agent, and a wrapper
+    /// that is another one every time. The one that comes back is the agent.
+    mutating func note(_ named: ProcIdentity) {
+        if named == process {
+            processIsConfirmed = true
+        } else if named == otherProcess {
+            (process, otherProcess, processIsConfirmed) = (named, nil, true)
+        } else if process == nil {
+            process = named
+        } else if processIsConfirmed || otherProcess == nil {
+            otherProcess = named
+        } else {
+            (process, otherProcess) = (otherProcess, named)
+        }
     }
 }

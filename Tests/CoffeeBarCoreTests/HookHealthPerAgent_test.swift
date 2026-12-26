@@ -286,6 +286,20 @@ func theSettingsFixturesForEachToolAreOnDisk(
     }
 }
 
+@Test(arguments: [
+    "/opt/homebrew/bin/coffeebar hook --tool claude",
+    "'/Users/a b/coffee-bar.app/Contents/MacOS/coffeebar' hook --tool claude",
+    #"\"/Users/a b/coffee-bar.app/Contents/MacOS/coffeebar\" hook --tool claude"#,
+])
+func theCommandsHookCountsAsOursHoweverItsPathIsQuoted(_ command: String) {
+    let settings = Data(#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "\#(command)"}]}]}}"#.utf8)
+    guard case .missing(let events) = HookHealth.status(ofSettings: settings) else {
+        Issue.record("not read as settings: \(command)")
+        return
+    }
+    #expect(!events.contains("Stop"))
+}
+
 @Test func noMarkerIsLooseEnoughToMatchAnotherToolsCommand() {
     // The guard on the guard. A marker widened to `hook`, to `coffee`, or to
     // `curl` would make every one of these count as ours, and the two guards
@@ -297,6 +311,8 @@ func theSettingsFixturesForEachToolAreOnDisk(
         "/opt/homebrew/bin/coffee --brew",
         "curl -sS --unix-socket \"$HOME/.other-tool/thing.sock\" -X POST http://localhost/hook",
         "/usr/local/bin/other-hook --tool=codex",
+        "/opt/homebrew/bin/coffeebar status",
+        "/opt/homebrew/bin/notcoffee hook",
     ]
 
     for command in strangers {
@@ -531,7 +547,7 @@ func theClaudeCodeVerdictIsTheSameThroughBothEntryPoints(_ name: String) throws 
 /// Cursor is excluded because its shape is `.flat` and has no matcher level.
 @Test(arguments: ["claude-settings", "codex-settings"])
 func everyNestedFixtureObeysTheMatcherRule(_ directory: String) throws {
-    let toolEvents: Set<String> = ["PreToolUse", "PostToolUse"]
+    let toolEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
     let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -565,8 +581,8 @@ func everyNestedFixtureObeysTheMatcherRule(_ directory: String) throws {
                         """
                         \(directory)/\(name): "\(event)" \
                         \(hasMatcher ? "carries" : "is missing") a matcher. \
-                        QUICKSTART.md — the two tool events take a matcher, \
-                        the other three take none.
+                        QUICKSTART.md: three events take a matcher, the \
+                        others take none.
                         """)
             }
         }

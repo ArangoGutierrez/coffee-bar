@@ -59,8 +59,13 @@ jobs:
       - name: Build (release)
         run: swift build -c release
 
+      # `swift test` exits 0 when a test ends its process early, and the tests
+      # after it never run. The script reads the log for that.
       - name: Test
-        run: swift test
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee "${RUNNER_TEMP}/test.log"
+          scripts/check-test-log.sh "${RUNNER_TEMP}/test.log"
 
       # Nothing ran `scripts/build-app.sh` outside a release until now, so the
       # bundle-assembly path could break on `main` and stay broken until someone
@@ -236,6 +241,11 @@ jobs:
       # this check while the job stays green.
       - name: Bench module tests
         run: node --test site/assets/bench.test.js
+
+      # The script that takes real content out of captured payloads. It leaked
+      # once, for want of one key, and nothing ran its tests.
+      - name: Fixture redaction tests
+        run: python3 scripts/redact-hook-fixtures_test.py
 
       # Pillow comes from apt, not from pip. Two reasons, in this order:
       #   1. `pip install` into the runner's system Python is refused on

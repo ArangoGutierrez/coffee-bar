@@ -160,17 +160,26 @@ private let displayAssertionEntitlement = (file: "AssertionHolder.swift",
 /// somebody reads the new file against design §6.1.
 private let expectedAppLayerEntries = [
     "Sources/CoffeeBarApp/main.swift",
+    "Sources/CoffeeBarIngest/Exchange.swift",
+    "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
+    "Sources/CoffeeBarIngest/LoopbackOTLPReceiver.swift",
+    "Sources/CoffeeBarIngest/OTLPReceiver.swift",
+    "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
-    "Sources/CoffeeBarUI/AppVersion.swift",
+    "Sources/CoffeeBarUI/AgentSetup.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
+    "Sources/CoffeeBarUI/CopyLines.swift",
     "Sources/CoffeeBarUI/FloorSleep.swift",
     "Sources/CoffeeBarUI/FloorSlider.swift",
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
+    "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/ListedAppsView.swift",
+    "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
     "Sources/CoffeeBarUI/PreferencesView.swift",
@@ -178,11 +187,18 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/PrivilegedHelperReader.swift",
     "Sources/CoffeeBarUI/ProcessGovernance.swift",
     "Sources/CoffeeBarUI/QuickStartView.swift",
+    "Sources/CoffeeBarUI/RoomOfferView.swift",
     "Sources/CoffeeBarUI/ServingModel.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
+    "Sources/CoffeeBarUI/TokenDetailsView.swift",
+    "Sources/CoffeeBarUI/TokenPanelSection.swift",
+    "Sources/CoffeeBarUI/TokenPreferences.swift",
+    "Sources/CoffeeBarUI/TokenTap.swift",
+    "Sources/CoffeeBarUI/TokenText.swift",
     "Sources/CoffeeBarUI/UpdateCheck.swift",
     "Sources/CoffeeBarUI/UpdateChecker.swift",
+    "Sources/CoffeeBarUI/WorkspaceApplications.swift",
 ]
 
 /// The files entitled to speak XPC, and the exact names each one may say.
@@ -240,6 +256,16 @@ private let privilegedHelperEntitlement: [String: [String]] = [
 private let networkEntitlement = (file: "UpdateChecker.swift",
                                   allowed: "URLSession",
                                   host: "arangogutierrez.github.io")
+
+/// The one file that may listen on a port, and the one way it may name it.
+///
+/// Codex refuses to send metrics to a unix socket, so counting its tokens needs
+/// a port. It is off until the user turns it on, and it exists on 127.0.0.1
+/// alone. `thePortIsOnLoopbackAndNowhereElse` asks the kernel; this reads the
+/// source, so a second file or a second address is seen without running it.
+private let loopbackEntitlement = (file: "LoopbackOTLPReceiver.swift",
+                                   allowed: ".hostPort(",
+                                   endpoint: ".hostPort(host: .ipv4(.loopback), port:")
 
 /// How many `.swift` files a correct scan reaches. The content checks assert
 /// this so that neither can pass by reading nothing.
@@ -1017,6 +1043,35 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         """)
 }
 
+@Test func theAppCountsTokensAndKeepsTheLastMinute() throws {
+    // `ServingModel` counts nothing when it is given no counter, so forgetting
+    // this line compiles, passes every other test and ships a feature that is
+    // not there.
+    let files = try appLayerSources()
+    let main = try #require(files.first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    #expect(code.contains("let tokens = TokenTap()"))
+    #expect(code.contains("tokens: tokens,"))
+    let quit = try #require(braceBlock(after: "NSApplication.willTerminateNotification", in: code))
+    #expect(quit.block.contains("tokens.save()"), "up to a minute of counts is lost at every quit")
+
+    // Both windows draw it, and only where there is a counter.
+    for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
+                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)"),
+                         ("PreferencesView.swift", "AgentSetup()")] {
+        let source = try #require(files.first { $0.lastPathComponent == file })
+        #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
+                "\(file) does not show the counter")
+    }
+    // A window that opens under the panel is a button that did nothing.
+    let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" })
+    let drawn = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
+        .filter { !$0.isWhitespace }
+    #expect(drawn.contains("dismiss()TokenDetailsWindow.shared.show(tokens)"))
+    #expect(drawn.contains("iflettokens=model.tokens,tokens.isShown{"),
+            "the panel shows an empty section to somebody who counts nothing")
+}
+
 @Test func theInputReadingCountsEveryKindOfInput() throws {
     // `.keyDown` compiles just as well, and would call somebody idle who only
     // uses the pointer. No test can press a key, so the source is what is read.
@@ -1165,10 +1220,6 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // that appears configured and does nothing is worse than one that fails
     // loudly, because there is no thread to pull.
     //
-    // Comment stripping is proven LIVE here rather than argued:
-    // `ProcessGovernance.swift`'s own doc comment names `localizedName` while
-    // explaining this trap, so this check reads red on correct code the moment
-    // it stops stripping.
     let files = try appLayerSources()
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
@@ -1182,10 +1233,15 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Every AppKit route to a name that is not the kernel's.
     // `NSRunningApplication` is the type itself: holding one is what makes the
-    // other two reachable, so the provider hands back pids and stops there.
+    // other two reachable.
+    //
+    // One file may use them. The user lists apps by identifier and reads their
+    // display names, so something has to look both up.
     let forbidden = ["localizedName", "bundleIdentifier", "NSRunningApplication"]
+    let provider = "WorkspaceApplications.swift"
+    #expect(files.contains { $0.lastPathComponent == provider })
 
-    for file in files {
+    for file in files where file.lastPathComponent != provider {
         let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
         for name in forbidden {
             #expect(!code.contains(name), """
@@ -1679,7 +1735,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // `URLSession` line would have shipped through a fully green suite.
     //
     // The rule is about the DESTINATION, not about Network.framework.
-    // `IngestListener` legitimately uses `NWListener`; what no file may do is
+    // `PrivateSocket` legitimately uses `NWListener`; what no file may do is
     // name an IP address or a hostname. So the forbidden set is the APIs that
     // can only mean an off-machine peer. `AF_UNIX` and `sockaddr_un` are
     // deliberately absent from it: those ARE the filesystem socket.
@@ -1709,14 +1765,15 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // Positive control. Without it a mis-resolved root scans zero files and the
     // loop below passes vacuously — the false-absence trap this repository has
     // now hit three separate ways.
-    #expect(files.contains { $0.lastPathComponent == "IngestListener.swift" }, """
-        the egress scan never reached IngestListener.swift, the one file that \
-        touches Network.framework; it read \(files.count) files across \
+    #expect(files.contains { $0.lastPathComponent == "PrivateSocket.swift" }, """
+        the egress scan never reached PrivateSocket.swift, the one file that \
+        builds an NWListener; it read \(files.count) files across \
         \(linked.count) targets under \(packageRoot.path)
         """)
 
     let forbidden = ["URLSession", "URLRequest", "NSURL", "CFNetwork",
                      "getaddrinfo", "gethostbyname", "NWConnection(host:",
+                     "NWConnection(to:", "NWConnectionGroup", ".hostPort(",
                      "NWEndpoint.hostPort", "AF_INET", "sockaddr_in",
                      "inet_pton", "inet_addr"]
 
@@ -1734,17 +1791,19 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
         // The entitled file is relieved of ONE name. Every other name on the
         // list still applies to it, and every name applies to everything else.
-        let refused = file.lastPathComponent == networkEntitlement.file
-            ? forbidden.filter { $0 != networkEntitlement.allowed }
-            : forbidden
+        let refused = forbidden.filter {
+            ($0, file.lastPathComponent) != (networkEntitlement.allowed, networkEntitlement.file)
+                && ($0, file.lastPathComponent) != (loopbackEntitlement.allowed, loopbackEntitlement.file)
+        }
 
         for name in refused {
             #expect(!code.contains(name), """
                 \(file.lastPathComponent) names \(name) in CODE. coffee-bar \
                 posts nothing off this machine but the update check, which is \
-                \(networkEntitlement.file) and nothing else: ingest binds a \
-                unix socket and there is no other network path. SECURITY.md \
-                states that to users, so this is a promise, not a preference.
+                \(networkEntitlement.file) and nothing else. What listens is a \
+                unix socket, or 127.0.0.1 in \(loopbackEntitlement.file). \
+                SECURITY.md states that to users, so this is a promise, not a \
+                preference.
                 """)
         }
     }
@@ -1928,12 +1987,39 @@ private func httpsAddresses(in code: String) -> [String] {
             requiredLocalEndpoint. A listener with no local endpoint binds a \
             TCP port, which is reachable from off this machine.
             """)
+        if file.lastPathComponent == loopbackEntitlement.file {
+            // Every address it names, and there has to be one.
+            let named = code.components(separatedBy: loopbackEntitlement.allowed).count - 1
+            let pinned = code.components(separatedBy: loopbackEntitlement.endpoint).count - 1
+            #expect(named == 1 && pinned == 1, """
+                \(file.lastPathComponent) names \(named) address(es), \(pinned) of \
+                them 127.0.0.1. It may name that one, once.
+                """)
+            continue
+        }
         #expect(code.contains(".unix("), """
             \(file.lastPathComponent) builds NWParameters but never names a \
             .unix(path:) endpoint. The socket must live on the filesystem, \
             where directory permissions bound who can reach it.
             """)
     }
+
+    // The listeners themselves. `NWListener(using: .tcp, on: 9999)` answers on
+    // every network this Mac is in, and names no address and no parameters.
+    var listeners: [String: Int] = [:]
+    for file in files {
+        let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        let made = code.components(separatedBy: "NWListener(").count - 1
+        let withParameters = code.components(separatedBy: "NWListener(using: parameters)").count - 1
+        if made > 0 { listeners[file.lastPathComponent] = made }
+        #expect(made == withParameters && !code.contains("NWListener.init"), """
+            \(file.lastPathComponent) makes a listener from something else than the \
+            parameters that name its one local endpoint.
+            """)
+    }
+    #expect(listeners == ["PrivateSocket.swift": 1, loopbackEntitlement.file: 1], """
+        The listeners are \(listeners). SECURITY.md names two files with one each.
+        """)
 
     #expect(sawParameters, """
         no scanned file built NWParameters, so this guard checked nothing. \
@@ -2302,8 +2388,8 @@ private func httpsAddresses(in code: String) -> [String] {
 }
 
 @Test func thePanelReadsEverySessionValueTheModelPublishes() throws {
-    // The same tripwire as the check above, for the three values the panel
-    // gained with the attention list. Each one is computed in `refresh()`, has
+    // The same tripwire as the check above, for the four values the panel
+    // gained with the attention list and the limits on silence. Each one is computed in `refresh()`, has
     // its own checks in `ServingModelIngest_test.swift`, and reaches the user
     // through exactly one line of `PanelView`. Delete that line and every one
     // of those checks stays green while the panel goes blank.
@@ -2325,12 +2411,15 @@ private func httpsAddresses(in code: String) -> [String] {
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" },
                              "the app layer no longer compiles a PanelView.swift")
 
-    // CODE, never the raw file. Same reason as the check above: these three
+    // CODE, never the raw file. Same reason as the check above: these four
     // properties are each named in the prose around their own render, so a raw
     // read cannot tell a live render from a note about one.
     let code = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
-    for property in ["model.attention", "model.workingSummary", "model.ingestAdvisory"] {
+    // The last four are how the user sees what an agent asked for, and ends it.
+    for property in ["model.attention", "model.workingSummary", "model.longHolds",
+                     "model.ingestAdvisory", "model.leaseRows", "model.requestsPaused",
+                     "model.revokeLease(", "model.allowRequests("] {
         #expect(code.contains(property), """
             PanelView.swift never reads \(property) in code, so what the model \
             computes for it reaches the user nowhere. Render it, or delete the \
@@ -2338,6 +2427,16 @@ private func httpsAddresses(in code: String) -> [String] {
             property does not satisfy this.
             """)
     }
+}
+
+@Test func theRequestsDrawInsideABoundedScrollContainer() throws {
+    // Sixteen of them fit nowhere else. The test below explains each check.
+    let rows = try #require(try appLayerSources().first { $0.lastPathComponent == "LeaseRows.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: rows, encoding: .utf8))
+    let container = try #require(braceBlock(after: "ScrollView", in: code)?.block)
+    #expect(container.contains("ForEach(rows)") && container.contains("revoke(row.id)"))
+    #expect(code.contains(".frame(maxHeight: Self.maximumListHeight)"))
+    #expect(code.contains(".fixedSize(horizontal: false, vertical: true)"))
 }
 
 @Test func theWaitingListDrawsInsideABoundedScrollContainer() throws {
@@ -2863,4 +2962,41 @@ private func httpsAddresses(in code: String) -> [String] {
         event that knows it has gone. A call ANYWHERE ELSE in the file does not \
         satisfy this — an unreachable one is what this scoping was added to catch.
         """)
+    #expect(restore.contains("if TokenDetailsWindow.shared.window == nil {"), """
+        Closing Preferences takes the Dock icon and the menu away from the token \
+        window, which may still be open.
+        """)
+}
+
+@Test func theAppGivesAnAppItsSpeedBackWhenTheUserGoesToIt() throws {
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    let observer = try #require(braceBlock(after: "NSWorkspace.didActivateApplicationNotification", in: code))
+    #expect(observer.block.contains("applicationCameToFront(pid)"))
+}
+
+@Test func theAppOffersToMakeRoom() throws {
+    // `ServingModel` offers nothing when it is given nothing to ask with.
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    #expect(code.contains("room: MakeRoom()"))
+    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)"))
+    for (file, line) in [("PanelView.swift", "RoomOfferView(room: room)"),
+                         ("PreferencesView.swift", "ListedAppsView(room: room)")] {
+        let source = try #require(try appLayerSources().first { $0.lastPathComponent == file })
+        #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
+                "\(file) does not show it")
+    }
+}
+
+@Test func nothingInTheAppForcesAnotherAppToQuit() throws {
+    let files = try sources(ofTargets: linkedClosure(fromTarget: "CoffeeBarApp").sorted())
+    #expect(files.contains { $0.lastPathComponent == "WorkspaceApplications.swift" })
+    #expect(files.contains { $0.lastPathComponent == "ProcGovernor.swift" })
+    for file in files {
+        let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        for word in ["forceTerminate", "kill(", "killpg", "SIGKILL", "SIGTERM", "SIGSTOP"] {
+            #expect(!code.contains(word), "\(word) in \(file.lastPathComponent)")
+        }
+    }
 }

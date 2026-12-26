@@ -9,8 +9,8 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
 private func session(_ state: SessionState) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: nil, turnCount: 0)
+                 state: state, stateEnteredAt: t0, lastEventAt: t0,
+                 attentionSince: nil, turnCount: 0)
 }
 
 // The helper's intent defaults to `.auto`, which is what "the user asked for
@@ -22,12 +22,10 @@ private func inputs(sessions: [AgentSession] = [],
                     source: PowerSource = .ac,
                     battery: Int? = 80,
                     intent: UserIntent = .auto,
-                    blocked: Bool = false,
                     floor: Int = 15,
                     holdDisplayAwake: Bool = false) -> PowerInputs {
-    PowerInputs(sessions: sessions, powerSource: source, batteryPercent: battery,
-                userIntent: intent, holdAwakeWhileBlocked: blocked,
-                batteryFloorPercent: floor, holdDisplayAwake: holdDisplayAwake)
+    PowerInputs(holds: holds(sessions), powerSource: source, batteryPercent: battery,
+                userIntent: intent, batteryFloorPercent: floor, holdDisplayAwake: holdDisplayAwake)
 }
 
 // MARK: - The invariant that justifies the product
@@ -52,13 +50,11 @@ private func inputs(sessions: [AgentSession] = [],
     for state in SessionState.allCases {
         for source in [PowerSource.ac, .battery] {
             for intent in UserIntent.allCases {
-                for blocked in [true, false] {
-                    for battery in [nil, 0, 19, 20, 21, 100] as [Int?] {
-                        let out = PowerBroker.decide(inputs(
-                            sessions: [session(state)], source: source,
-                            battery: battery, intent: intent, blocked: blocked))
-                        #expect(out.displaySleepAssertion == false)
-                    }
+                for battery in [nil, 0, 19, 20, 21, 100] as [Int?] {
+                    let out = PowerBroker.decide(inputs(
+                        sessions: [session(state)], source: source,
+                        battery: battery, intent: intent))
+                    #expect(out.displaySleepAssertion == false)
                 }
             }
         }
@@ -85,19 +81,16 @@ private func inputs(sessions: [AgentSession] = [],
     for state in SessionState.allCases {
         for source in [PowerSource.ac, .battery] {
             for intent in UserIntent.allCases {
-                for blocked in [true, false] {
-                    for battery in [nil, 0, 19, 20, 21, 100] as [Int?] {
-                        let out = PowerBroker.decide(inputs(
-                            sessions: [session(state)], source: source,
-                            battery: battery, intent: intent, blocked: blocked,
-                            holdDisplayAwake: true))
-                        #expect(out.displaySleepAssertion == out.idleSleepAssertion, """
-                            state \(state.rawValue), \(source), \(intent), \
-                            blocked \(blocked), battery \(String(describing: battery)): \
-                            display \(out.displaySleepAssertion) beside hold \
-                            \(out.idleSleepAssertion)
-                            """)
-                    }
+                for battery in [nil, 0, 19, 20, 21, 100] as [Int?] {
+                    let out = PowerBroker.decide(inputs(
+                        sessions: [session(state)], source: source,
+                        battery: battery, intent: intent, holdDisplayAwake: true))
+                    #expect(out.displaySleepAssertion == out.idleSleepAssertion, """
+                        state \(state.rawValue), \(source), \(intent), \
+                        battery \(String(describing: battery)): \
+                        display \(out.displaySleepAssertion) beside hold \
+                        \(out.idleSleepAssertion)
+                        """)
                 }
             }
         }
@@ -136,47 +129,10 @@ private func inputs(sessions: [AgentSession] = [],
     #expect(above.displaySleepAssertion == true)
 }
 
-// MARK: - Wake predicate (§5.1)
-
-@Test func wakePredicateHonoursOnlyStartingAndWorking() {
-    // With the knob off, exactly two of the seven states hold the assertion.
-    let holding: Set<SessionState> = [.starting, .working]
-    for state in SessionState.allCases {
-        let out = PowerBroker.decide(inputs(sessions: [session(state)]))
-        #expect(out.idleSleepAssertion == holding.contains(state),
-                "state \(state.rawValue) decided \(out.idleSleepAssertion)")
-    }
-}
-
-@Test func blockedStatesHoldOnlyWhenTheKnobIsSet() {
-    // Knob off: the two ATTENTION states do not hold.
-    for state in [SessionState.awaitingPermission, .awaitingInput] {
-        #expect(PowerBroker.decide(
-            inputs(sessions: [session(state)], blocked: false)).idleSleepAssertion == false,
-                "state \(state.rawValue) with the knob off decided true")
-    }
-
-    // Knob on: all FOUR active states hold. `.starting` and `.working` are
-    // listed because the knob ADDS the attention states to the base set — it
-    // must never replace it. Without them, a change that narrows the knob-on
-    // set to `[.awaitingPermission, .awaitingInput]` stays green here and in
-    // every other test, and a working session stops holding the machine awake
-    // the moment the user enables the knob: the inverse of its purpose.
-    for state in [SessionState.starting, .working, .awaitingPermission, .awaitingInput] {
-        #expect(PowerBroker.decide(
-            inputs(sessions: [session(state)], blocked: true)).idleSleepAssertion == true,
-                "state \(state.rawValue) with the knob on decided false")
-    }
-}
-
-@Test func doneAndFailedNeverHoldEvenWithTheKnobSet() {
-    // The knob covers the two ATTENTION states only. A finished session must
-    // not keep the machine awake forever.
-    for state in [SessionState.done, .failed, .stale] {
-        #expect(PowerBroker.decide(
-            inputs(sessions: [session(state)], blocked: true)).idleSleepAssertion == false)
-    }
-}
+// MARK: - The control and the sessions (§5.1)
+//
+// Which sessions hold is `SessionHub.holds`, tested in `SessionHold_test`. What
+// follows is what a decision does with the answer.
 
 @Test func theControlAloneDecidesWithNoSessionsAtAll() {
     // With no sessions the control is the only live input, which is the whole
@@ -202,10 +158,7 @@ private func inputs(sessions: [AgentSession] = [],
 // veto's sake — `aListOfOnlyInactiveSessionsHoldsNothing` and the knob-off
 // cases would still read GREEN while asserting nothing about the predicate.
 //
-// M1 never populates `sessions`, so no other test in this file passes more
-// than one. Without this section `inputs.sessions.contains` can be narrowed to
-// `.first`, `.last` or `prefix(1).contains` and the whole suite stays green —
-// until M2 starts feeding real sessions.
+// No other test in this file passes more than one session.
 
 @Test func anActiveSessionAnywhereInTheListHolds() {
     // `.working` sits LAST. A predicate that reads only the first element
@@ -242,26 +195,6 @@ private func inputs(sessions: [AgentSession] = [],
     #expect(PowerBroker.decide(
         inputs(sessions: [session(.done), session(.failed), session(.stale)],
                intent: .auto)).idleSleepAssertion == false)
-}
-
-@Test func aWorkingSessionHoldsBesideABlockedOneWithTheKnobOff() {
-    // The knob is off, so `.awaitingInput` contributes nothing and `.working`
-    // alone carries the hold. A knob-off active set that drops `.working`
-    // decides false here.
-    #expect(PowerBroker.decide(
-        inputs(sessions: [session(.awaitingInput), session(.working)],
-               intent: .auto, blocked: false)).idleSleepAssertion == true)
-}
-
-@Test func twoBlockedSessionsHoldOnlyOnceTheKnobIsSet() {
-    // The knob wiring, read across more than one session.
-    let blocked = [session(.awaitingInput), session(.awaitingPermission)]
-    #expect(PowerBroker.decide(
-        inputs(sessions: blocked, intent: .auto, blocked: false)
-    ).idleSleepAssertion == false, "two blocked sessions held with the knob off")
-    #expect(PowerBroker.decide(
-        inputs(sessions: blocked, intent: .auto, blocked: true)
-    ).idleSleepAssertion == true, "two blocked sessions did not hold with the knob on")
 }
 
 // MARK: - The intent and the sessions on one call (§5.1, settled in M2)
@@ -461,7 +394,7 @@ private func inputs(sessions: [AgentSession] = [],
 // MARK: - The declared defaults (§4.2)
 
 @Test func powerInputsAppliesItsDocumentedDefaults() {
-    // Constructed WITHOUT holdAwakeWhileBlocked and batteryFloorPercent. The
+    // Constructed WITHOUT batteryFloorPercent. The
     // `inputs` helper above always passes both, so every other test in this
     // file is blind to what the declared defaults actually are: changing the
     // floor to 90, or the knob to true, leaves them all green. Design spec
@@ -481,15 +414,6 @@ private func inputs(sessions: [AgentSession] = [],
     #expect(atFloor.idleSleepAssertion == false)
     #expect(atFloor.suppression == .batteryFloor(percent: 15, floor: 15))
 
-    // The blocked knob defaults to off, so an attention state does not hold.
-    // `.auto`, not `.stop`: under `.stop` the veto decides this on its own and
-    // the knob is never consulted, so the check would read green for a knob
-    // that defaulted to ON.
-    #expect(PowerBroker.decide(
-        PowerInputs(sessions: [session(.awaitingPermission)], powerSource: .ac,
-                    batteryPercent: 80, userIntent: .auto)
-    ).idleSleepAssertion == false,
-            "the blocked knob must default to off")
 }
 
 @Test func theIntentDefaultsToAuto() {
@@ -509,10 +433,10 @@ private func inputs(sessions: [AgentSession] = [],
     // be the case that FOLLOWS the sessions rather than merely be spelled
     // `.auto`. An active session holds, a finished one does not.
     #expect(PowerBroker.decide(
-        PowerInputs(sessions: [session(.working)], powerSource: .ac, batteryPercent: 80)
+        PowerInputs(holds: holds([session(.working)]), powerSource: .ac, batteryPercent: 80)
     ).idleSleepAssertion == true, "the default intent did not follow an active session")
     #expect(PowerBroker.decide(
-        PowerInputs(sessions: [session(.done)], powerSource: .ac, batteryPercent: 80)
+        PowerInputs(holds: holds([session(.done)]), powerSource: .ac, batteryPercent: 80)
     ).idleSleepAssertion == false, "the default intent held for an inactive session")
 }
 
@@ -528,4 +452,25 @@ private func inputs(sessions: [AgentSession] = [],
         inputs(source: .battery, battery: 5, intent: .auto)).suppression == nil)
     #expect(PowerBroker.decide(
         inputs(source: .battery, battery: 5, intent: .stop)).suppression == nil)
+}
+
+// MARK: - A request to stay awake counts like a working session
+
+@Test(arguments: [(UserIntent.auto, 0, false), (.auto, 1, true), (.stop, 1, false), (.serve, 0, true)])
+func aLeaseHoldsUnderAutoAndNeverUnderOff(_ intent: UserIntent, _ leases: Int, _ holds: Bool) {
+    let out = PowerBroker.decide(PowerInputs(leases: leases, powerSource: .ac, batteryPercent: 80,
+                                             userIntent: intent))
+    #expect(out.idleSleepAssertion == holds)
+}
+
+@Test func aLeaseStopsAtTheFloorAndWithoutAReading() {
+    func decide(_ source: PowerSource, _ percent: Int?) -> DesiredPowerState {
+        PowerBroker.decide(PowerInputs(leases: 2, powerSource: source, batteryPercent: percent,
+                                       batteryFloorPercent: 15))
+    }
+    #expect(decide(.battery, 15).suppression == .batteryFloor(percent: 15, floor: 15))
+    #expect(!decide(.battery, 15).idleSleepAssertion)
+    #expect(decide(.battery, nil).suppression == .unknownPower)
+    #expect(!decide(.battery, nil).idleSleepAssertion)
+    #expect(decide(.battery, 16).idleSleepAssertion)
 }

@@ -4,6 +4,7 @@
 import Testing
 import Foundation
 import Darwin
+import CoffeeBarCore
 @testable import CoffeeBarPower
 
 // The demotion journal, and why it is a SECOND file rather than a second field

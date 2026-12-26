@@ -597,6 +597,10 @@ private func declaredExecutables() throws -> [String] {
         prints "\(ServingModel.lidClosedCommand)" regardless.
         """)
 
+    // The line that gives an agent the tool names this program in the bundle.
+    #expect(products.contains("coffeebar") && ControlSnippet.commandName == "coffeebar",
+            "scripts/build-app.sh bundles \(products.sorted()), without the command agents run")
+
     // A product name the manifest does not declare fails the BUILD, not this
     // check — but it fails it at release time, on the maintainer's machine,
     // after a tag. Catching a typo here costs one comparison.
@@ -624,6 +628,18 @@ private func declaredExecutables() throws -> [String] {
         the probe's path names /Applications/CoffeeBar.app/Contents/MacOS/. \
         Rename one and the other is a path that does not exist.
         """)
+}
+
+/// It said that `arm`, `report`, `revert` and `watchdog` "are not implemented yet",
+/// two releases after they had shipped.
+@Test func theContributorGuideSaysWhichVerbsNeedRoot() throws {
+    let guide = try String(contentsOf: uiPackageRoot().appending(path: "CONTRIBUTING.md"), encoding: .utf8)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    let verbs = ProbeVerb.allCases.filter(\.requiresRoot).map { "`\($0.rawValue)`" }
+    #expect(verbs.count == 5)
+    let sentence = try #require(guide.components(separatedBy: ". ").first { $0.contains("need root") })
+    for verb in verbs { #expect(sentence.contains(verb), "\(verb) is missing in: \(sentence)") }
+    #expect(!guide.contains("not implemented"))
 }
 
 @MainActor

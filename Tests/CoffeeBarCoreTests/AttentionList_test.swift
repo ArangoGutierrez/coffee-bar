@@ -5,23 +5,12 @@ import Testing
 import Foundation
 @testable import CoffeeBarCore
 
-// Two lists, one array. `rows` answers "what is waiting on me" and `working`
-// answers "what is keeping this Mac awake" — design §14, which exists because
-// the panel as first planned showed the first question only, so the session
-// actually holding the assertion appeared nowhere in a product whose whole
-// pitch is that you can see it.
-//
-// Both read the SAME `[AgentSession]` the broker reads. A second source here
-// could disagree with the decision, and a panel that disagrees with the
-// machine is worse than a panel with nothing on it.
+// The list answers "what is waiting on me". What is keeping this Mac awake is
+// `SessionHub.holds`, in `SessionHold_test`.
 //
 // Every expectation below is a literal. Asserting against
-// `SessionState.attentionStates` or `PowerBroker.activeStates` would be
-// asserting the implementation against itself: both calls are what the
-// implementation filters on, so a change to either would move the test with
-// it. `SessionHub_test.theTwoDefinitionsOfBlockedCannotDrift` pins those two
-// sets against each other; this file pins THIS code against the states named
-// in design §3.1.
+// `SessionState.attentionStates` would be asserting the implementation against
+// itself: it is what the implementation filters on.
 
 private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
@@ -29,8 +18,8 @@ private func session(_ state: SessionState,
                      id: String,
                      attentionSince: Date? = nil) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
-                 lastMessage: nil, attentionSince: attentionSince, turnCount: 0)
+                 state: state, stateEnteredAt: t0, lastEventAt: t0,
+                 attentionSince: attentionSince, turnCount: 0)
 }
 
 /// One session per state, so a filter that lets an extra state through is
@@ -121,54 +110,4 @@ private let oneOfEveryState = SessionState.allCases.map {
 
 @Test func anEmptyInputGivesAnEmptyList() {
     #expect(AttentionList.rows(from: []).isEmpty)
-}
-
-// MARK: - What is keeping the Mac awake
-
-@Test func onlyTheStatesThatHoldTheMachineAwakeCount() {
-    // Design §14, and PE finding I4 that it resolves. A `.working` session is
-    // the one holding the assertion, and the attention list above shows it
-    // nowhere — so without this the user cannot see what is keeping their Mac
-    // awake, from a product whose pitch is exactly that.
-    //
-    // `.starting` counts too. It holds the assertion just as `.working` does
-    // (`PowerBroker.activeStates`), so a count that named `.working` alone
-    // would report "0 sessions" while the machine was pinned awake.
-    let working = AttentionList.working(from: oneOfEveryState)
-
-    #expect(working.map(\.state).sorted { $0.rawValue < $1.rawValue }
-            == [SessionState.starting, SessionState.working])
-    #expect(working.count == 2)
-}
-
-@Test func aBlockedSessionIsNotCountedAsWorking() {
-    // Named bug this catches: counting every live session. A session waiting on
-    // a permission prompt does NOT hold the assertion with the shipped knob
-    // off, so "1 session working" beside "Not holding any assertion" tells the
-    // user the app is broken when it is doing exactly the right thing.
-    let working = AttentionList.working(from: [
-        session(.awaitingPermission, id: "blocked", attentionSince: t0),
-        session(.awaitingInput, id: "idle", attentionSince: t0),
-    ])
-
-    #expect(working.isEmpty)
-}
-
-@Test func theBlockedKnobAddsTheAttentionStatesToTheCount() {
-    // `holdAwakeWhileBlocked` is not reachable from the UI yet, and it defaults
-    // here to the same `false` `HoldController.evaluate` defaults to, so the
-    // two cannot disagree today. This pins the parameter so that the day it IS
-    // wired up, the count follows the assertion instead of drifting from it.
-    let sessions = [
-        session(.working, id: "busy", attentionSince: nil),
-        session(.awaitingPermission, id: "blocked", attentionSince: t0),
-    ]
-
-    #expect(AttentionList.working(from: sessions).map(\.sessionID) == ["busy"])
-    #expect(AttentionList.working(from: sessions, holdAwakeWhileBlocked: true)
-            .map(\.sessionID) == ["busy", "blocked"])
-}
-
-@Test func nothingWorkingGivesAnEmptyList() {
-    #expect(AttentionList.working(from: []).isEmpty)
 }

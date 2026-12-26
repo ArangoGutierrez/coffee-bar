@@ -12,7 +12,34 @@ enum MenuBarGlyphs {
     private static var cache: [String: NSImage] = [:]
     private static let glyphSize = NSSize(width: 16, height: 16)
 
-    static func image(named name: String) -> NSImage? {
+    /// - Parameter hasDot: whether something in the panel waits for a click.
+    static func image(named name: String, hasDot: Bool) -> NSImage? {
+        guard hasDot else { return image(named: name) }
+        if let hit = cache[name + "."] { return hit }
+        let image = image(named: name).map(dotted)
+        cache[name + "."] = image
+        return image
+    }
+
+    /// The glyph with a dot in its upper right corner, and a gap around the dot.
+    /// Shape and not colour: macOS gives a template one colour.
+    static func dotted(_ glyph: NSImage) -> NSImage {
+        let image = NSImage(size: glyph.size, flipped: false) { rect in
+            glyph.draw(in: rect)
+            let dot = NSRect(x: rect.maxX - 5, y: rect.maxY - 5, width: 5, height: 5)
+            NSGraphicsContext.current?.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1, dy: -1)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "coffee-bar has an offer"
+        return image
+    }
+
+    private static func image(named name: String) -> NSImage? {
         if let hit = cache[name] { return hit }
         guard let resources = Bundle.main.resourcePath else { return nil }
 

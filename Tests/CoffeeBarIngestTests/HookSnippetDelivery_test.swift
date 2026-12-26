@@ -209,7 +209,7 @@ func everyCommandTheSnippetPastesDeliversItsEvent(_ tool: AgentTool) throws {
     try requireReady(listener)
 
     let found = try commands(in: tool)
-    let expectedCount = tool == .cursor ? 7 : 5
+    let expectedCount = try #require([.claudeCode: 11, .codex: 5, .cursor: 7][tool])
     #expect(found.count == expectedCount,
             "\(tool) snippet holds \(found.count) commands, expected \(expectedCount)")
 

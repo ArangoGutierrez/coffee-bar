@@ -17,12 +17,11 @@ import Foundation
 /// `AppLayerBoundary_test.swift` is the other half of the pair: it fails if the
 /// view stops applying the bound. A value with no reader is not a fix.
 
-@Test func aWaitingRowIsFourCaptionLinesTall() {
+@Test func aWaitingRowIsTwoCaptionLinesTall() {
     // The measurement everything below rests on.
     //
-    // A row draws three Text views: the repository name (`.caption`), the state
-    // (`.caption2`), and the last message (`.caption2`, `lineLimit(2)`). That is
-    // four text lines at worst, with two intra-row gaps between the three views.
+    // A row draws two Text views: the name (`.caption`) and the state
+    // (`.caption2`), with one intra-row gap between them.
     //
     // On macOS both styles resolve to the 10pt system font, whose default line
     // height measures 13.0pt:
@@ -31,50 +30,38 @@ import Foundation
     //         for: NSFont.preferredFont(forTextStyle: .caption1))
     //
     // printed 13.0 for `.caption1` and for `.caption2` on macOS 26.5 at the
-    // default text size. So a worst-case row is 4 * 13 + 2 * 2 = 56pt.
+    // default text size. So a row is 2 * 13 + 2 = 28pt.
     //
     // Named bug: somebody rewrites the arithmetic around a guessed row height —
-    // 20pt "because captions are small" — and the bound then clips the third row
+    // 20pt "because captions are small" — and the bound then clips the last row
     // in half. A half-row is worse than no row: it reads as a rendering fault.
-    #expect(AttentionListView.maximumRowHeight == 56, """
-        a worst-case waiting row is 4 caption lines of 13pt plus 2 gaps of 2pt, \
-        which is 56pt. \(AttentionListView.maximumRowHeight) says the row \
+    #expect(AttentionListView.maximumRowHeight == 28, """
+        a waiting row is 2 caption lines of 13pt plus 1 gap of 2pt, \
+        which is 28pt. \(AttentionListView.maximumRowHeight) says the row \
         arithmetic no longer describes what a row draws.
         """)
 }
 
-@Test func theWaitingListShowsThreeFullRowsAndThenScrolls() {
-    // The defect this whole change exists for: with roughly twelve sessions
-    // waiting, the list grew without bound and pushed the battery reading, the
-    // version line and the legal link off the bottom of the screen. Unbounded,
-    // twelve worst-case rows are 12 * 56 + 11 * 8 = 760pt of list alone.
+@Test func theWaitingListShowsFiveFullRowsAndThenScrolls() {
+    // The defect this exists for: with roughly twelve sessions waiting, the list
+    // grew without bound and pushed the battery reading, the version line and
+    // the legal link off the bottom of the screen.
     //
-    // Three rows is the choice. The arithmetic, derived here rather than copied
-    // from the implementation: three worst-case rows plus the two 8pt gaps
-    // between them is 3 * 56 + 2 * 8 = 184pt. A fourth row would need
-    // 4 * 56 + 3 * 8 = 248pt.
+    // Five rows and the four 8pt gaps between them are 5 * 28 + 4 * 8 = 172pt. A
+    // sixth row would need 6 * 28 + 5 * 8 = 208pt. The list was 184pt tall while
+    // a row could carry a two-line message, so it takes no more than it did.
     //
-    // Two named bugs, one at each end:
-    //
-    //   * below 184 the third row is clipped, so the bound would advertise three
-    //     rows and draw two and a half;
-    //   * at 248 or above a fourth row fits, and every row added to the bound is
-    //     56pt the footer loses. The bound is also the only thing standing
-    //     between this panel and the defect, so `.infinity` — which compiles,
-    //     keeps the scroll container in place, and restores the defect whole —
-    //     has to fail here. A range does that; an inequality on one side would
-    //     not.
-    #expect(AttentionListView.visibleRowCount == 3, """
-        the list is bounded at \(AttentionListView.visibleRowCount) rows. Three \
-        is the shipped decision; raising it gives the footer back to the list.
+    // Below 172 the fifth row is clipped. At 208 a sixth fits, and so does
+    // `.infinity`, which compiles, keeps the scroll container in place and
+    // restores the defect whole.
+    #expect(AttentionListView.visibleRowCount == 5)
+    #expect(AttentionListView.maximumListHeight >= 172, """
+        the bound is \(AttentionListView.maximumListHeight)pt, under the 172pt \
+        that five rows need, so the fifth row draws clipped.
         """)
-    #expect(AttentionListView.maximumListHeight >= 184, """
-        the bound is \(AttentionListView.maximumListHeight)pt, under the 184pt \
-        that three worst-case rows need, so the third row draws clipped.
-        """)
-    #expect(AttentionListView.maximumListHeight < 248, """
+    #expect(AttentionListView.maximumListHeight < 208, """
         the bound is \(AttentionListView.maximumListHeight)pt, which is room for \
-        a fourth row (248pt) or more. The panel is 260pt wide and already dense; \
+        a sixth row (208pt) or more. The panel is 260pt wide and already dense; \
         the list may not take the footer back.
         """)
 }
@@ -87,10 +74,10 @@ import Foundation
     //
     // Named bug: somebody tunes the bound by opening the row spacing up instead,
     // which changes what every row looks like and leaves the arithmetic in
-    // `aWaitingRowIsFourCaptionLinesTall` describing a row that no longer
+    // `aWaitingRowIsTwoCaptionLinesTall` describing a row that no longer
     // exists.
     #expect(AttentionListView.rowSpacing == 8,
-            "the gap between waiting rows changed; the bound no longer shows 3 rows")
+            "the gap between waiting rows changed; the bound no longer shows 5 rows")
     #expect(AttentionListView.lineSpacing == 2,
             "the gap inside a waiting row changed; the row height arithmetic is stale")
 }

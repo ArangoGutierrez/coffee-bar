@@ -11,6 +11,9 @@ public enum HookHealthStatus: Equatable, Sendable {
     /// telling the user to paste entries that are already there is how a
     /// settings file gets clobbered.
     case unreadable
+    /// The Claude Code plugin is on and does not find the app, so its hooks send
+    /// nothing.
+    case strandedPlugin
 }
 
 /// Checks that the user's Claude Code settings still point at our socket.
@@ -33,9 +36,8 @@ public enum HookHealth {
 
     /// The events `SessionHub` acts on, for **Claude Code**.
     ///
-    /// `PreCompact` is excluded because the hub maps it to nothing. `SessionEnd`
-    /// is excluded because design §10.4 leaves it open. `UserPromptSubmit` is
-    /// excluded because no Claude Code payload for it was ever captured.
+    /// `PreCompact` is excluded because the hub maps it to nothing, and
+    /// `Interrupt` is in `advisedEvents(for:)`.
     ///
     /// Already sorted, and `Tests/CoffeeBarCoreTests/HookHealth_test.swift`
     /// pins that. `status(ofSettings:)` filters this array and a filter
@@ -45,20 +47,54 @@ public enum HookHealth {
     /// and `SiteClaims_test` check the documented hook block against it. The
     /// documented block IS the Claude Code one. `requiredEvents(for:)` is the
     /// general form, and a test pins the two together.
-    public static let requiredEvents = ["PermissionDenied", "PostToolUse",
-                                        "PreToolUse", "SessionStart", "Stop"]
+    public static let requiredEvents = [
+        "Notification", "PermissionDenied", "PostToolUse", "PostToolUseFailure",
+        "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure",
+        "UserPromptSubmit",
+    ]
 
-    /// The events that take `"matcher": "*"`, and the only ones that may.
+    /// The events the snippet wires and the check never demands.
     ///
-    /// `docs/QUICKSTART.md` "the other three take no matcher" is the contract:
-    /// the two tool events carry one and the other three carry none. Both
-    /// directions are enforced, because accepting a matcher on a lifecycle event
-    /// reports a file healthy that the tool runs nothing from — the same failure
-    /// as #55 pointing the other way.
+    /// Claude Code knows `Interrupt` from `interruptNeedsVersion` on, and an older
+    /// one opens with a warning about an event it does not know. A fault on the
+    /// panel would then have no way to clear, so its absence costs the user a
+    /// shorter limit on a silent call and nothing else.
+    public static func advisedEvents(for tool: AgentTool) -> [String] {
+        switch tool {
+        case .claudeCode: return ["Interrupt"]
+        case .codex, .cursor, .activityBridge: return []
+        }
+    }
+
+    /// The first Claude Code that sends `Interrupt`.
+    public static let interruptNeedsVersion = "2.1.335"
+
+    /// The events that take a `matcher`, and the only ones that may.
+    ///
+    /// `docs/QUICKSTART.md` states the same split. Both directions are enforced,
+    /// because accepting a matcher on a lifecycle event reports a file healthy
+    /// that the tool runs nothing from: the same failure as #55 pointing the
+    /// other way. `HookSnippet` writes from this set and this type reads by it.
     ///
     /// Cursor is absent deliberately. Its shape is `.flat` and has no matcher
     /// level, so no Cursor event ever reaches this set.
-    private static let matcherEvents: Set<String> = ["PreToolUse", "PostToolUse"]
+    static let matcherEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
+
+    /// Whether a `Notification` group with this `matcher` runs for `kind`.
+    ///
+    /// The one lifecycle event whose matcher selects something this app needs, so
+    /// a group with one is judged by what it lets through. The snippet writes
+    /// none. As in Claude Code, a plain word list is compared whole and anything
+    /// else is a regular expression.
+    private static func passes(_ matcher: Any?, _ kind: NotificationKind) -> Bool {
+        guard let matcher, !(matcher is NSNull) else { return true }
+        guard let pattern = matcher as? String else { return false }
+        if pattern.isEmpty || pattern == "*" { return true }
+        if pattern.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "|") }) {
+            return pattern.split(separator: "|").contains { $0 == kind.rawValue }
+        }
+        return kind.rawValue.range(of: pattern, options: .regularExpression) != nil
+    }
 
     /// The hook entries `tool` needs wired, or `nil` when there is no advisory.
     ///
@@ -70,9 +106,8 @@ public enum HookHealth {
     /// The two lists differ even though Claude Code and Codex share one event
     /// vocabulary, and the differences are the measurement, not a preference:
     ///
-    /// - `PermissionDenied` is Claude Code only. No Codex capture recorded one.
-    /// - `UserPromptSubmit` is Codex only. Claude Code sends it, but no Claude
-    ///   Code payload for it was ever captured.
+    /// - `PermissionDenied`, `Notification`, `PostToolUseFailure`, `SessionEnd` and
+    ///   `StopFailure` are Claude Code only. No Codex capture recorded one.
     ///
     /// **`nil` is not `[]`.** Every tool has an advisory today, but the return
     /// stays optional because those are different claims: an empty list would
@@ -148,16 +183,20 @@ public enum HookHealth {
     /// do to clear it.
     public static let shimCommandName = "coffeebar-hook"
 
+    /// `coffeebar hook`, which does the same. The path in front of it may be
+    /// quoted, and then the quote ends between the two words.
+    private static let commandHook = ["", "\"", "'"].map { "coffeebar\($0) hook" }
+
     /// Every string that identifies an installed command as coffee-bar's.
     ///
-    /// Two routes to one socket, so two markers. Both are SPECIFIC: one carries
-    /// a directory as well as a file name, the other is a binary name this
-    /// project owns. A marker widened to `curl`, to `--unix-socket`, to `hook`
+    /// Three routes to one socket. Each marker is SPECIFIC: one carries a
+    /// directory as well as a file name, the others are names this project
+    /// owns. A marker widened to `curl`, to `--unix-socket`, to `hook`
     /// or to `coffee` would match another tool's command, and three checks
     /// refuse exactly that — `anEntryPointingSomewhereElseDoesNotCount`,
     /// `anotherToolsFlatCursorEntryDoesNotCount` and
     /// `noMarkerIsLooseEnoughToMatchAnotherToolsCommand`.
-    public static let commandMarkers = [commandMarker, shimCommandName]
+    public static let commandMarkers = [commandMarker, shimCommandName] + commandHook
 
     /// Reads a Claude Code settings file's bytes, or `nil` when there were none.
     ///
@@ -172,8 +211,8 @@ public enum HookHealth {
     /// `nil` — `aToolWithAnAdvisoryAlwaysReachesAVerdict` holds that. `??` is
     /// the safe direction anyway: a tool with nothing to check must never report
     /// `.wired`.
-    public static func status(ofSettings data: Data?) -> HookHealthStatus {
-        status(of: data, for: .claudeCode) ?? .unreadable
+    public static func status(ofSettings data: Data?, pluginFindsApp: Bool = true) -> HookHealthStatus {
+        status(of: data, for: .claudeCode, pluginFindsApp: pluginFindsApp) ?? .unreadable
     }
 
     /// What `tool`'s hook file says, or `nil` when that tool has no advisory.
@@ -187,10 +226,20 @@ public enum HookHealth {
     /// Pure, and it never throws. All three files are user-editable, so every
     /// malformed shape has to reach a verdict rather than an error the panel
     /// would have to handle.
-    public static func status(of data: Data?, for tool: AgentTool) -> HookHealthStatus? {
+    ///
+    /// - Parameter pluginFindsApp: whether the plugin would find the app. The
+    ///   plugin drops every event in silence when it does not.
+    public static func status(of data: Data?, for tool: AgentTool, pluginFindsApp: Bool = true) -> HookHealthStatus? {
         guard let required = requiredEvents(for: tool) else { return nil }
         guard let data, let root = decodeObject(data) else { return .unreadable }
 
+        let status = statusOfHooks(in: root, for: tool, required: required)
+        guard tool == .claudeCode, hasPlugin(root), status != .wired else { return status }
+        return pluginFindsApp ? .wired : .strandedPlugin
+    }
+
+    private static func statusOfHooks(in root: [String: Any], for tool: AgentTool,
+                                      required: [String]) -> HookHealthStatus {
         // A readable hook file with no `hooks` key simply has no entries. That
         // is MISSING, not unreadable: the user can fix it by pasting, and
         // telling them the file is broken would send them somewhere else.
@@ -203,11 +252,35 @@ public enum HookHealth {
         return missing.isEmpty ? .wired : .missing(missing)
     }
 
+    /// Whether Claude Code would tell coffee-bar that the user stopped a call.
+    ///
+    /// Without that entry a call ended with Esc looks the same as a long build,
+    /// so `SessionHub` trusts an open call for less time.
+    ///
+    /// `nil` when the file is absent or not JSON. That says nothing about the
+    /// entry: a file is both for a moment while another program rewrites it.
+    public static func reportsInterrupts(inSettings data: Data?) -> Bool? {
+        guard let data, let root = decodeObject(data) else { return nil }
+        if hasPlugin(root) { return true }
+        guard let hooks = root["hooks"] as? [String: Any] else { return false }
+        let event = HookEventKind.interrupt.rawValue
+        return isWired(hooks[event], event: event, nesting: nesting(of: .claudeCode))
+    }
+
+    /// Whether these Claude Code settings have our plugin on. It wires every event,
+    /// from a file of its own.
+    ///
+    /// Only an install for the user is in this file. One for a single project is in
+    /// that project's settings, where this app does not look.
+    private static func hasPlugin(_ settings: [String: Any]) -> Bool {
+        (settings["enabledPlugins"] as? [String: Any])?[ControlSnippet.pluginID] as? Bool == true
+    }
+
     /// The parsed top level, or `nil` when the bytes are not a JSON object.
     ///
     /// A top-level array or string parses as JSON and is still not a settings
     /// file, so it reports unreadable rather than sending the user to paste
-    /// five hooks into a file that is not theirs to fix.
+    /// hooks into a file that is not theirs to fix.
     private static func decodeObject(_ data: Data) -> [String: Any]? {
         guard let parsed = try? JSONSerialization.jsonObject(with: data) else { return nil }
         return parsed as? [String: Any]
@@ -263,10 +336,15 @@ public enum HookHealth {
 
         switch nesting {
         case .nested:
-            for group in entries {
-                guard let commands = group["hooks"] as? [[String: Any]] else { continue }
-                guard commands.contains(where: { isOurCommand($0["command"]) }) else { continue }
-
+            let ours = entries.filter { group in
+                (group["hooks"] as? [[String: Any]])?.contains { isOurCommand($0["command"]) } == true
+            }
+            if event == HookEventKind.notification.rawValue {
+                return NotificationKind.allCases.allSatisfy { kind in
+                    ours.contains { passes($0["matcher"], kind) }
+                }
+            }
+            for group in ours {
                 // The key this function ignored until #55. The old loop bound
                 // its variable to the name `matcher` and never read the key of
                 // that name, so a tool-event group with none passed exactly as
