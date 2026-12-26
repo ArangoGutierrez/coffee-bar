@@ -54,6 +54,13 @@ public enum HookShim {
     /// ever and took the whole run with it.
     public static let totalTimeout: TimeInterval = 1.0
 
+    /// How long the ANSWER gets once the event is written, out of `total`.
+    ///
+    /// A quarter. The event is delivered by then, and all the answer can add is a
+    /// line in the agent's log. An app that hangs would cost the agent the whole
+    /// budget twice per tool call for it.
+    public static func answerTimeout(of total: TimeInterval) -> TimeInterval { total / 4 }
+
     /// The environment variable that may change the budget above, in seconds.
     ///
     /// **What it can and cannot do, so the next reader need not re-derive it.**

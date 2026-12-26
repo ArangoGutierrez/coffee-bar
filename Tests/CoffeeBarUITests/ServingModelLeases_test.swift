@@ -52,11 +52,13 @@ private final class Processes: ProcessInspecting, @unchecked Sendable {
     /// Processes that run as somebody else. The kernel says that they are there
     /// and not when they started.
     var foreign: Set<pid_t> = []
+    func processTable() -> ProcessTable { ProcessTable([.init(pid: 41, parent: 1, path: "/x/builder")]) }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard foreign.contains(pid) || running[pid] != nil else { return nil }
         return ProcSnapshot(pid: pid, uid: 0, ppid: 1, pgid: pid, name: "x", flags: 0)
     }
     func identity(of pid: pid_t) -> ProcIdentity? { running[pid] }
+    func coalition(of pid: pid_t) -> String? { nil }
 }
 
 private struct Machine: MachineReading {
@@ -66,19 +68,43 @@ private struct Machine: MachineReading {
     func lidCausesSleep() -> Bool? { true }
 }
 
-private final class Clock: @unchecked Sendable { var now: TimeInterval = 10_000 }
+/// Two apps that the user listed, and what they are asked.
+private final class Desk: RunningApplicationsProviding, AppControlling, QuitAppsStoring, @unchecked Sendable {
+    let music = RunningApp(id: "com.example.music", name: "Music", pid: 70)
+    let builder = RunningApp(id: "com.example.builder", name: "Builder", pid: 41)
+    var front: pid_t?
+    var closed: Set<pid_t> = []
+    func runningApplications() -> [RunningApp] { [music, builder].filter { !closed.contains($0.pid) } }
+    func frontmostApplicationPID() -> pid_t? { front }
+    func quit(_ app: RunningApp) { closed.insert(app.pid) }
+    func open(_ app: QuitApp) {}
+    func name(of id: String) -> String? { nil }
+    func load() -> [QuitApp] { [] }
+    func save(_ apps: [QuitApp]) throws {}
+}
+
+private final class Clock: @unchecked Sendable {
+    var now: TimeInterval = 10_000
+    /// How much of `now` the Mac slept through.
+    private(set) var slept: TimeInterval = 0
+    func sleep(_ seconds: TimeInterval) { now += seconds; slept += seconds }
+}
 
 @MainActor private final class Bench {
     let reader = Reader(), holder = Holder(), listener = Listener(), settings = Settings()
-    let clock = Clock(), processes = Processes()
-    let model: ServingModel
+    let clock = Clock(), processes = Processes(), desk = Desk()
+    let room: MakeRoom, model: ServingModel
 
     init() {
         let clock = clock
+        settings.setStringArray([desk.music.id, desk.builder.id], forKey: SettingsKey.listedApplications)
+        room = MakeRoom(applications: desk, control: desk, processes: processes, store: desk, settings: settings,
+                        wakeful: { [] }, now: { clock.now }, date: { Date(timeIntervalSince1970: clock.now) },
+                        pause: {})
         model = ServingModel(holder: holder, reader: reader, health: Hooks(), settings: settings,
                              listener: listener, now: { Date(timeIntervalSince1970: clock.now) },
-                             monotonicNow: { clock.now }, awakeNow: { clock.now },
-                             processes: processes, machine: Machine())
+                             monotonicNow: { clock.now }, awakeNow: { clock.now - clock.slept },
+                             room: room, processes: processes, machine: Machine())
     }
 
     var status: IngestStatus { model.ingestStatus(version: "test") }
@@ -227,6 +253,26 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.model.refresh()
     #expect(!bench.model.isServing)
     #expect(bench.status.leases.isEmpty)
+}
+
+@Test @MainActor func theTimeOfARequestRunsWhileTheMacSleeps() throws {
+    // Named bug this catches: on the clock that stops with the Mac, a request goes
+    // on past the time that its caller and the panel were told.
+    let bench = Bench()
+    _ = bench.model.answer(try ask(for: 600))
+    bench.clock.sleep(540)
+    #expect(bench.status.leases.map(\.secondsLeft) == [60])
+    bench.clock.sleep(60)
+    bench.model.refresh()
+    #expect(!bench.model.isServing)
+    #expect(bench.status.leases.isEmpty)
+
+    _ = bench.model.answer(try ask("b"))
+    bench.model.revokeLease("b")
+    bench.clock.sleep(3_540)
+    #expect(bench.model.answer(try ask("c")) == .refused(.paused, seconds: 60))
+    bench.clock.sleep(60)
+    #expect(bench.model.answer(try ask("c")) == .granted(id: "c", seconds: 600, lidCausesSleep: true))
 }
 
 @Test @MainActor func anExtensionIsAnsweredWithTheTimeThatIsLeft() throws {
@@ -431,4 +477,84 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.model.refresh()
     #expect(bench.model.requestsPaused == nil)
     #expect(bench.status.requestsPausedFor == nil)
+}
+
+// MARK: - Room for the work
+
+@Test @MainActor func theOfferNeedsAnAgentThatWorksOrAsked() throws {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 600
+    bench.model.refresh()
+    #expect(bench.room.offer == nil, "nobody needs the memory")
+    #expect(bench.status.appsToQuit == nil && !bench.model.hasOffer)
+    bench.work()
+    #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+    #expect(bench.status.appsToQuit == 2 && bench.model.hasOffer)
+    bench.model.ingest(from: .claudeCode, hook("Stop"))
+    #expect(bench.room.offer == nil)
+    _ = bench.model.answer(try ask())
+    #expect(bench.room.offer == .quit([bench.desk.music, bench.desk.builder]))
+}
+
+@Test @MainActor func theIconAlsoShowsTheOfferToOpenTheAppsAgain() async {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 600
+    bench.work()
+    await bench.room.quit()?.value
+    #expect(!bench.model.hasOffer, "the agent works, and nothing waits for a click")
+    bench.model.ingest(from: .claudeCode, hook("Stop"))
+    bench.clock.now += 300
+    bench.model.refresh()
+    #expect(bench.model.hasOffer)
+    #expect(bench.status.appsToQuit == nil, "an agent has nothing to ask the user for")
+}
+
+@Test @MainActor func anAppWhoseWorkAnAgentAskedForIsNotOffered() throws {
+    let bench = Bench()
+    bench.processes.running = [41: alive]
+    bench.model.refresh()
+    bench.clock.now += 600
+    _ = bench.model.answer(try ask(pid: 41))
+    #expect(bench.room.offer == .quit([bench.desk.music]))
+}
+
+@Test @MainActor func goingToAnAppTakesItOutOfTheOffer() {
+    let bench = Bench()
+    bench.model.refresh()
+    bench.clock.now += 599
+    bench.model.applicationCameToFront(bench.desk.music.pid)
+    bench.clock.now += 1
+    bench.work()
+    #expect(bench.room.offer == .quit([bench.desk.builder]))
+}
+
+@MainActor
+@Test func aConversationThatGoesOnElsewhereLeavesNoWorkOfAKilledAgent() {
+    // Named bug this catches: the agent is killed inside a long call, and the
+    // conversation is opened again before the next tick. The new process says
+    // nothing about the call, so the Mac was held for it for hours.
+    let bench = Bench()
+    let first = ProcIdentity(pid: 41, startedAtSeconds: 5, startedAtMicroseconds: 6)
+    let next = ProcIdentity(pid: 42, startedAtSeconds: 9, startedAtMicroseconds: 6)
+    func event(_ name: String, from process: ProcIdentity, call: String? = nil) -> HookEvent {
+        var event = HookEvent(hookEventName: name, sessionID: "s", toolUseID: call)
+        event.process = process
+        return event
+    }
+    bench.processes.running = [41: first]
+    bench.model.ingest(from: .claudeCode, event("UserPromptSubmit", from: first))
+    bench.model.ingest(from: .claudeCode, event("PreToolUse", from: first, call: "build"))
+    #expect(bench.model.isServing)
+
+    // Both run: the first one keeps its work.
+    bench.processes.running = [41: first, 42: next]
+    bench.model.ingest(from: .claudeCode, event("SessionStart", from: next))
+    #expect(bench.model.isServing)
+
+    bench.processes.running = [42: next]
+    bench.model.ingest(from: .claudeCode, event("SessionStart", from: next))
+    #expect(!bench.model.isServing)
+    #expect(bench.model.sessions.first?.process == next)
 }

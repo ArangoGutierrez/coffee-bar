@@ -19,11 +19,14 @@ The screen still sleeps on its normal schedule.
   docs/QUICKSTART.md. Before adding a second status claim anywhere, change this
   one instead.
 -->
-**Status: v0.3.0 is released as a signed, notarised DMG, and the Homebrew tap
-now builds v0.3.0 from source. That source build is ad-hoc signed, so the app
+**Status: v0.3.1 is released as a signed, notarised DMG, and the Homebrew tap
+builds v0.3.1 from source. That source build is ad-hoc signed, so the app
 cannot register the privileged helper: lid-closed mode is armed by the command
-route below instead.**
-See [Building](docs/BUILDING.md).
+route below instead.** See [Building](docs/BUILDING.md).
+
+**This page describes `main`, which is on its way to v0.4.0.** v0.3.1 does less:
+read [its own page](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/README.md)
+if that is the version you have.
 
 ## Quick start
 
@@ -55,12 +58,13 @@ local activity bridge. A timed manual hold is available for other apps.
   survive a restart.
 - A 30-minute manual hold for apps without task hooks.
 - A battery floor: at or below 15% on battery, it releases its holds and asks
-  the installed helper to restore its lid setting, in every Serving position. If
-  nobody has used the Mac for 5 minutes, it shows a window with a 60-second
-  countdown and then asks macOS to sleep, even if other apps hold wake
-  assertions. A key press or a pointer move cancels it. macOS can refuse the
-  request; the panel reports failures.
-- Missing battery data releases Coffee Bar's holds until valid data returns.
+  the installed helper to restore its lid setting, in every Serving position. In
+  Auto and On, if nobody has used the Mac for 5 minutes, it then shows a window
+  with a 60-second countdown and asks macOS to sleep, even if other apps hold
+  wake assertions. A key press or a pointer move cancels it, and a switch in
+  Preferences turns it off. macOS can refuse the request; the panel reports
+  failures.
+- When the battery cannot be read for longer than a minute, it releases its holds.
 - [A plugin for Claude Code](docs/QUICKSTART.md#2-wire-the-claude-code-hooks) that
   one command installs, and hook setup for Codex CLI and Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;
@@ -84,6 +88,11 @@ local activity bridge. A timed manual hold is available for other apps.
   closing the lid stops the work. The answer carries no session identity, no
   working directory and no message text. It does carry the reasons that agents
   gave for their requests, as they wrote them.
+- [Makes room](docs/QUICKSTART.md#optional-make-room-for-the-agents) when memory
+  runs low while an agent works: it offers to quit apps that you listed and are not
+  using, and to open them again afterwards. Nothing quits without your click, and
+  nothing is forced. On battery it can slow the same apps down instead. The list is
+  empty until you fill it, and no request to coffee-bar can read it.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: a quick start at the first launch, and
@@ -112,7 +121,9 @@ your password because `sudo` does.
   **Arm lid-closed mode** button in the Preferences window, under Power. coffee-bar
   asks macOS to install a small privileged helper, and **macOS runs that helper,
   not coffee-bar.** The app process never elevates: it takes no credentials and
-  runs no interpreter as root.
+  runs no interpreter as root. In v0.3.0 and v0.3.1 the button says that it failed
+  while the Mac stays awake:
+  [what to do with those](docs/QUICKSTART.md#on-an-unsigned-build).
 - **Approval is yours, and nothing prompts you for it.** macOS files the helper
   away switched off, and you turn it on under System Settings → General → Login
   Items & Extensions. On this route there is no dialog to accept and **no
@@ -126,16 +137,16 @@ your password because `sudo` does.
   Preferences, the `sudo` command the window prints carries the same number, and
   24 hours is the ceiling either way. A root process still holding the setting
   after whatever armed it has gone is the failure that ceiling exists to bound.
-- **On an unsigned build the button is disabled.** A Homebrew install is
+- **On an unsigned build the button copies the command.** A Homebrew install is
   unsigned by design: the formula compiles the source on your machine, so the
   bundle carries no team identifier and macOS has nothing to pin a helper to.
   Those builds arm the mode with `sudo coffee-bar-probe arm`, the route it has
   always had. That route is **not deprecated**.
 
 coffee-bar tells you the mode is armed at the moment you arm it from the
-Preferences window. It cannot answer that question afterwards — the journal
-belongs to root and the app runs as you — so the probe's own `report` verb is
-what answers it later.
+Preferences window. Later, `coffeebar status` says whether closing the lid puts
+the Mac to sleep. Off does not end the mode:
+**End lid-closed mode** in the same window does, or the probe's `revert`.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
 

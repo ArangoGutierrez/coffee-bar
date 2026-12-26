@@ -69,7 +69,7 @@ public struct TokenLedger: Equatable, Sendable {
 
     /// Any process of this user can invent model and repository names, so a day
     /// has room for this many rows. What comes after is counted under `other`.
-    private static let mostRows = 400
+    static let mostRows = 400
     private static let mostBatteryRows = 100
     private static let overflowModel = "other"
 
@@ -106,6 +106,9 @@ public struct TokenLedger: Equatable, Sendable {
     }
 
     private var tokens: [Key: Int] = [:]
+    /// How many rows of `tokens` each day has. `add` asks for every new name, and
+    /// anybody who can send counts can invent names.
+    private var rowsOn: [Day: Int] = [:]
     private var percents: [BatteryKey: Double] = [:]
 
     public init() {}
@@ -137,11 +140,16 @@ public struct TokenLedger: Equatable, Sendable {
         guard sample.count > 0 else { return }
         var key = Key(day: day, tool: sample.tool, repository: repository.flatMap(PrintableName.cut),
                       model: sample.model, source: sample.source, kind: sample.kind)
-        if tokens[key] == nil, tokens.keys.count(where: { $0.day == day }) >= Self.mostRows {
+        if tokens[key] == nil, rowsOn[day, default: 0] >= Self.mostRows {
             key = Key(day: day, tool: sample.tool, repository: nil,
                       model: Self.overflowModel, source: nil, kind: sample.kind)
         }
-        tokens[key] = Self.sum(tokens[key] ?? 0, sample.count)
+        count(sample.count, in: key)
+    }
+
+    private mutating func count(_ more: Int, in key: Key) {
+        if tokens[key] == nil { rowsOn[key.day, default: 0] += 1 }
+        tokens[key] = Self.sum(tokens[key] ?? 0, more)
     }
 
     /// `percent` of a full battery.
@@ -163,6 +171,7 @@ public struct TokenLedger: Equatable, Sendable {
     public mutating func prune(today: Day) {
         let first = Self.firstDay(today: today)
         tokens = tokens.filter { $0.key.day >= first }
+        rowsOn = rowsOn.filter { $0.key >= first }
         percents = percents.filter { $0.key.day >= first }
     }
 
@@ -237,7 +246,7 @@ extension TokenLedger: Codable {
             guard row.tokens > 0 else { throw TokenLedgerError.invalid }
             let key = Key(day: row.day, tool: row.tool, repository: row.repository, model: row.model,
                           source: row.source, kind: row.kind)
-            tokens[key] = Self.sum(tokens[key] ?? 0, row.tokens)
+            count(row.tokens, in: key)
         }
         for row in try container.decode([BatteryRow].self, forKey: .battery) {
             guard row.percent > 0, row.percent.isFinite else { throw TokenLedgerError.invalid }

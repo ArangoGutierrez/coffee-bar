@@ -132,6 +132,8 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Another process that an event named since. The second event from it makes
     /// it `process`.
     public internal(set) var otherProcess: ProcIdentity?
+    /// The process that worked last.
+    var newestProcess: ProcIdentity?
     public internal(set) var state: SessionState
     public internal(set) var stateEnteredAt: Date
     public internal(set) var lastEventAt: Date
@@ -156,6 +158,12 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// A turn that ends in an error or with Esc lists no tasks, so the number
     /// left from the turn before may count work that is over.
     public internal(set) var backgroundIsGuess: Bool
+
+    /// Whether the last turn has ended and no prompt has started another.
+    ///
+    /// The state cannot say it: a subagent in the background goes on calling
+    /// tools after the turn, and that reads as work.
+    var turnIsOver = false
 
     /// When a permission prompt appeared, while a call it may belong to is still
     /// open. Same clock as `lastEventAwake`.

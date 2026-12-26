@@ -104,6 +104,10 @@ enum Words {
         }
         lines.append(power(status.power))
         lines.append(room(status.heavyWork))
+        if let count = status.appsToQuit {
+            lines.append("In its menu, coffee-bar offers the user to quit "
+                + (count == 1 ? "an app that is" : "\(count) apps that are") + " not in use. Only the user can do that.")
+        }
         lines.append("Agents: \(status.working) working, \(status.attention) waiting for the user.")
         if !status.leases.isEmpty {
             // One agent wrote them and every other one reads them here.

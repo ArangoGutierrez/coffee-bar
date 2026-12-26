@@ -10,11 +10,18 @@ public struct PowerReading: Equatable, Sendable {
     public let source: PowerSource
     /// `nil` where the machine reports no battery, such as a desktop.
     public let percent: Int?
+    /// It was read earlier and stands in for one that failed. Good enough to go on
+    /// with what runs, and not to start something: a charger may be connected since.
+    public let isRemembered: Bool
 
-    public init(source: PowerSource, percent: Int?) {
+    public init(source: PowerSource, percent: Int?, isRemembered: Bool = false) {
         self.source = source
         self.percent = percent
+        self.isRemembered = isRemembered
     }
+
+    /// Whether it says what the Mac runs on, and on battery how much is left.
+    public var isKnown: Bool { source == .ac || (source == .battery && percent != nil) }
 }
 
 /// Injection seam: the app depends on this, tests supply a fake.

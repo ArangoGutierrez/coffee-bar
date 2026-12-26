@@ -494,6 +494,23 @@ private func session(_ state: SessionState) -> AgentSession {
     #expect(c.cancelledServe == nil, "a refusal from an earlier episode replayed onto a later one")
 }
 
+@Test(arguments: [(PowerSource.battery, 80 as Int?), (.ac, nil)])
+func aCancelFromUnreadablePowerEndsWithTheNextGoodReading(source: PowerSource, percent: Int?) {
+    // Named bug this catches: the record outlived the reading that made it, and
+    // hours later the floor blamed "your On click" for its own refusal.
+    var c = HoldController()
+    c.userToggled(to: .serve)
+    _ = c.evaluate(powerSource: .unknown, batteryPercent: nil)
+    _ = c.evaluate(powerSource: .battery, batteryPercent: nil)
+    #expect(c.cancelledServe == .refused(returnedTo: .auto), "still unreadable, so still the reason")
+
+    _ = c.evaluate(powerSource: source, batteryPercent: percent)
+    #expect(c.cancelledServe == nil)
+    _ = c.evaluate(powerSource: .battery, batteryPercent: 14, holds: holds([session(.working)]))
+    #expect(c.lastSuppression == .batteryFloor(percent: 14, floor: 15))
+    #expect(c.cancelledServe == nil)
+}
+
 @Test func aRefusalUnderOneFloorDiesWhenTheFloorMoves() {
     // The record belongs to the suppression that PRODUCED it, so the rule that
     // ends its life has to read that suppression — not the one this same call is

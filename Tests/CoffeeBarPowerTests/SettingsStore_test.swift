@@ -14,25 +14,55 @@ import CoffeeBarCore
 /// previous run left behind — so it would pass on a machine where the feature
 /// was broken and the key happened to be set by hand.
 ///
-/// Each check owns a suite named after a fresh UUID and removes the persistent
-/// domain on the way out, so no two runs and no two checks can see each other.
+/// Each check owns a suite in a fresh folder and removes the folder on the way
+/// out, so no two runs and no two checks can see each other.
 @Suite(.serialized)
 struct SettingsStoreTests {
 
     /// A store over a private suite, plus the domain name so the check can
     /// build a SECOND store over the same storage.
-    private func throwawaySuite() throws -> (name: String, defaults: UserDefaults) {
-        let name = "coffee-bar-settings-test-\(UUID().uuidString)"
+    private struct ThrowawaySuite {
+        let name: String
+        let defaults: UserDefaults
+
+        func remove() {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: URL(filePath: name).deletingLastPathComponent())
+        }
+    }
+
+    /// A path as the name keeps the file of the suite out of the preferences of
+    /// whoever runs this. macOS never deletes one there, not even an empty one.
+    private func throwawaySuite() throws -> ThrowawaySuite {
+        let id = "coffee-bar-settings-test-\(UUID().uuidString)"
+        let folder = FileManager.default.temporaryDirectory.appending(path: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = folder.appending(path: id).path
         let defaults = try #require(UserDefaults(suiteName: name),
                                     "UserDefaults refused the suite \(name)")
-        return (name, defaults)
+        return ThrowawaySuite(name: name, defaults: defaults)
+    }
+
+    @Test func aThrowawaySuiteLeavesNothingInThePreferencesFolder() throws {
+        let suite = try throwawaySuite()
+        suite.defaults.set(true, forKey: "written")
+        _ = suite.defaults.synchronize()
+        let own = URL(filePath: suite.name)
+        #expect(FileManager.default.fileExists(atPath: suite.name + ".plist"), "nothing was written")
+        suite.remove()
+
+        // An empty domain still has a file, and a run of this suite makes dozens.
+        let preferences = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Preferences")
+        let left = try FileManager.default.contentsOfDirectory(atPath: preferences.path)
+        #expect(left.filter { $0.contains(own.lastPathComponent) } == [])
+        #expect(!FileManager.default.fileExists(atPath: own.deletingLastPathComponent().path))
     }
 
     // MARK: - Unset is not false
 
     @Test func anUnreadKeyAnswersNilRatherThanFalse() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         // Named bug this catches, and it is the reason these return optionals:
@@ -47,7 +77,7 @@ struct SettingsStoreTests {
 
     @Test func anExplicitFalseIsNotTheSameAsUnset() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.bool(forKey: SettingsKey.holdDisplayAwake) == nil)
@@ -63,7 +93,7 @@ struct SettingsStoreTests {
 
     @Test func aBoolReadsBackAsItWasWritten() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         store.setBool(true, forKey: SettingsKey.holdDisplayAwake)
@@ -75,7 +105,7 @@ struct SettingsStoreTests {
 
     @Test func anIntegerReadsBackAsItWasWritten() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         // The store is a KEY-VALUE store and not a display-only flag, because
@@ -87,7 +117,7 @@ struct SettingsStoreTests {
 
     @Test func twoKeysDoNotOverwriteEachOther() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         store.setBool(true, forKey: SettingsKey.holdDisplayAwake)
@@ -101,7 +131,7 @@ struct SettingsStoreTests {
 
     @Test func aSettingWrittenByOneStoreIsReadByTheNextOne() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
 
         UserDefaultsSettingsStore(defaults: suite.defaults)
             .setBool(true, forKey: SettingsKey.holdDisplayAwake)
@@ -118,7 +148,7 @@ struct SettingsStoreTests {
 
     @Test func theSettingLandsInThePersistentDomainAndNotInAVolatileOne() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
 
         UserDefaultsSettingsStore(defaults: suite.defaults)
             .setBool(true, forKey: SettingsKey.holdDisplayAwake)
@@ -228,7 +258,7 @@ struct SettingsStoreTests {
         // the watchdog's first tick — lid-closed mode would appear to do nothing
         // at all for every user who never opened Preferences.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.integer(forKey: SettingsKey.lidClosedHoldSeconds) == nil)
@@ -237,6 +267,19 @@ struct SettingsStoreTests {
         // rather than about a key this store cannot hold.
         store.setInteger(3_600, forKey: SettingsKey.lidClosedHoldSeconds)
         #expect(store.integer(forKey: SettingsKey.lidClosedHoldSeconds) == 3_600)
+    }
+
+    @Test(arguments: [("NO", false), ("YES", true), ("0", false), ("1", true), ("maybe", false)])
+    func aSwitchWrittenAsTextIsStillASwitch(text: String, isOn: Bool) throws {
+        // Named bug this catches: `defaults write … sleepsAtFloor NO` without `-bool`
+        // stores text. That read as "never set", and never set is ON for this one.
+        let suite = try throwawaySuite()
+        defer { suite.remove() }
+        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
+        suite.defaults.set(text, forKey: SettingsKey.sleepsAtFloor)
+        #expect(store.bool(forKey: SettingsKey.sleepsAtFloor) == isOn)
+        suite.defaults.set(["YES"], forKey: SettingsKey.sleepsAtFloor)
+        #expect(store.bool(forKey: SettingsKey.sleepsAtFloor) == false)
     }
 
     @Test func anUnsetQuietOthersSwitchIsOffAndNotOn() throws {
@@ -248,7 +291,7 @@ struct SettingsStoreTests {
         // for a user who never asked, which is the failure both opt-ins exist to
         // prevent.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.bool(forKey: SettingsKey.quietEverythingElse) == nil)
@@ -259,7 +302,7 @@ struct SettingsStoreTests {
         // store over the same storage is what a restart looks like, and an
         // in-memory-only setting would pass a same-store read-back.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         UserDefaultsSettingsStore(defaults: suite.defaults)
             .setBool(true, forKey: SettingsKey.quietEverythingElse)
 
@@ -274,7 +317,7 @@ struct SettingsStoreTests {
         // on the machine would become eligible for throttling, with no user
         // having asked for any of it.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.stringArray(forKey: SettingsKey.demotableProcessNames) == nil)
@@ -286,7 +329,7 @@ struct SettingsStoreTests {
         // next. A second store over the same storage is what a restart looks
         // like, and an in-memory-only setting would pass a same-store read-back.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         store.setStringArray(["Xcode", "node"], forKey: SettingsKey.demotableProcessNames)
@@ -302,7 +345,7 @@ struct SettingsStoreTests {
         // a preference file it does not control. Empty is the safe answer,
         // because empty demotes nothing.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         suite.defaults.set("Xcode", forKey: SettingsKey.demotableProcessNames)
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
@@ -316,7 +359,7 @@ struct SettingsStoreTests {
         // `contains` do the same work twice and, worse, would let the count of
         // the demotable set disagree with the number of processes it names.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         store.setStringArray(["node", "node", "Xcode"], forKey: SettingsKey.demotableProcessNames)
@@ -353,7 +396,7 @@ struct SettingsStoreTests {
         // the first-run user the advisory exists for. Issue #52's wizard has to
         // tell the same two apart to know whom to show itself to.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.stringArray(forKey: SettingsKey.agentTools) == nil)
@@ -373,7 +416,7 @@ struct SettingsStoreTests {
         // in-memory-only selection would pass a same-store read-back — after
         // which every relaunch would silently assume again.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         UserDefaultsSettingsStore(defaults: suite.defaults)
             .setSelectedAgentTools([.cursor, .codex])
 
@@ -387,7 +430,7 @@ struct SettingsStoreTests {
         // watching their preferences file — or a `defaults read` in a bug report
         // — sees a change where nothing changed.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         store.setSelectedAgentTools([.cursor, .claudeCode, .codex])
@@ -405,7 +448,7 @@ struct SettingsStoreTests {
         // selection would silently re-enable the assumption for a user who HAD
         // chosen.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         suite.defaults.set(["codex", "windsurf"], forKey: SettingsKey.agentTools)
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
@@ -418,7 +461,7 @@ struct SettingsStoreTests {
         // `anUnsetSelectionIsNilAndNotAnEmptyChoice` gives: `[]` is a user
         // asking for silence, and nothing about a malformed value says that.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         suite.defaults.set("codex", forKey: SettingsKey.agentTools)
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
@@ -461,7 +504,7 @@ struct SettingsStoreTests {
         // their preferences resets the three answers; this key going with them
         // is what brings back the page that asks for them again.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.bool(forKey: SettingsKey.quickStartCompleted) == nil)
@@ -594,7 +637,7 @@ struct SettingsStoreTests {
         // answers: the window would tell a user who has never checked that
         // coffee-bar last checked in 1970.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.integer(forKey: SettingsKey.lastUpdateCheck) == nil)
@@ -642,7 +685,7 @@ struct SettingsStoreTests {
 
     @Test func aStandingPositionReadsBackFromTheRealStore() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.standingPosition() == .auto)
@@ -663,7 +706,7 @@ struct SettingsStoreTests {
         // never opened Preferences, which is the one thing design §6 forbids
         // outright.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
 
         #expect(store.bool(forKey: SettingsKey.launchAtLogin) == nil)
@@ -684,7 +727,7 @@ struct SettingsStoreTests {
         // gets to the acceptance criterion: the setting has to outlive the
         // process, because the artifact it governs is read at the next boot.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
 
         UserDefaultsSettingsStore(defaults: suite.defaults)
             .setBool(true, forKey: SettingsKey.launchAtLogin)
@@ -708,7 +751,7 @@ struct SettingsStoreTests {
 
     @Test func codexIsNotCountedUntilItIsAskedFor() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
         #expect(store.codexTap() == nil)
 
@@ -726,7 +769,7 @@ struct SettingsStoreTests {
         // Named bug this catches: a token that leaked still working after the
         // user turned the port off and on to be rid of it.
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
         let first = store.turnCodexTapOn()
         store.turnCodexTapOff()
@@ -737,7 +780,7 @@ struct SettingsStoreTests {
 
     @Test func aPortThatCannotBeUsedIsNotStored() throws {
         let suite = try throwawaySuite()
-        defer { suite.defaults.removePersistentDomain(forName: suite.name) }
+        defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
         let token = store.turnCodexTapOn().token
         #expect(store.setCodexPort(9000))

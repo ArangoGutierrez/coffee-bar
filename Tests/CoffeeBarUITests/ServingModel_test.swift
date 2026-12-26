@@ -1441,8 +1441,35 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .auto, "the I4 fix must still return the control to the standing position")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
+        """)
+}
+
+@MainActor
+@Test func aTimedHoldIsNotOfferedOverOneThatHasNoEnd() {
+    // Named bug this catches: "Hold for 30 minutes" under On. A click that reads
+    // like more ended an open hold half an hour later.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), settings: FakeSettings())
+    #expect(model.offersManualHold)
+    model.intent = .serve
+    #expect(!model.offersManualHold)
+    model.intent = .stop
+    #expect(model.offersManualHold)
+}
+
+@MainActor
+@Test func unreadablePowerSaysWhatItDidToTheControl() {
+    // Named bug this catches: "coffee-bar released its hold" over a click that
+    // never held anything, and not a word about the control that moved.
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .unknown, percent: nil),
+                             health: fixtureHealth(), settings: FakeSettings())
+    model.intent = .serve
+    #expect(model.intent == .auto)
+    #expect(model.suppressionAdvisory == """
+        coffee-bar cannot read the battery, so it holds nothing now. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1522,7 +1549,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Auto.
+        the hold you asked for, so the control is back on Auto.
         """)
 }
 
@@ -1551,7 +1578,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .stop, "the veto survives a released hold")
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Off.
+        the hold you asked for, so the control is back on Off.
         """)
 }
 
@@ -1582,8 +1609,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.suppressionAdvisory?.contains("released the hold") == false,
             "claims a hold was released when none was ever taken: \(model.suppressionAdvisory ?? "nil")")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1622,8 +1649,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.suppressionAdvisory?.contains("released the hold") == false,
             "credits .auto's hold to a click that never held: \(model.suppressionAdvisory ?? "nil")")
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1648,8 +1675,8 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """)
 }
 
@@ -1671,8 +1698,8 @@ private struct DisagreeingHealth: HookHealthProviding {
 
     #expect(model.intent == .stop)
     #expect(model.suppressionAdvisory == """
-        At 15% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Off.
+        At 15% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Off.
         """)
 }
 
@@ -1705,8 +1732,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     model.intent = .serve
 
     let refusal = """
-        At 14% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 14% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """
     #expect(model.suppressionAdvisory == refusal, "precondition: the refusal reached the panel")
 
@@ -1742,8 +1769,8 @@ private struct DisagreeingHealth: HookHealthProviding {
     model.intent = .serve
 
     let refusal = """
-        At 15% — coffee-bar does not hold at or below 15%. Your On click was \
-        refused, so the control is back on Auto.
+        At 15% — coffee-bar does not hold at or below 15%. The hold you \
+        asked for was refused, so the control is back on Auto.
         """
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == refusal)
@@ -1827,7 +1854,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(model.intent == .auto)
     #expect(model.suppressionAdvisory == """
         At 14% — coffee-bar does not hold at or below 15%. coffee-bar released \
-        the hold from your On click, so the control is back on Auto.
+        the hold you asked for, so the control is back on Auto.
         """)
 }
 
@@ -3288,7 +3315,7 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
                            monotonicNow: armedAtMonotonic + 10,
                            lastHeartbeat: now,
                            isBootEvaluation: false, thermal: .nominal,
-                           batteryPercent: percent, onBattery: true),
+                           batteryPercent: percent, onBattery: true, powerReadingKnown: true),
             policy: .default) == .revert(.batteryFloor)
     }
     // The HIGHEST charge that still reverts is the floor. `PowerBroker` and
