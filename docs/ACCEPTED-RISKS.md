@@ -116,8 +116,9 @@ named and nothing else, and `nothingInTheAppForcesAnotherAppToQuit` that no app 
   API error. Only `Stop` lists background tasks, and neither turn sends one. The input
   of a tool call says it too, and coffee-bar does not read what a tool was asked.
 - A tool call of a conversation that is opened, or closed, in a second terminal
-  meanwhile. Both terminals report the same session, and the start or the end of the
-  one is taken for that of the other until the first sends its next event.
+  meanwhile, when the hooks are the pasted `curl` lines. Those do not say which
+  process they come from, so the start or the end of the one is taken for that of the
+  other until the first sends its next event. The plugin and `coffeebar hook` say it.
 - A tool call approved from a phone, once it has been silent for 15 minutes. No
   hook reports an approval, and there was no input on this Mac to suggest one.
 - Any call that was open when coffee-bar restarted. Sessions are kept in memory
