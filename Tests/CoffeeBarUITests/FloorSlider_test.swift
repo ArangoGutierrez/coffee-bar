@@ -131,6 +131,7 @@ private func uiCode(_ name: String) throws -> String {
     let warning = "\(Int(FloorSleepGate.warningLength)) seconds"
     for sentence in [ServingModel.floorSleepNote, ServingModel.quickStartFloorQuestion] {
         #expect(sentence.contains(idle) && sentence.contains(warning), "\(sentence)")
+        #expect(sentence.contains("In Auto and On") && sentence.contains("another app"), "\(sentence)")
     }
 
     // Beside the controls it is about, and under both, for the reason
@@ -141,6 +142,12 @@ private func uiCode(_ name: String) throws -> String {
     let hold = try #require(prefs.range(of: "LidClosedHold.permitted"))
     let note = try #require(prefs.range(of: "ServingModel.floorSleepNote"))
     #expect(hold.upperBound < note.lowerBound)
+
+    // The switch sits on the sentence that says what it switches.
+    let toggle = "Toggle(ServingModel.floorSleepLabel, isOn: $model.sleepsAtFloor)"
+    #expect(braceDepth(atFirst: toggle, in: prefs) == braceDepth(atFirst: "Text(\"Power\")", in: prefs))
+    let control = try #require(prefs.range(of: toggle))
+    #expect(hold.upperBound < control.lowerBound && control.upperBound < note.lowerBound)
 }
 
 @Test func theFloorSliderIsDrawnUnconditionally() throws {

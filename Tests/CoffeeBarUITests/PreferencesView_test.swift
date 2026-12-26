@@ -1114,6 +1114,10 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
         the arm branch shows the reply without asking the Mac. A helper of 0.3.x \
         arms and is not heard, and the window then says that nothing happened.
         """)
+    #expect(parts.closure.contains("ifletrefusal=model.lidHoldRefusal(){helperStatus=refusalreturn}"), """
+        the arm branch does not ask whether the hold could last, so below the \
+        floor the window promises hours that end within minutes.
+        """)
     #expect(parts.closure.contains("case.copyCommand(letcommand):"), """
         the button's closure does not bind the command out of the action, so \
         whatever it copies is a second spelling built in this View.

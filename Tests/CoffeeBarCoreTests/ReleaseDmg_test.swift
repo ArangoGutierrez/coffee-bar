@@ -180,6 +180,32 @@ private func makeFixtureApp(at root: URL) throws {
     """.write(to: root.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
 }
 
+/// An `hdiutil` that is busy the first time an image is to be ejected, in a folder
+/// for `PATH`. Everything else goes to the real one.
+///
+/// Named bug: on a GitHub runner the script stopped with `couldn't eject "disk5" -
+/// Resource busy`. The first image is refused as it is. The second has left its
+/// mountpoint by then, so only its device can still be ejected.
+private func makeBusyHdiutil(in folder: URL) throws -> (path: String, tries: URL) {
+    let bin = folder.appending(path: "bin"), tries = folder.appending(path: "tries")
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let tool = bin.appending(path: "hdiutil")
+    try """
+    #!/bin/bash
+    [ "$1 ${3:-}" = "detach " ] || exec /usr/bin/hdiutil "$@"
+    echo "$2" >> "\(tries.path)"
+    case "$(grep -c . "\(tries.path)")" in
+        1) ;;
+        3) /usr/sbin/diskutil unmountDisk "$2" >/dev/null 2>&1 || /sbin/umount "$2" ;;
+        *) exec /usr/bin/hdiutil "$@" ;;
+    esac
+    echo 'hdiutil: couldn'"'"'t eject "disk5" - Resource busy' >&2
+    exit 16
+    """.write(to: tool, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+    return (bin.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"), tries)
+}
+
 /// What one run of the script made from the fixture, with the volume mounted.
 private struct ProducedImage: Sendable {
     let dmg: URL
@@ -213,13 +239,17 @@ private struct WithProducedImage: SuiteTrait, TestScoping {
         try makeFixtureApp(at: app)
 
         let out = tmp.appending(path: "dist")
+        let busy = try makeBusyHdiutil(in: tmp)
         let made = try run([releaseDmgScript().path],
-                           env: ["SIGN_IDENTITY": "-",
+                           env: ["PATH": busy.path,
+                                 "SIGN_IDENTITY": "-",
                                  "NOTARIZE": "0",
                                  "APP_SRC": app.path,
                                  "OUT_DIR": out.path,
                                  "VERSION": "9.9.9"])
         try #require(made.rc == 0, "release-dmg.sh exited \(made.rc):\n\(made.out)")
+        let tries = try String(contentsOf: busy.tries, encoding: .utf8).split(separator: "\n")
+        try #require(tries.count == 4, "each of the two images is refused once: \(tries)")
 
         let dmg = out.appending(path: "coffee-bar-9.9.9.dmg")
         try #require(FileManager.default.fileExists(atPath: dmg.path),
@@ -504,6 +534,31 @@ struct ReleaseFromItsTagTests {
         #expect(refusals(made.out) == ["error: APP_SRC names an app built earlier; a release builds its own"],
                 "\(made.out)")
         #expect(made.rc == 1)
+    }
+
+    /// Anything but 1 would skip the tag, the notarisation and the staple.
+    @Test(arguments: ["true", "yes", "2", " 1"])
+    func aSwitchThatIsNeitherOnNorOffIsRefused(_ value: String) throws {
+        let made = try release(notarise: value)
+        #expect(refusals(made.out) == ["error: NOTARIZE is 1 for a release or 0 for a candidate, not \"\(value)\""],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A candidate has the file name of the release. A release that stops halfway must
+    /// not leave it there to be uploaded.
+    @Test func theImageOfAnEarlierRunIsGoneBeforeTheBuild() throws {
+        var image: URL?
+        let made = try release(build: "ls \"$(dirname \"$0\")/../build/dist\"; exit 1") { root in
+            let folder = root.appending(path: "build/dist")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "coffee-bar-9.9.9.dmg")
+            try "a candidate".write(to: file, atomically: true, encoding: .utf8)
+            image = file
+        }
+        #expect(image != nil && made.out.contains(Self.reached), "\(made.out)")
+        #expect(!made.out.contains("coffee-bar-9.9.9.dmg"), "\(made.out)")
     }
 
     /// Acceptance runs on an image like this, before there is a tag.

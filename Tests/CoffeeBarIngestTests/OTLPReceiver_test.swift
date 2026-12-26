@@ -454,6 +454,39 @@ private func started(_ receiver: UnixOTLPReceiver, _ received: Received = Receiv
     #expect(count.ended == 1)
 }
 
+@Test(arguments: [NWListener.State.failed(.posix(.ENETDOWN)), .waiting(.posix(.ENETDOWN))])
+func aListenerThatFailsLaterIsNotReadyAndCanBeStartedAgain(state: NWListener.State) throws {
+    // Named bug this catches: the socket file outlives its listener, and only the
+    // file was asked. So the app went on saying that it listens, and an agent's
+    // work held nothing.
+    let sandbox = SocketSandbox()
+    defer { sandbox.remove() }
+    let socket = PrivateSocket(path: sandbox.path, maximumConnections: 4)
+    defer { socket.stop() }
+    final class Heard: @unchecked Sendable { var ready: [Bool] = [] }
+    let heard = Heard()
+    func start() throws {
+        try socket.start(onConnection: { $0.cancel() }, onRefused: { $0.cancel() },
+                         onChange: { heard.ready.append(socket.isReady) })
+    }
+    try start()
+    pump(until: { socket.isReady })
+    #expect(heard.ready == [true])
+
+    // No test can make macOS fail a listener, so this calls what macOS calls.
+    let handler = try #require(socket.listener?.stateUpdateHandler)
+    handler(state)
+    #expect(!socket.isReady)
+    #expect(heard.ready == [true, false])
+    // It is over, so what it says later is not about the next one.
+    handler(state)
+    #expect(heard.ready == [true, false])
+
+    try start()
+    pump(until: { socket.isReady })
+    #expect(heard.ready == [true, false, true])
+}
+
 @Test func nothingMoreIsReadFromAClientThatDoesNotTakeItsAnswers() throws {
     // Named bug this catches: small frames that each want an answer, from a
     // client that reads none. The answers waited in memory, 80 MB a second.

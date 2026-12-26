@@ -78,16 +78,11 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
     public func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
         do {
             reply(try armService.arm(ttlSeconds: ttlSeconds), nil)
-        } catch ArmError.sleepNotRestored(let reason, let retrying) {
-            reply(0, """
-                Lid-closed mode did not start: \(reason). \
-                \(ArmError.restoreNotice(retrying: retrying))
-                """)
         } catch {
             // 0 rather than the requested value: a caller that read the seconds
             // without checking the message must not be handed a number that
             // reads like a granted hold.
-            reply(0, "\(error)")
+            reply(0, "Lid-closed mode did not start: \(error).")
         }
     }
 

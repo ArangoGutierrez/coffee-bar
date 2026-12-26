@@ -36,6 +36,12 @@ KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-coffeebar-app}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Every check below asks for exactly 1, so another way to say yes would skip them all.
+case "${NOTARIZE}" in
+    0|1) ;;
+    *) die "NOTARIZE is 1 for a release or 0 for a candidate, not \"${NOTARIZE}\"" ;;
+esac
+
 # Git sets these for its hooks, and they win over `git -C`: every question below would be
 # answered about the repository of the hook.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -87,6 +93,11 @@ if [ "${NOTARIZE}" = "1" ]; then
     echo "==> ${TAG}, commit ${TAGGED}"
 fi
 
+# A candidate has the file name of the release. A run that stops halfway leaves no image
+# of an earlier one behind to be taken for its own.
+DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
+rm -f "${DMG}"
+
 # --- staging, and a trap that cannot leave a volume mounted ------------------
 #
 # Run-scoped, because a fixed basename lets an earlier run's artifact be picked
@@ -102,10 +113,35 @@ MNT="${WORK}/mnt"
 # followed by " (" rather than a space, and $TMPDIR resolves through /private, so
 # the printed path does not match the one we hold.
 cleanup() {
-    hdiutil detach "${MNT}" -force >/dev/null 2>&1 || true
+    hdiutil detach "${DEV:-${MNT}}" -force >/dev/null 2>&1 || true
     rm -rf "${WORK}"
 }
+# The device of the image that is attached now, empty when none is. A device number is
+# given to the next disk that comes, so it is forgotten as soon as the image is ejected.
+DEV=""
 trap cleanup EXIT
+
+# attach IMAGE [OPTION...]: at ${MNT}.
+attach() {
+    DEV="$(hdiutil attach "$@" -nobrowse -mountpoint "${MNT}" \
+        | awk '/^\/dev\// && !d { d = $1 } END { print d }')"
+    [ -n "${DEV}" ]
+}
+
+# Spotlight or another reader can hold a fresh volume for a moment, and `hdiutil` gives
+# up at once: "couldn't eject - Resource busy". The volume has left its mountpoint by
+# then, so only the device can be ejected at the next try. Without -force, which could
+# lose what was written last.
+detach() {
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if hdiutil detach "${DEV}" >/dev/null; then
+            DEV=""
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
 
 # --- 1. the bundle ----------------------------------------------------------
 if [ -n "${APP_SRC:-}" ]; then
@@ -215,25 +251,22 @@ hdiutil create -volname "${VOLNAME}" -srcfolder "${STAGE}" -ov -format UDRW "${R
     || die "hdiutil create failed"
 
 mkdir -p "${MNT}"
-hdiutil attach "${RW}" -nobrowse -mountpoint "${MNT}" >/dev/null || die "cannot attach ${RW}"
+attach "${RW}" || die "cannot attach ${RW}"
 # Absolute paths: these two live in /usr/bin and are easy to shadow.
 /usr/bin/SetFile -a C "${MNT}" || die "cannot set the custom-icon flag"
 /usr/bin/GetFileInfo "${MNT}" | grep -q "avbstC" \
     || die "the custom-icon flag did not take on the staged volume"
-hdiutil detach "${MNT}" >/dev/null || die "cannot detach ${MNT}"
+detach || die "cannot detach ${MNT}"
 
 mkdir -p "${OUT_DIR}"
-DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
-rm -f "${DMG}"
 hdiutil convert "${RW}" -format UDZO -o "${DMG}" >/dev/null || die "hdiutil convert failed"
 
 # The flag surviving `convert` is the whole point of the dance above. Verify it
 # on the ARTIFACT, not on the staging tree.
-hdiutil attach "${DMG}" -readonly -nobrowse -mountpoint "${MNT}" >/dev/null \
-    || die "cannot attach the converted image"
+attach "${DMG}" -readonly || die "cannot attach the converted image"
 /usr/bin/GetFileInfo "${MNT}" | grep -q "avbstC" \
     || die "the custom-icon flag did not survive the UDZO convert"
-hdiutil detach "${MNT}" >/dev/null || die "cannot detach the converted image"
+detach || die "cannot detach the converted image"
 
 # --- 5. sign the image ------------------------------------------------------
 codesign --force ${TS_FLAG} --sign "${SIGN_IDENTITY}" "${DMG}" || die "cannot sign ${DMG}"

@@ -64,7 +64,8 @@ public struct FloorSleepWarning: Equatable, Sendable {
     /// The window opens by itself and has no title bar, so this says whose it is.
     /// The second sentence is true because `FloorSleepGate` reads input during the
     /// countdown too.
-    public static let explanation = "coffee-bar sleeps this Mac at its battery floor. "
+    public static let explanation = "coffee-bar sleeps this Mac at its battery floor, "
+        + "also when another app keeps it awake. "
         + "Press a key or move the pointer to cancel."
 }
 

@@ -241,3 +241,20 @@ private func runningTasks(_ json: String) throws -> Int {
         try JSONDecoder().decode(HookEvent.self, from: raw)
     }
 }
+
+@Test func aNameThatIsFarTooLongIsNotKept() throws {
+    // Named bug this catches: both were kept as they came, for every session of
+    // the life of the app, and a body may have 1 MiB.
+    func event(session: String, folder: String) throws -> HookEvent {
+        let body = ["hook_event_name": "Stop", "session_id": session, "cwd": folder]
+        return try JSONDecoder().decode(HookEvent.self, from: JSONEncoder().encode(body))
+    }
+    let longest = String(repeating: "s", count: HookEvent.longestSessionID)
+    #expect(try event(session: longest, folder: "/src").sessionID == longest)
+    #expect(throws: DecodingError.self) { try event(session: longest + "s", folder: "/src") }
+
+    // The folder is only shown, so a turn still ends without it.
+    let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
+    #expect(try event(session: "s", folder: deep).cwd == deep)
+    #expect(try event(session: "s", folder: deep + "d").cwd == nil)
+}

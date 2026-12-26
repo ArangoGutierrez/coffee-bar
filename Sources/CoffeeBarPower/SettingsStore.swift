@@ -31,6 +31,12 @@ public enum SettingsKey {
     /// string itself.
     public static let batteryFloorPercent = "batteryFloorPercent"
 
+    /// Whether the battery floor also puts an idle Mac to sleep.
+    ///
+    /// Absent by default, and the default is `true`: a laptop that was left alone
+    /// is the one that drains.
+    public static let sleepsAtFloor = "sleepsAtFloor"
+
     /// The process names the user opted in to E-core demotion (issue #14).
     ///
     /// Absent by default, and the default is EMPTY. Absent is not "everything"

@@ -239,12 +239,12 @@ decision reads it.</p>
 
 <p>On battery, at or below 15%, coffee-bar does not hold. That is where the floor ships, and it outranks an explicit On, because the floor is a safety limit on the machine rather than a veto on one control position.</p>
 
-<p>At the battery floor coffee-bar also puts the Mac to sleep, but only when nobody is
+<p>At the battery floor coffee-bar also puts the Mac to sleep, in Auto and On, but only when nobody is
 there. After 5 minutes without a key press or a pointer move it shows a 60-second
 countdown, and then it asks macOS to sleep, even if another app keeps the Mac awake.
 A key press or a pointer move cancels that, and a button in the window puts it off for
-15 minutes. This applies in Off, Auto and On. macOS can refuse, and then the panel says
-so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
+15 minutes. Off leaves the Mac alone, and a switch beside the floor in Preferences turns
+that sleep off in every position. macOS can refuse, and then the panel says so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
 helper is installed.</p>
 
 <p>At or below is exact. The decision suppresses the hold when the charge is
@@ -354,8 +354,9 @@ a helper that is still holding a setting would leave the setting changed with
 nothing left to put it back. If the hold cannot be ended, the removal stops and
 says so rather than carrying on and hoping.</p>
 
-<p>Choosing Off does not end the hold, and neither does quitting coffee-bar. Before you
-put a closed Mac into a bag, remove the helper, or ask <code>coffeebar status</code>
+<p>Choosing Off does not end the hold, and neither does quitting coffee-bar.
+<strong>End lid-closed mode</strong> in the same window does, and leaves the helper for
+the next time. Before you put a closed Mac into a bag, end the mode, or ask <code>coffeebar status</code>
 whether closing the lid puts it to sleep.</p>
 
 <h3>How long a hold lasts</h3>

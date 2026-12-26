@@ -69,6 +69,14 @@ public enum SessionHub {
         } ?? updated.endIndex
         let isCopy = index < updated.endIndex && isSecondStart(transition, of: updated[index], at: moment)
         let left = transition.takesBackground && !isCopy ? takeBackground(of: tool, from: &updated, at: moment) : nil
+        if index < updated.endIndex, isAnotherWindow(event, by: transition, than: updated[index]) {
+            // It brings its own background work along and changes nothing else.
+            if let left {
+                updated[index].backgroundTasks += left.tasks
+                updated[index].backgroundIsGuess = updated[index].backgroundIsGuess || left.isGuess
+            }
+            return compacted(updated)
+        }
         if index < updated.endIndex {
             updated[index] = advance(updated[index], with: event, by: transition, at: moment)
         } else {
@@ -79,6 +87,19 @@ public enum SessionHub {
             updated[index].backgroundIsGuess = left.isGuess
         }
         return compacted(updated)
+    }
+
+    /// Whether `event` opens or closes a conversation that another process works
+    /// in, as `claude --resume` in a second window does.
+    ///
+    /// Only that process can say that its work is over, so the event is not even
+    /// noted: an idle second window must not vouch for a call of the first one.
+    private static func isAnotherWindow(_ event: HookEvent, by transition: Transition,
+                                        than session: AgentSession) -> Bool {
+        guard transition.state == .starting || transition.state == .done,
+              !session.state.isOver, session.processIsConfirmed,
+              let process = event.process else { return false }
+        return process != session.process
     }
 
     /// Whether this is the second copy of a start. It must not drop the work that
@@ -142,7 +163,11 @@ public enum SessionHub {
         var backgroundTasks: Int?
         /// The new half of a change of session.
         var takesBackground = false
+        /// It ends a turn whose own end was lost, and says nothing about one that
+        /// ended before.
+        var isReminder = false
         var prompt: Prompt = .unchanged
+        var startsTurn = false
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -182,7 +207,7 @@ public enum SessionHub {
                 : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
                              takesBackground: event.sessionSwitch != nil)
         case .userPromptSubmit:
-            return Transition(state: .working, calls: .clears)
+            return Transition(state: .working, calls: .clears, startsTurn: true)
         case .preToolUse:
             return Transition(state: .working, calls: .opens)
         case .postToolUse, .postToolUseFailure, .permissionDenied:
@@ -203,7 +228,7 @@ public enum SessionHub {
                                   spares: SessionState.underWay.subtracting([.awaitingPermission]),
                                   prompt: .answered)
             case .idlePrompt:
-                return Transition(state: .awaitingInput, calls: .clears)
+                return Transition(state: .awaitingInput, calls: .clears, isReminder: true)
             case nil:
                 return nil
             }
@@ -253,7 +278,8 @@ public enum SessionHub {
         session.lastEventAt = moment.date
         session.lastEventAwake = moment.awake
         let isCopy = isSecondStart(transition, of: before, at: moment)
-        if before.state.isOver || (state == .starting && !isCopy) {
+        let startsAfresh = before.state.isOver || (state == .starting && !isCopy)
+        if startsAfresh {
             // It came back, and maybe in another process.
             (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
         }
@@ -278,7 +304,12 @@ public enum SessionHub {
             if state == .awaitingInput { session.turnCount += 1 }
         }
 
-        switch transition.calls {
+        // What is open then belongs to a subagent, and the count was reported.
+        let isLate = transition.isReminder && before.turnIsOver
+        if startsAfresh || transition.startsTurn { session.turnIsOver = false }
+        if transition.state == .awaitingInput { session.turnIsOver = true }
+
+        switch isLate ? .unchanged : transition.calls {
         case .unchanged: break
         case .opens:
             if let id = event.toolUseID, session.openCalls.count < openCallLimit {
@@ -290,7 +321,7 @@ public enum SessionHub {
         if let running = transition.backgroundTasks, !isCopy {
             session.backgroundTasks = running
             session.backgroundIsGuess = false
-        } else if changed, state == .awaitingInput, session.backgroundTasks > 0 {
+        } else if changed, !isLate, state == .awaitingInput, session.backgroundTasks > 0 {
             // A turn ended and did not say what it left running.
             session.backgroundIsGuess = true
         }

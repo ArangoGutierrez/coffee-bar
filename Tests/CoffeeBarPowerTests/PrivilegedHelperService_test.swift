@@ -199,7 +199,36 @@ private func armAndWait(_ service: LidClosedHelperService,
     #expect(sentence.contains("Sleep is still disabled"))
     #expect(!sentence.contains("sleepNotRestored"))
     // What stopped the arm, and not the refusal that came after it.
-    #expect(sentence.contains("displayStayedAwake"))
+    #expect(sentence.contains("the display stayed lit"))
+}
+
+@Test func aSecondClickOnArmReadsThatTheModeIsOn() throws {
+    // Named bug this catches: the window replaced "armed for 4 hours" with the
+    // bare word `alreadyArmed`, over a hold that was still there.
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), notifier: CapturingNotifier())
+    #expect(armAndWait(service, seconds: 3600).error == nil)
+    let second = armAndWait(service, seconds: 60)
+    #expect(second.granted == 0)
+    #expect(second.error == "Lid-closed mode did not start: it is on already. End it first to change its time.")
+}
+
+@Test func noReasonOfTheHelperIsANameFromTheSource() {
+    let reasons: [any Error] = [
+        ArmError.alreadyArmed, ArmError.unknownBootIdentity, ArmError.displayStayedAwake,
+        ArmError.journalPathRefused(.corrupt("x")), ArmError.journalVanished,
+        ArmError.sleepNotRestored("why", retrying: true),
+        JournalTransactionError.busy, JournalTransactionError.unsafeLock, JournalTransactionError.system(EIO),
+    ]
+    for reason in reasons {
+        let line = "\(reason)"
+        #expect(line.contains(" "), "\(line)")
+        // A sentence around it adds the full stop.
+        #expect(!line.hasSuffix("."), "\(line)")
+        for name in ["alreadyArmed", "unknownBootIdentity", "displayStayedAwake", "journalPathRefused",
+                     "journalVanished", "sleepNotRestored", "unsafeLock", "system("] {
+            #expect(!line.contains(name), "\(line)")
+        }
+    }
 }
 
 @Test func theRegisteredJobArmsWhereTheLaunchdInstallerCouldNot() throws {

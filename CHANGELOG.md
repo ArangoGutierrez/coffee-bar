@@ -71,10 +71,12 @@ want that.
 ### Changed
 
 - **At the battery floor coffee-bar can put the Mac to sleep.** It releases what it
-  holds at once, in every mode, and asks its helper to end a lid-closed hold. If
-  nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then
-  asks macOS to sleep. A key press or a pointer move cancels it. Battery data that
-  is missing or makes no sense ends the holds as well.
+  holds at once, in every mode, and asks its helper to end a lid-closed hold. In Auto
+  and On, if nobody has used the Mac for 5 minutes, it shows a 60-second countdown and
+  then asks macOS to sleep, even if another app keeps the Mac awake. A key press or a
+  pointer move cancels it. Off never does this, and a switch in Preferences turns it
+  off.
+- Battery data that is missing or makes no sense for a minute ends the holds as well.
 - **Off and Auto survive a restart.**
 - **Quiet everything else** uses the list under **Focus**, so it no longer needs a
   `defaults` command. It slows an app down with its helpers, gives an app its
@@ -103,6 +105,9 @@ want that.
   busy.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
   and the watchdog until sleep is really restored, and says so while it is not.
+- Preferences can end a lid-closed hold without removing the helper, and says when
+  coffee-bar ended one. A hold whose record is no longer safe from other users ends
+  with normal sleep.
 - A probe that an earlier version left behind gives one short line in the panel.
   (#146)
 

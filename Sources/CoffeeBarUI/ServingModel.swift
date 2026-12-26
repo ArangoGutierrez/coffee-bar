@@ -93,9 +93,12 @@ public final class ServingModel {
     private var floorTimer: Timer?
     private var releaseError: String?
     private var sleepError: String?
+    private var sleepIsOffWithoutHelper = false
     /// What stopped the floor from doing its work, for the panel.
     public var sleepRequestError: String? {
-        let parts = [releaseError, sleepError].compactMap { $0 }
+        let stranded = sleepIsOffWithoutHelper
+            ? "Sleep is turned off on this Mac, so it stays awake whatever coffee-bar does. \(Self.turnSleepOn)" : nil
+        let parts = [releaseError, stranded, sleepError].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
     @ObservationIgnored var onSafetyCompletion: (@MainActor () -> Void)?
@@ -1179,8 +1182,9 @@ public final class ServingModel {
     /// When the floor puts the Mac to sleep. The numbers come from the rule, so
     /// the sentence cannot promise a wait that the rule does not keep.
     private nonisolated static let floorSleepRule =
-        "If nobody has used the Mac for \(Int(FloorSleepGate.requiredIdle / 60)) minutes, "
-        + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep."
+        "In Auto and On, if nobody has used the Mac for \(Int(FloorSleepGate.requiredIdle / 60)) minutes, "
+        + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep, "
+        + "also when another app asks to stay awake."
 
     /// Under the floor's slider in Preferences.
     nonisolated static let floorSleepNote =
@@ -1244,19 +1248,25 @@ public final class ServingModel {
     /// `aReleasedHoldFromOffNamesOffNotAuto` was added. Measured, not assumed.
     /// A third sentence here needs a third check.
     public var suppressionAdvisory: String? {
-        if suppression == .unknownPower { return "Power status is unavailable. coffee-bar released its hold." }
-        guard case .batteryFloor(let percent, let floor) = suppression else { return nil }
-        let reason = "At \(percent)% — coffee-bar does not hold at or below \(floor)%."
+        let reason: String
+        switch suppression {
+        case .batteryFloor(let percent, let floor):
+            reason = "At \(percent)% — coffee-bar does not hold at or below \(floor)%."
+        case .unknownPower:
+            reason = "coffee-bar cannot read the battery, so it holds nothing now."
+        case nil:
+            return nil
+        }
 
         switch cancelledServe {
         case nil:
             // Situation B stops here, with the line it has always had.
             return reason
         case .refused(let landed):
-            return reason + " Your On click was refused, so the control is back on "
+            return reason + " The hold you asked for was refused, so the control is back on "
                  + "\(Self.label(for: landed))."
         case .released(let landed):
-            return reason + " coffee-bar released the hold from your On click, "
+            return reason + " coffee-bar released the hold you asked for, "
                  + "so the control is back on \(Self.label(for: landed))."
         }
     }
@@ -1597,7 +1607,7 @@ public final class ServingModel {
     /// `now` is injected so the stale-timeout checks move the clock by hand
     /// instead of waiting five real minutes.
     public init(holder: any AssertionHolding = AssertionHolder(),
-                reader: any PowerReadingProviding = SystemPowerReader(),
+                reader: any PowerReadingProviding = SteadyPowerReader(),
                 floorSleep: FloorSleep?,
                 health: any HookHealthProviding = HookHealthReader(),
                 helper: any PrivilegedHelperStateProviding = PrivilegedHelperReader(),
@@ -1652,6 +1662,7 @@ public final class ServingModel {
         // as `false` — see `SettingsStoring`.
         self.holdDisplayAwakeStorage =
             settings.bool(forKey: SettingsKey.holdDisplayAwake) ?? false
+        self.sleepsAtFloorStorage = settings.bool(forKey: SettingsKey.sleepsAtFloor) ?? true
         // Read once, here, for the reason above. `?? BatteryFloor.default` is
         // the product's documented floor, and the `??` is load bearing: a key
         // nobody wrote reads as `nil` here rather than as 0, and a 0 floor
@@ -1819,6 +1830,10 @@ public final class ServingModel {
             refresh()
         }
     }
+
+    /// Whether the panel offers the timed hold. Not under On, which has no end: a
+    /// click that reads like more would give it one.
+    var offersManualHold: Bool { controller.intent != .serve }
 
     /// A bounded hold for apps that cannot send task events. Power safety still applies.
     public func startManualHold(for duration: TimeInterval = HoldController.defaultManualHoldDuration) {
@@ -2062,6 +2077,19 @@ public final class ServingModel {
     /// The backing store for `quietEverythingElse`, seeded from the settings in
     /// `init`. Private, for the reason `holdDisplayAwakeStorage` is.
     private var quietEverythingElseStorage: Bool
+
+    /// Whether the battery floor may put an idle Mac to sleep. Off does not touch
+    /// what the floor releases.
+    public var sleepsAtFloor: Bool {
+        get { sleepsAtFloorStorage }
+        set {
+            sleepsAtFloorStorage = newValue
+            settings.setBool(newValue, forKey: SettingsKey.sleepsAtFloor)
+            refresh()
+        }
+    }
+    private var sleepsAtFloorStorage: Bool
+    nonisolated static let floorSleepLabel = "Put an idle Mac to sleep at the battery floor"
 
     /// What the quiet-others control is CALLED.
     ///
@@ -2339,19 +2367,70 @@ public final class ServingModel {
     /// app does not replace a helper that runs. So the way out is to take it off first,
     /// which ends the hold as well: that helper does what `revert` asks, too.
     public func afterReadingTheMac(_ outcome: HelperArmOutcome) async -> HelperArmOutcome {
-        guard case .unanswered(let reason) = outcome else { return outcome }
+        if case .armed = outcome { lidHoldEnded = nil }
+        guard case .unanswered(let given) = outcome else { return outcome }
+        let reason = Self.sentence(given)
         let earlier = "If an earlier version of coffee-bar installed "
         switch try? await sleepHold.sleepIsDisabled() {
         case true?:
-            return .refused("\(reason). But sleep is turned off on this Mac now, so it stays awake with its lid "
+            return .refused("\(reason) But sleep is turned off on this Mac now, so it stays awake with its lid "
                             + "closed. \(earlier)the helper, choose \(Self.removeHelperLabel), which ends that too, "
                             + "and arm again.")
         case false?:
-            return .refused("\(reason). \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
+            return .refused("\(reason) \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
         case nil:
-            return .refused("\(reason). coffee-bar could not read whether sleep is turned off now. "
+            return .refused("\(reason) coffee-bar could not read whether sleep is turned off now. "
                             + "\(earlier)the helper, choose \(Self.removeHelperLabel) and arm again.")
         }
+    }
+
+    /// Why lid-closed mode could not last now, or `nil`.
+    ///
+    /// Asked before the helper is. The floor ends every hold, so one that starts
+    /// below it is hours promised and minutes kept, with the lid shut over it.
+    public func lidHoldRefusal() -> String? {
+        refresh(forceAdvisory: false)
+        let start = "Lid-closed mode did not start: "
+        // The helper ends a hold at a floor of its own, which no setting moves.
+        let floor = max(controller.floorInForce, WatchdogPolicy.default.batteryFloorPercent)
+        if let percent = reading.percent, reading.source == .battery, percent <= floor {
+            return start + "the charge is \(percent)%, and coffee-bar ends it at or below \(floor)%. "
+                + "Connect the charger first."
+        }
+        return safetyCondition == .unknown
+            ? start + "coffee-bar cannot read the battery now, and it does not keep a Mac awake then." : nil
+    }
+
+    /// That coffee-bar ended lid-closed mode by itself, and why. It stays until the
+    /// mode starts again, or for a day: whoever shut the lid reads it much later.
+    public private(set) var lidHoldEnded: String?
+    private var lidHoldEndedAt: TimeInterval?
+
+    /// The label of the control that ends lid-closed mode and keeps the helper.
+    nonisolated static let endLidHoldLabel = "End lid-closed mode"
+
+    /// Ends lid-closed mode, and answers with the line the window shows.
+    public func endLidHold() async -> String {
+        switch await removal.revert() {
+        case .refused(let reason), .unanswered(let reason):
+            return "Lid-closed mode did not end: \(Self.sentence(reason))"
+        case .reverted(wasArmed: false):
+            return "Lid-closed mode was not on."
+        case .reverted(wasArmed: true):
+            guard (try? await sleepHold.sleepIsDisabled()) == true else {
+                return "Lid-closed mode has ended. The Mac sleeps when you close the lid."
+            }
+            return "Lid-closed mode has ended, but sleep is still turned off on this Mac. "
+                + "Something else did that. \(Self.turnSleepOn)"
+        }
+    }
+
+    private nonisolated static let turnSleepOn = "To turn sleep on again: sudo pmset -a disablesleep 0"
+
+    /// `reason` with one full stop. The helper and macOS do not agree on whether
+    /// they send one.
+    private nonisolated static func sentence(_ reason: String) -> String {
+        reason.hasSuffix(".") ? reason : reason + "."
     }
 
     /// What the user is told when the HELPER refused to end its hold.
@@ -2677,6 +2756,15 @@ public final class ServingModel {
         refresh(forceAdvisory: true)
     }
 
+    private func isGone(_ process: ProcIdentity) -> Bool {
+        guard let found = processes.identity(of: process.pid) else {
+            // One that became another user's, as with `exec sudo`, is there and
+            // cannot be identified.
+            return processes.snapshot(of: process.pid) == nil
+        }
+        return found != process
+    }
+
     private func refresh(forceAdvisory: Bool) {
         if let deadline = manualHoldDeadline {
             let remaining = deadline - monotonicNow()
@@ -2692,14 +2780,6 @@ public final class ServingModel {
             awake: moment.awake, powerSource: reading.source,
             secondsSinceInput: floorSleep?.input.secondsSinceInput(),
             interruptsReported: interruptsReported, limits: policy)
-        let isGone = { [processes] (process: ProcIdentity) in
-            guard let found = processes.identity(of: process.pid) else {
-                // One that became another user's, as with `exec sudo`, is there
-                // and cannot be identified.
-                return processes.snapshot(of: process.pid) == nil
-            }
-            return found != process
-        }
         sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)
@@ -2853,9 +2933,9 @@ public final class ServingModel {
     /// `FloorSleepGate` decides it. Unknown power releases and never sleeps.
     private func reconcileSafety() {
         guard floorSleep != nil else { return }
+        if let ended = lidHoldEndedAt, monotonicNow() - ended > 86_400 { lidHoldEnded = nil }
         let floor = reading.source == .battery && reading.percent.map { $0 <= controller.floorInForce } == true
-        let unknown = reading.source == .unknown || (reading.source == .battery && reading.percent == nil)
-        let condition: SafetyCondition = floor ? .floor : (unknown ? .unknown : .normal)
+        let condition: SafetyCondition = floor ? .floor : (reading.isKnown ? .normal : .unknown)
         if condition != safetyCondition {
             safetyCondition = condition
             safetyAttempt = nil
@@ -2870,6 +2950,7 @@ public final class ServingModel {
         }
         guard condition != .normal else {
             releaseError = nil
+            sleepIsOffWithoutHelper = false
             return
         }
         releaseLidHold()
@@ -2892,16 +2973,27 @@ public final class ServingModel {
             return
         }
         // No helper, so nothing to ask and nothing that failed. That is every
-        // unsigned build. A hold armed with the command has its own watchdog.
+        // unsigned build. But sleep can still be off: a hold armed with the
+        // command, which has its own watchdog, or one whose helper was switched
+        // off under Login Items, which has nobody.
         guard registration.registeredHelperIsActive() else {
             finishSafetyRevert(.reverted(wasArmed: false), attempt: attempt)
+            Task { [weak self, sleepHold] in
+                let isOff = (try? await sleepHold.sleepIsDisabled()) == true
+                guard let self else { return }
+                sleepIsOffWithoutHelper = isOff && safetyCondition != .normal
+            }
             return
         }
+        let ended = "coffee-bar ended lid-closed mode" + (safetyCondition == .floor
+            ? " at \(reading.percent ?? 0)%." : ", because it cannot read the battery.")
         // Only the first answer is worth waiting for. A retry falls due as the
         // countdown ends, and must not hold it at its last second.
         safetyRevertWaiting = safetyCondition == .floor && isFirst
         Task { [weak self, removal] in
             let outcome = await removal.revert()
+            // Whatever became of this attempt meanwhile: the hold is gone.
+            if case .reverted(wasArmed: true) = outcome { self?.announce(ended) }
             self?.finishSafetyRevert(outcome, attempt: attempt)
             // A refresh, so what follows the answer uses the power there is now
             // and not the power there was when the question was asked.
@@ -2916,6 +3008,11 @@ public final class ServingModel {
             self?.safetyRevertTimedOut(attempt: attempt)
             self?.refresh(forceAdvisory: false)
         }
+    }
+
+    private func announce(_ ended: String) {
+        lidHoldEnded = ended
+        lidHoldEndedAt = monotonicNow()
     }
 
     private func finishSafetyRevert(_ outcome: HelperRevertOutcome, attempt: UUID, timedOut: Bool = false) {
@@ -2944,6 +3041,14 @@ public final class ServingModel {
     /// Only `reconcileSafety` calls it, straight after a power reading.
     private func considerFloorSleep() {
         guard let floorSleep, safetyCondition == .floor, !safetyRevertWaiting else { return }
+        // Off leaves the Mac alone. But an On click that the floor ended can land
+        // on Off, and nobody chose that for a Mac kept awake until now.
+        guard sleepsAtFloorStorage, controller.intent != .stop || controller.cancelledServe != nil else {
+            floorGate.end()
+            hideFloorWarning()
+            sleepError = nil
+            return
+        }
         switch floorGate.evaluate(now: monotonicNow(), inputAge: floorSleep.input.secondsSinceInput()) {
         case .wait:
             hideFloorWarning()
@@ -3013,8 +3118,13 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
-        sessions = SessionHub.apply(from: tool, event, to: sessions,
-                                    at: Moment(date: now(), awake: awakeNow()))
+        let moment = Moment(date: now(), awake: awakeNow())
+        // A conversation may go on in another process because the first one was
+        // killed. Its open call would then hold the Mac under the new process.
+        if event.kind == .sessionStart {
+            sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
+        }
+        sessions = SessionHub.apply(from: tool, event, to: sessions, at: moment)
         refresh(forceAdvisory: false)
     }
 
@@ -3221,10 +3331,7 @@ public final class ServingModel {
     private static func reason(_ suppression: HoldSuppression?,
                                stillTrueOf reading: PowerReading,
                                underFloor floor: Int) -> HoldSuppression? {
-        if suppression == .unknownPower {
-            return reading.source == .unknown || (reading.source == .battery && reading.percent == nil)
-                ? .unknownPower : nil
-        }
+        if suppression == .unknownPower { return reading.isKnown ? nil : .unknownPower }
         guard case .batteryFloor(let measured, _) = suppression,
               reading.source == .battery,
               let percent = reading.percent,

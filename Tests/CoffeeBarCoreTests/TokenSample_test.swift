@@ -236,15 +236,15 @@ func aModelNameSaysNothingAboutTheAccountOrTheFolder(_ sent: String, _ kept: Str
         return Data(field(1, field(2, field(2, metric + field(7, sum)))))
     }
     // The metric they are in is one more.
-    #expect(try OTLPMetrics.decode(empty(19_999)).unknownTokenMetrics == ["claude_code.token.usage"])
-    #expect(throws: OTLPError.malformed) { try OTLPMetrics.decode(empty(20_000)) }
+    #expect(try OTLPMetrics.decode(empty(1_999)).unknownTokenMetrics == ["claude_code.token.usage"])
+    #expect(throws: OTLPError.malformed) { try OTLPMetrics.decode(empty(2_000)) }
 
     // The same with metrics in the place of points.
     func named(_ metrics: Int) -> Data {
         Data(field(1, field(2, (0..<metrics).flatMap { _ in field(2, field(1, Array("token".utf8))) })))
     }
-    #expect(try OTLPMetrics.decode(named(20_000)).unknownTokenMetrics == ["token"])
-    #expect(throws: OTLPError.malformed) { try OTLPMetrics.decode(named(20_001)) }
+    #expect(try OTLPMetrics.decode(named(2_000)).unknownTokenMetrics == ["token"])
+    #expect(throws: OTLPError.malformed) { try OTLPMetrics.decode(named(2_001)) }
 }
 
 @Test func noPrefixOfAMessageTraps() throws {

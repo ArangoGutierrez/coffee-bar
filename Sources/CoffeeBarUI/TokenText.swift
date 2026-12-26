@@ -219,7 +219,8 @@ enum TokenText {
     static let codexNote = """
         Codex sends these numbers to OpenAI. With the lines this switch shows, it sends them \
         here instead. Codex cannot use a socket, so the switch opens a port that only this Mac \
-        can reach, for requests that carry the secret in the lines.
+        can reach, for requests that carry the secret in the lines. While coffee-bar does not \
+        run, another user of this Mac can take that port and receive the numbers.
         """
     static let codexOffNote = """
         Turning the switch off closes the port and discards the secret. Take the lines out of \

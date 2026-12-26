@@ -13,6 +13,17 @@ enum JournalTransactionError: Error {
     case system(Int32)
 }
 
+/// Shown after "did not start: " and "did not end: ", like `ArmError`.
+extension JournalTransactionError: CustomStringConvertible {
+    var description: String {
+        switch self {
+        case .busy: return "the helper is still busy with an earlier request. Try again in a few seconds"
+        case .unsafeLock: return "its record is not safe from other users"
+        case .system(let code): return "its record cannot be locked (\(String(cString: strerror(code))))"
+        }
+    }
+}
+
 extension GuardedJournalReader {
     /// A stable inode serializes all journal and power changes across processes.
     func withTransaction<T>(_ body: () throws -> T) throws -> T {

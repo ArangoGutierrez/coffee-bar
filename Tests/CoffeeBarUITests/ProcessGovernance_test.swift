@@ -855,13 +855,15 @@ private struct NoLid: MachineReading {
 
 @MainActor
 private func makeModel(fixture: Fixture, settings: FakeSettings,
-                       source: PowerSource = .battery) -> ServingModel {
+                       source: PowerSource = .battery,
+                       processes: any ProcessInspecting = SystemProcessInspector()) -> ServingModel {
     ServingModel(holder: NoHold(),
                  reader: FixedPower(reading: PowerReading(source: source, percent: 80)),
                  health: WiredHooks(),
                  settings: settings,
                  listener: NoIngest(),
                  governance: fixture.governance,
+                 processes: processes,
                  machine: NoLid())
 }
 
@@ -1007,6 +1009,22 @@ private func aToolCall(session: String = "s1") -> HookEvent {
         var call = aToolCall()
         call.process = identity(slackPID)
         model.ingest(from: .claudeCode, call)
+        #expect(fixture.kernel.demoted.isEmpty)
+    }
+
+    @MainActor
+    @Test func theProcessThatARequestNamesIsNeverQuieted() throws {
+        // The user listed the app that does the build. The Mac is held for it.
+        let fixture = slackRunning()
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.demotableProcessNames: ["Slack"]]),
+            processes: fixture.kernel)
+        let request = try LeaseRequest(id: "a", holder: "Codex", reason: "tests", seconds: 600, pid: slackPID)
+        #expect(model.answer(.hold(request))
+                == .granted(id: "a", seconds: 600, pid: slackPID, lidCausesSleep: nil))
         #expect(fixture.kernel.demoted.isEmpty)
     }
 

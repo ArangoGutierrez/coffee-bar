@@ -115,7 +115,8 @@
 <h3 class="eyebrow">Changed</h3>
 
 <ul class="does">
-  <li><strong>At the battery floor coffee-bar can put the Mac to sleep.</strong> It releases what it holds at once, in every mode, and asks its helper to end a lid-closed hold. If nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then asks macOS to sleep. A key press or a pointer move cancels it. Battery data that is missing or makes no sense ends the holds as well.</li>
+  <li><strong>At the battery floor coffee-bar can put the Mac to sleep.</strong> It releases what it holds at once, in every mode, and asks its helper to end a lid-closed hold. In Auto and On, if nobody has used the Mac for 5 minutes, it shows a 60-second countdown and then asks macOS to sleep, even if another app keeps the Mac awake. A key press or a pointer move cancels it. Off never does this, and a switch in Preferences turns it off.</li>
+  <li>Battery data that is missing or makes no sense for a minute ends the holds as well.</li>
   <li><strong>Off and Auto survive a restart.</strong></li>
   <li><strong>Quiet everything else</strong> uses the list under <strong>Focus</strong>, so it no longer needs a <code>defaults</code> command. It slows an app down with its helpers, gives an app its speed back as soon as you go to it, and leaves an app alone that runs an agent. Names that were set with <code>defaults write</code> still count.</li>
   <li>The floor applies when you let go of the slider, and not at every value that it passes.</li>
@@ -128,6 +129,7 @@
   <li><strong>The disk images of 0.3.0 and 0.3.1 carry a helper that their own app refuses.</strong> The helper is signed with the wrong identifier, and the app refuses its answer only. Expect <strong>Arm lid-closed mode</strong> to say there that it did not work while the Mac stays awake with its lid closed all the same. <code>sudo pmset -a disablesleep 0</code> ends that. If you approved that helper, it goes on running after the update: choose <strong>Remove the helper</strong> once, and then arm again. The window now asks the Mac when it hears no answer, and the build of an image stops when that identifier is wrong.</li>
   <li>A second copy of coffee-bar can no longer take the socket from one that is only busy.</li>
   <li>When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record and the watchdog until sleep is really restored, and says so while it is not.</li>
+  <li>Preferences can end a lid-closed hold without removing the helper, and says when coffee-bar ended one. A hold whose record is no longer safe from other users ends with normal sleep.</li>
   <li>A probe that an earlier version left behind gives one short line in the panel. (#146)</li>
 </ul>
 

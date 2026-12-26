@@ -140,6 +140,31 @@ private func call(_ name: String, _ id: String?) throws -> HookEvent {
     #expect(!(try apply(recorded("interrupt.json"), to: midTurn(backgroundTasks: 0)).backgroundIsGuess))
 }
 
+@Test func anIdlePromptAfterAReportedTurnLeavesTheWorkOfASubagent() throws {
+    // Named bug this catches: a subagent in the background starts a call after
+    // the turn is over, which reads as work again. The idle prompt a minute later
+    // then counted as the end of a second turn: it dropped the call, made the
+    // count a guess, and cut the hold from four hours to one.
+    let ended = try apply(recorded("stop-background-task.json"), to: midTurn(), awake: 600)
+    let busy = try apply(call("PreToolUse", "subagent"), to: ended, awake: 620)
+    #expect(busy.state == .working)
+    let out = try apply(recorded("notification-idle-prompt.json"), to: busy, awake: 660)
+    #expect(out.state == .awaitingInput)
+    #expect(out.openCalls == ["subagent"])
+    #expect(out.backgroundTasks == 1)
+    #expect(!out.backgroundIsGuess)
+}
+
+@Test func anIdlePromptEndsATurnWhoseStopWasLost() throws {
+    let ended = try apply(recorded("stop-background-task.json"), to: midTurn())
+    let asked = try apply(recorded("user-prompt-submit.json"), to: ended)
+    let busy = try apply(call("PreToolUse", "lost"), to: asked)
+    let out = try apply(recorded("notification-idle-prompt.json"), to: busy)
+    #expect(out.state == .awaitingInput)
+    #expect(out.openCalls.isEmpty)
+    #expect(out.backgroundIsGuess)
+}
+
 @Test func aQuestionFromAnMCPServerWaitsOnThePersonUntilItIsAnswered() throws {
     // Named bug this catches: a form nobody fills in read as a tool call that
     // runs, and held the Mac for four hours.
