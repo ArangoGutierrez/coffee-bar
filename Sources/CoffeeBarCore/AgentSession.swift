@@ -157,6 +157,12 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// left from the turn before may count work that is over.
     public internal(set) var backgroundIsGuess: Bool
 
+    /// Whether the last turn has ended and no prompt has started another.
+    ///
+    /// The state cannot say it: a subagent in the background goes on calling
+    /// tools after the turn, and that reads as work.
+    var turnIsOver = false
+
     /// When a permission prompt appeared, while a call it may belong to is still
     /// open. Same clock as `lastEventAwake`.
     ///

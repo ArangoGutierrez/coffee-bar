@@ -2677,6 +2677,15 @@ public final class ServingModel {
         refresh(forceAdvisory: true)
     }
 
+    private func isGone(_ process: ProcIdentity) -> Bool {
+        guard let found = processes.identity(of: process.pid) else {
+            // One that became another user's, as with `exec sudo`, is there and
+            // cannot be identified.
+            return processes.snapshot(of: process.pid) == nil
+        }
+        return found != process
+    }
+
     private func refresh(forceAdvisory: Bool) {
         if let deadline = manualHoldDeadline {
             let remaining = deadline - monotonicNow()
@@ -2692,14 +2701,6 @@ public final class ServingModel {
             awake: moment.awake, powerSource: reading.source,
             secondsSinceInput: floorSleep?.input.secondsSinceInput(),
             interruptsReported: interruptsReported, limits: policy)
-        let isGone = { [processes] (process: ProcIdentity) in
-            guard let found = processes.identity(of: process.pid) else {
-                // One that became another user's, as with `exec sudo`, is there
-                // and cannot be identified.
-                return processes.snapshot(of: process.pid) == nil
-            }
-            return found != process
-        }
         sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
         sessions = SessionHub.expiring(sessions, at: moment, under: conditions)
         holds = SessionHub.holds(sessions, under: conditions)
@@ -3013,8 +3014,13 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
-        sessions = SessionHub.apply(from: tool, event, to: sessions,
-                                    at: Moment(date: now(), awake: awakeNow()))
+        let moment = Moment(date: now(), awake: awakeNow())
+        // A conversation may go on in another process because the first one was
+        // killed. Its open call would then hold the Mac under the new process.
+        if event.kind == .sessionStart {
+            sessions = SessionHub.ending(sessions, at: moment, isGone: isGone)
+        }
+        sessions = SessionHub.apply(from: tool, event, to: sessions, at: moment)
         refresh(forceAdvisory: false)
     }
 

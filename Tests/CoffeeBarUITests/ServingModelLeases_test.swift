@@ -504,3 +504,32 @@ private func ask(_ id: String = "a", for seconds: Int = 600, pid: Int32? = nil, 
     bench.work()
     #expect(bench.room.offer == .quit([bench.desk.builder]))
 }
+
+@MainActor
+@Test func aConversationThatGoesOnElsewhereLeavesNoWorkOfAKilledAgent() {
+    // Named bug this catches: the agent is killed inside a long call, and the
+    // conversation is opened again before the next tick. The new process says
+    // nothing about the call, so the Mac was held for it for hours.
+    let bench = Bench()
+    let first = ProcIdentity(pid: 41, startedAtSeconds: 5, startedAtMicroseconds: 6)
+    let next = ProcIdentity(pid: 42, startedAtSeconds: 9, startedAtMicroseconds: 6)
+    func event(_ name: String, from process: ProcIdentity, call: String? = nil) -> HookEvent {
+        var event = HookEvent(hookEventName: name, sessionID: "s", toolUseID: call)
+        event.process = process
+        return event
+    }
+    bench.processes.running = [41: first]
+    bench.model.ingest(from: .claudeCode, event("UserPromptSubmit", from: first))
+    bench.model.ingest(from: .claudeCode, event("PreToolUse", from: first, call: "build"))
+    #expect(bench.model.isServing)
+
+    // Both run: the first one keeps its work.
+    bench.processes.running = [41: first, 42: next]
+    bench.model.ingest(from: .claudeCode, event("SessionStart", from: next))
+    #expect(bench.model.isServing)
+
+    bench.processes.running = [42: next]
+    bench.model.ingest(from: .claudeCode, event("SessionStart", from: next))
+    #expect(!bench.model.isServing)
+    #expect(bench.model.sessions.first?.process == next)
+}

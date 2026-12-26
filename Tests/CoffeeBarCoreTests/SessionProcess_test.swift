@@ -94,13 +94,47 @@ func aWrapperBesideThePluginDoesNotHideTheAgent(wrapperIsFirst: Bool) {
     // The agent was killed and the conversation goes on in another process,
     // whose hook is wrapped in a script. Neither the first process nor the
     // script says that this one is gone.
+    //
+    // `ServingModel.ingest` looks for the first process before it takes in a
+    // start, so the session is over by then.
     let killed = sessions(after: [event("UserPromptSubmit", from: agent), event("PreToolUse", from: agent)])
     for name in ["SessionStart", "UserPromptSubmit"] {
-        let before = name == "SessionStart" ? killed : ending(killed, alive: [])
-        let back = SessionHub.apply(from: .claudeCode, event(name, from: reused), to: before, now: t0)
+        let back = SessionHub.apply(from: .claudeCode, event(name, from: reused),
+                                    to: ending(killed, alive: []), now: t0)
         #expect(back[0].process == reused && !back[0].processIsConfirmed, "\(name)")
         #expect(ending(back, alive: []) == back, "\(name)")
     }
+}
+
+/// `claude --resume` in a second window opens the same conversation again.
+private let second = ProcIdentity(pid: 5151, startedAtSeconds: 900_500, startedAtMicroseconds: 3)
+
+@Test(arguments: ["SessionStart", "SessionEnd"])
+func aSecondWindowDoesNotEndTheWorkOfTheFirst(name: String) {
+    // Named bug this catches: opening or closing the conversation somewhere else
+    // cleared the open call, so the Mac slept under a build in the first window.
+    let working = sessions(after: [event("Stop", from: agent, background: 2),
+                                   event("PreToolUse", from: agent, call: "build")])
+    let both = SessionHub.apply(from: .claudeCode, event(name, from: second), to: working, now: t0)[0]
+    #expect(both.state == .working)
+    #expect(both.openCalls == ["build"])
+    #expect(both.backgroundTasks == 2)
+    #expect(both.process == agent && both.processIsConfirmed)
+
+    // The first window still ends the session when it goes. The second one is
+    // open and idle, and would otherwise vouch for a call it never made.
+    #expect(ending([both], alive: [second])[0].state == .done)
+}
+
+@Test func theOwnProcessStillStartsAndEndsItsSession() {
+    let working = sessions(after: [event("PreToolUse", from: agent, call: "a"), event("PreToolUse", from: agent)])
+    let restarted = SessionHub.apply(from: .claudeCode, event("SessionStart", from: agent), to: working, now: t0)[0]
+    #expect(restarted.state == .starting && restarted.openCalls.isEmpty)
+    let over = SessionHub.apply(from: .claudeCode, event("SessionEnd", from: agent), to: working, now: t0)[0]
+    #expect(over.state == .done)
+    // The `curl` line names nobody, so its word counts.
+    let unnamed = SessionHub.apply(from: .claudeCode, event("SessionEnd", from: nil), to: working, now: t0)[0]
+    #expect(unnamed.state == .done)
 }
 
 @Test func anEventThatNamesNoProcessChangesNothing() {
