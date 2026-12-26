@@ -180,18 +180,26 @@ private func makeFixtureApp(at root: URL) throws {
     """.write(to: root.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
 }
 
-/// An `hdiutil` that is busy the first time an image is to be ejected, in a folder
-/// for `PATH`. Everything else goes to the real one.
+/// An `hdiutil` that is busy the first time an image is to be made or ejected, in a
+/// folder for `PATH`. Everything else goes to the real one.
 ///
-/// Named bug: on a GitHub runner the script stopped with `couldn't eject "disk5" -
-/// Resource busy`. The first image is refused as it is. The second has left its
-/// mountpoint by then, so only its device can still be ejected.
-private func makeBusyHdiutil(in folder: URL) throws -> (path: String, tries: URL) {
-    let bin = folder.appending(path: "bin"), tries = folder.appending(path: "tries")
+/// Named bugs: on a GitHub runner the script stopped with `create failed - Resource
+/// busy`, and with `couldn't eject "disk5" - Resource busy`. The first image is
+/// refused as it is. The second has left its mountpoint by then, so only its device
+/// can still be ejected.
+private func makeBusyHdiutil(in folder: URL) throws -> (path: String, creates: URL, tries: URL) {
+    let bin = folder.appending(path: "bin")
+    let creates = folder.appending(path: "creates"), tries = folder.appending(path: "tries")
     try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
     let tool = bin.appending(path: "hdiutil")
     try """
     #!/bin/bash
+    if [ "$1" = create ]; then
+        echo create >> "\(creates.path)"
+        [ "$(grep -c . "\(creates.path)")" = 1 ] || exec /usr/bin/hdiutil "$@"
+        echo 'hdiutil: create failed - Resource busy' >&2
+        exit 1
+    fi
     [ "$1 ${3:-}" = "detach " ] || exec /usr/bin/hdiutil "$@"
     echo "$2" >> "\(tries.path)"
     case "$(grep -c . "\(tries.path)")" in
@@ -203,7 +211,7 @@ private func makeBusyHdiutil(in folder: URL) throws -> (path: String, tries: URL
     exit 16
     """.write(to: tool, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
-    return (bin.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"), tries)
+    return (bin.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"), creates, tries)
 }
 
 /// What one run of the script made from the fixture, with the volume mounted.
@@ -248,6 +256,8 @@ private struct WithProducedImage: SuiteTrait, TestScoping {
                                  "OUT_DIR": out.path,
                                  "VERSION": "9.9.9"])
         try #require(made.rc == 0, "release-dmg.sh exited \(made.rc):\n\(made.out)")
+        let creates = try String(contentsOf: busy.creates, encoding: .utf8).split(separator: "\n")
+        try #require(creates.count == 2, "the image is refused once and then made: \(creates)")
         let tries = try String(contentsOf: busy.tries, encoding: .utf8).split(separator: "\n")
         try #require(tries.count == 4, "each of the two images is refused once: \(tries)")
 
