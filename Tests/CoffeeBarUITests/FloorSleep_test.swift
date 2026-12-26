@@ -188,7 +188,9 @@ private final class FloorRig {
          removal: any HelperRemovalControlling = SuspendedRevert(),
          sleepIsDisabled: Bool? = false,
          readsSteadily: Bool = false,
-         safetyTimeout: TimeInterval = 30) {
+         // Real time, and a busy runner was slower than the 30 s of the app. The tests
+         // about the timeout set their own.
+         safetyTimeout: TimeInterval = 86_400) {
         let clock = self.clock
         input = FakeInput(clock: clock, idleFor: idle)
         reader = FakeReader(source: source, percent: percent)
