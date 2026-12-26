@@ -134,13 +134,12 @@ private func releaseDmgScriptWithoutComments() throws -> String {
 /// Reads the pipe BEFORE waiting. Waiting first deadlocks as soon as the output
 /// outgrows the pipe buffer, which `hdiutil` output does.
 @discardableResult
-private func run(_ args: [String], env extra: [String: String] = [:]) throws -> (rc: Int32, out: String) {
+private func run(_ args: [String], env extra: [String: String] = [:],
+                 inherited: [String: String] = ProcessInfo.processInfo.environment) throws -> (rc: Int32, out: String) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
     p.arguments = args
-    var env = ProcessInfo.processInfo.environment
-    for (k, v) in extra { env[k] = v }
-    p.environment = env
+    p.environment = withoutRepository(inherited).merging(extra) { $1 }
 
     let pipe = Pipe()
     p.standardOutput = pipe
@@ -163,7 +162,7 @@ private func makeFixtureApp(at root: URL) throws {
     try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
 
-    for name in ["coffee-bar", "coffee-bar-probe"] {
+    for name in ["coffee-bar", "coffee-bar-probe", "coffeebar"] {
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/echo"),
                                          to: macOS.appending(path: name))
     }
@@ -181,77 +180,98 @@ private func makeFixtureApp(at root: URL) throws {
     """.write(to: root.appending(path: "Contents/Info.plist"), atomically: true, encoding: .utf8)
 }
 
-/// Serialises the `hdiutil` cycle in `withProducedImage`.
+/// An `hdiutil` that is busy the first time an image is to be ejected, in a folder
+/// for `PATH`. Everything else goes to the real one.
 ///
-/// Named bug: CI failed with `hdiutil: create failed - Resource busy`. Every
-/// other issue in that run cascaded from it — no image was written, so `attach`
-/// failed, so the mount was empty, so `Applications` and the layout assertions
-/// had nothing to read.
-///
-/// This file declares no `@Suite`, so its tests run concurrently, and THREE of
-/// them call `withProducedImage`. Measured on this branch immediately before
-/// this lock was added, by timestamping the region: all three of 3 pairs
-/// overlapped, and all three were inside the cycle simultaneously for 30.95 s
-/// of a 38.69 s window. They have been racing since the file was written and
-/// mostly winning; CI load is what finally tipped one over.
-///
-/// A lock rather than `@Suite(.serialized)` because the contended resource is
-/// the create/attach/detach cycle rather than the test functions. It states the
-/// invariant — at most one cycle in flight — where the cycle actually is, and
-/// leaves this file's five text-only guards parallel. The isolation is the same
-/// either way, and no wider: exactly like `.serialized` (the caveat is recorded
-/// in `ProbeRun_test.swift` "orders a suite's own tests, not other suites") this
-/// orders THIS file's cycles and nothing else. Measured: no other test in the
-/// package shells out to `hdiutil`. One
-/// added elsewhere would have to take this same lock.
-private let imageCycleLock = NSLock()
-
-/// Builds a DMG from a fixture and hands the caller the mounted volume, plus
-/// everything the script printed.
-///
-/// The script's own output is a third parameter because the report block is a
-/// PRODUCT of the run, not text in a file: whether it claims a step that this
-/// run skipped can only be read off the run itself.
-private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws {
-    // Registered FIRST, so it runs LAST: `defer` is LIFO, which puts the unlock
-    // after the detach registered below. The whole cycle — produce, attach,
-    // body, detach — is inside the critical section, not just the create.
-    imageCycleLock.lock()
-    defer { imageCycleLock.unlock() }
-
-    let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appending(path: "cb-releasedmg-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: tmp) }
-
-    let app = tmp.appending(path: "CoffeeBar.app")
-    try makeFixtureApp(at: app)
-
-    let out = tmp.appending(path: "dist")
-    let r = try run([releaseDmgScript().path],
-                    env: ["SIGN_IDENTITY": "-",
-                          "NOTARIZE": "0",
-                          "APP_SRC": app.path,
-                          "OUT_DIR": out.path,
-                          "VERSION": "9.9.9"])
-    #expect(r.rc == 0, "release-dmg.sh exited \(r.rc):\n\(r.out)")
-
-    let dmg = out.appending(path: "coffee-bar-9.9.9.dmg")
-    #expect(FileManager.default.fileExists(atPath: dmg.path),
-            "release-dmg.sh exited 0 but wrote no coffee-bar-9.9.9.dmg:\n\(r.out)")
-
-    let mount = tmp.appending(path: "mnt")
-    try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
-    let attach = try run(["hdiutil", "attach", dmg.path, "-readonly", "-nobrowse",
-                          "-mountpoint", mount.path])
-    #expect(attach.rc == 0, "cannot attach the produced image:\n\(attach.out)")
-    defer { _ = try? run(["hdiutil", "detach", mount.path, "-force"]) }
-
-    try body(dmg, mount, r.out)
+/// Named bug: on a GitHub runner the script stopped with `couldn't eject "disk5" -
+/// Resource busy`. The first image is refused as it is. The second has left its
+/// mountpoint by then, so only its device can still be ejected.
+private func makeBusyHdiutil(in folder: URL) throws -> (path: String, tries: URL) {
+    let bin = folder.appending(path: "bin"), tries = folder.appending(path: "tries")
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+    let tool = bin.appending(path: "hdiutil")
+    try """
+    #!/bin/bash
+    [ "$1 ${3:-}" = "detach " ] || exec /usr/bin/hdiutil "$@"
+    echo "$2" >> "\(tries.path)"
+    case "$(grep -c . "\(tries.path)")" in
+        1) ;;
+        3) /usr/sbin/diskutil unmountDisk "$2" >/dev/null 2>&1 || /sbin/umount "$2" ;;
+        *) exec /usr/bin/hdiutil "$@" ;;
+    esac
+    echo 'hdiutil: couldn'"'"'t eject "disk5" - Resource busy' >&2
+    exit 16
+    """.write(to: tool, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+    return (bin.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"), tries)
 }
 
-@Test func theImageCarriesTheLayoutThatShipped() throws {
-    try withProducedImage { dmg, mount, _ in
+/// What one run of the script made from the fixture, with the volume mounted.
+private struct ProducedImage: Sendable {
+    let dmg: URL
+    let mount: URL
+    /// Everything the script printed. Whether its report claims a step that this
+    /// run skipped can only be read off the run itself.
+    let output: String
+
+    @TaskLocal static var current: ProducedImage?
+
+    static func required() throws -> ProducedImage {
+        try #require(current, "this test is outside the suite that makes the image")
+    }
+}
+
+/// Makes the image once for the whole suite, and removes it after the last test.
+///
+/// The tests only read it, and a run of the script takes most of a minute on a
+/// busy machine. It also keeps one `hdiutil` cycle in flight: several at once
+/// failed in CI with `hdiutil: create failed - Resource busy`. No other test in
+/// the package shells out to `hdiutil`, and one that does belongs in this suite.
+private struct WithProducedImage: SuiteTrait, TestScoping {
+    func provideScope(for test: Test, testCase: Test.Case?,
+                      performing function: @Sendable () async throws -> Void) async throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appending(path: "cb-releasedmg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let app = tmp.appending(path: "CoffeeBar.app")
+        try makeFixtureApp(at: app)
+
+        let out = tmp.appending(path: "dist")
+        let busy = try makeBusyHdiutil(in: tmp)
+        let made = try run([releaseDmgScript().path],
+                           env: ["PATH": busy.path,
+                                 "SIGN_IDENTITY": "-",
+                                 "NOTARIZE": "0",
+                                 "APP_SRC": app.path,
+                                 "OUT_DIR": out.path,
+                                 "VERSION": "9.9.9"])
+        try #require(made.rc == 0, "release-dmg.sh exited \(made.rc):\n\(made.out)")
+        let tries = try String(contentsOf: busy.tries, encoding: .utf8).split(separator: "\n")
+        try #require(tries.count == 4, "each of the two images is refused once: \(tries)")
+
+        let dmg = out.appending(path: "coffee-bar-9.9.9.dmg")
+        try #require(FileManager.default.fileExists(atPath: dmg.path),
+                     "release-dmg.sh exited 0 but wrote no coffee-bar-9.9.9.dmg:\n\(made.out)")
+
+        let mount = tmp.appending(path: "mnt")
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        let attach = try run(["hdiutil", "attach", dmg.path, "-readonly", "-nobrowse",
+                              "-mountpoint", mount.path])
+        try #require(attach.rc == 0, "cannot attach the produced image:\n\(attach.out)")
+        defer { _ = try? run(["hdiutil", "detach", mount.path, "-force"]) }
+
+        try await ProducedImage.$current.withValue(
+            ProducedImage(dmg: dmg, mount: mount, output: made.out)) { try await function() }
+    }
+}
+
+@Suite(WithProducedImage()) struct ProducedImageTests {
+
+    @Test func theImageCarriesTheLayoutThatShipped() throws {
+        let image = try ProducedImage.required()
+        let (dmg, mount) = (image.dmg, image.mount)
         // Named bug: `hdiutil create -srcfolder` drops the custom-icon bit, so a
         // one-shot build ships a generic-icon disk image while exiting 0. The
         // source folder having the flag is NOT enough; only the produced volume
@@ -270,16 +290,15 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
         // set equality for the reason build-app.sh:350 already gives.
         let shipped = try FileManager.default.contentsOfDirectory(
             atPath: mount.appending(path: "CoffeeBar.app/Contents/MacOS").path).sorted()
-        #expect(shipped == ["coffee-bar", "coffee-bar-probe"],
+        #expect(shipped == ["coffee-bar", "coffee-bar-probe", "coffeebar"],
                 "Contents/MacOS holds \(shipped)")
 
         let verify = try run(["hdiutil", "verify", dmg.path])
         #expect(verify.rc == 0, "hdiutil verify failed:\n\(verify.out)")
     }
-}
 
-@Test func theNestedBinaryIsSignedBeforeTheBundle() throws {
-    try withProducedImage { _, mount, _ in
+    @Test func theNestedBinaryIsSignedBeforeTheBundle() throws {
+        let mount = try ProducedImage.required().mount
         // Named bug: the bundle is signed before the nested probe. codesign then
         // SEALS an unsigned Mach-O, and notarisation rejects the whole bundle
         // before Gatekeeper ever sees it. Measured: with the nested signature
@@ -294,6 +313,270 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
         #expect(signature.rc == 0, "\(signature.out)")
         #expect(signature.out.split(separator: "\n").contains("Identifier=com.coffeebar.probehelper"),
                 "\(signature.out)")
+    }
+
+    /// The report cannot claim a step this run did not perform.
+    ///
+    /// **This test EXECUTES the script**, on the `NOTARIZE=0` path, and reads the
+    /// report it actually printed. A text guard cannot catch this: the Notarisation
+    /// and Staple strings are present in the file either way, and the whole question
+    /// is whether the RUN emits them when it never notarised or stapled.
+    @Test func theReportRefusesToClaimTheStepsItSkipped() throws {
+        let out = try ProducedImage.required().output
+        // Named bug: `| Staple | `xcrun stapler validate` passes |` printed as a
+        // constant by a run that never stapled. That row is then pasted into
+        // CHANGELOG.md, whose header requires every claim be true of the shipped
+        // build, and the document now asserts a validation nobody ran.
+        #expect(out.contains("| Staple |") == false,
+                "the NOTARIZE=0 run printed a Staple row; it never stapled anything:\n\(out)")
+        #expect(out.contains("| Notarisation |") == false,
+                "the NOTARIZE=0 run printed a Notarisation row; it never notarised anything:\n\(out)")
+
+        // Named bug: the rows are dropped and nothing says why, so the maintainer
+        // pastes a six-row table and only the site-mirror guard notices.
+        //
+        // A sentence unique to the REPORT block, not the bare string "NOTARIZE=0".
+        // The bare string was the first form of this guard and it was theater:
+        // step 6 already echoes "==> NOTARIZE=0: skipping notarisation…", so
+        // deleting the report's paragraph entirely left the guard GREEN.
+        // Measured, then rewritten.
+        #expect(out.contains("rows are omitted rather than asserted"),
+                "the run skipped notarisation and stapling but the report never says so:\n\(out)")
+
+        // The six rows that DO NOT depend on notarisation must still be printed.
+        for fact in ["File", "Size", "SHA-256", "Architecture",
+                     "Minimum macOS", "Signature"] {
+            #expect(out.contains("| \(fact) |"),
+                    "the report omits the \(fact) row, which does not depend on notarisation:\n\(out)")
+        }
+
+        // Named bug: the floor is parsed out of Package.swift and the parse
+        // silently yields an empty string, printing `| Minimum macOS |  |`.
+        // 14.0 is the independent literal: Package.swift declares `.macOS(.v14)`.
+        #expect(out.contains("| Minimum macOS | 14.0 |"),
+                "the Minimum macOS row does not read 14.0, the floor Package.swift declares:\n\(out)")
+    }
+}
+
+/// An image is offered to everyone as version X. These hold that it was built from the
+/// commit the tag of X names, and from nothing else.
+///
+/// The real script runs in a small repository whose `build-app.sh` only says that it was
+/// reached. So a refusal is seen to come before anything is built, signed or sent to Apple.
+struct ReleaseFromItsTagTests {
+
+    private static let reached = "BUILD REACHED"
+
+    /// The script's answer for a clean checkout tagged v9.9.9, after `change`.
+    private func release(notarise: String = "1", env: [String: String] = [:], build stub: String = "exit 1",
+                         after change: (URL) throws -> Void = { _ in }) throws -> (rc: Int32, out: String) {
+        try withTemporaryFolder { root in
+            let files = FileManager.default
+            try files.createDirectory(at: root.appending(path: "scripts"), withIntermediateDirectories: true)
+            try files.createDirectory(at: root.appending(path: "Sources"), withIntermediateDirectories: true)
+            try files.copyItem(at: releaseDmgScript(), to: root.appending(path: "scripts/release-dmg.sh"))
+            let build = root.appending(path: "scripts/build-app.sh")
+            try "#!/bin/bash\necho '\(Self.reached)'\n\(stub)\n".write(to: build, atomically: true, encoding: .utf8)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: build.path)
+            try "// app\n".write(to: root.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+            try "build/\n.DS_Store\n".write(to: root.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
+            try git(root, "init", "-q")
+            try git(root, "add", "-A")
+            try git(root, "commit", "-q", "-m", "a release")
+            try git(root, "tag", "v9.9.9")
+            try change(root)
+            // "-" so that a script which lost its refusal still reaches for no key.
+            return try run([root.appending(path: "scripts/release-dmg.sh").path],
+                           env: ["SIGN_IDENTITY": "-", "NOTARIZE": notarise, "VERSION": "9.9.9"]
+                               .merging(env) { $1 })
+        }
+    }
+
+    private func git(_ root: URL, _ arguments: String...) throws {
+        let made = try run(["git", "-C", root.path, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                            "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+                            "-c", "core.hooksPath=/dev/null"] + arguments)
+        try #require(made.rc == 0, "git \(arguments) failed:\n\(made.out)")
+    }
+
+    private func refusals(_ out: String) -> [String] {
+        out.components(separatedBy: "\n").filter { $0.hasPrefix("error:") }
+    }
+
+    @Test func aReleaseIsBuiltFromItsOwnTag() throws {
+        let made = try release()
+        #expect(refusals(made.out) == ["error: build-app.sh failed"], "\(made.out)")
+        #expect(made.out.contains(Self.reached))
+    }
+
+    /// The build does not read it, and a desk always has something lying on it.
+    @Test func anUntrackedFileTheBuildDoesNotReadIsNoReasonToRefuse() throws {
+        let made = try release { try Data().write(to: $0.appending(path: "notes from a call.zip")) }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    @Test func aChangeThatIsNotCommittedIsRefused() throws {
+        let made = try release {
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains(" M Sources/App.swift\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// The compiler takes every Swift file in `Sources`, and every manifest at the top.
+    @Test(arguments: ["Sources/Extra.swift", "assets/extra.png", "scripts/extra.sh", "Package@swift-6.3.swift"])
+    func anUntrackedFileTheBuildReadsIsRefused(_ path: String) throws {
+        let made = try release {
+            let file = $0.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Data("//".utf8).write(to: file)
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains("?? \(path)\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// `build/` in `.gitignore` is about every folder of that name, and the compiler does
+    /// not read `.gitignore`.
+    @Test func anIgnoredFileTheBuildReadsIsRefused() throws {
+        let made = try release {
+            let folder = $0.appending(path: "Sources/build")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("//".utf8).write(to: folder.appending(path: "Extra.swift"))
+        }
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains("!! Sources/build/Extra.swift\n"))
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// The Finder leaves one in every folder that was opened, and no build reads it.
+    @Test func whatTheFinderLeavesIsNoReasonToRefuse() throws {
+        let made = try release { try Data().write(to: $0.appending(path: "Sources/.DS_Store")) }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    /// Git answers nothing then, and nothing is also what it answers for a clean checkout.
+    @Test func aCheckoutThatGitCannotReadIsRefused() throws {
+        let made = try release {
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+            let index = $0.appending(path: ".git/index")
+            try Data(contentsOf: index).prefix(8).write(to: index)
+        }
+        #expect(refusals(made.out) == ["error: git cannot tell what differs from v9.9.9"], "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A build takes minutes. The compiler may have read what somebody saved meanwhile.
+    @Test func aChangeDuringTheBuildIsRefused() throws {
+        // A bundle without a program, so that a script which lost its refusal ends there.
+        let made = try release(build: """
+            cd "$(dirname "$0")/.." && mkdir -p build/CoffeeBar.app/Contents/MacOS
+            echo '// changed' > Sources/App.swift
+            """)
+        #expect(made.out.contains(Self.reached))
+        #expect(refusals(made.out) == ["error: these files are not in v9.9.9, and the image would contain them:"],
+                "\(made.out)")
+        #expect(made.out.contains(" M Sources/App.swift\n"))
+        #expect(!made.out.contains("==> signing"))
+        #expect(made.rc == 1)
+    }
+
+    /// Git sets these for its hooks, and they win over the folder a command names.
+    @Test func theRepositoryOfTheCallerIsNotTheOneThatIsReleased() throws {
+        try withTemporaryFolder { other in
+            try git(other, "init", "-q")
+            let made = try release(env: ["GIT_DIR": other.appending(path: ".git").path, "GIT_WORK_TREE": other.path])
+            #expect(refusals(made.out) == ["error: build-app.sh failed"], "\(made.out)")
+        }
+    }
+
+    /// Otherwise the fixture above commits and tags in the repository of the caller.
+    @Test func theRepositoryOfTheCallerIsNotTheOneThatIsTested() throws {
+        try withTemporaryFolder { root in
+            try git(root, "init", "-q")
+            let made = try run(["git", "-C", root.path, "rev-parse", "--git-dir"],
+                               inherited: ["PATH": "/usr/bin:/bin", "GIT_DIR": "/nowhere/.git",
+                                           "GIT_WORK_TREE": "/nowhere", "GIT_INDEX_FILE": "/nowhere/index"])
+            #expect(made.out == ".git\n")
+        }
+    }
+
+    @Test func aCommitAfterTheTagIsRefused() throws {
+        let made = try release { try git($0, "commit", "-q", "--allow-empty", "-m", "one more") }
+        #expect(refusals(made.out) == ["error: v9.9.9 names another commit than the one checked out"], "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A branch of that name is not a tag, and git would resolve it without a word.
+    @Test func aVersionWithoutATagIsRefused() throws {
+        let made = try release {
+            try git($0, "tag", "-d", "v9.9.9")
+            try git($0, "branch", "v9.9.9")
+        }
+        #expect(refusals(made.out) == ["error: there is no tag v9.9.9; a release is built from its own tag"],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    @Test func anAppBuiltEarlierIsRefused() throws {
+        let made = try release(env: ["APP_SRC": "/tmp"])
+        #expect(refusals(made.out) == ["error: APP_SRC names an app built earlier; a release builds its own"],
+                "\(made.out)")
+        #expect(made.rc == 1)
+    }
+
+    /// Anything but 1 would skip the tag, the notarisation and the staple.
+    @Test(arguments: ["true", "yes", "2", " 1"])
+    func aSwitchThatIsNeitherOnNorOffIsRefused(_ value: String) throws {
+        let made = try release(notarise: value)
+        #expect(refusals(made.out) == ["error: NOTARIZE is 1 for a release or 0 for a candidate, not \"\(value)\""],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A candidate has the file name of the release. A release that stops halfway must
+    /// not leave it there to be uploaded.
+    @Test func theImageOfAnEarlierRunIsGoneBeforeTheBuild() throws {
+        var image: URL?
+        let made = try release(build: "ls \"$(dirname \"$0\")/../build/dist\"; exit 1") { root in
+            let folder = root.appending(path: "build/dist")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "coffee-bar-9.9.9.dmg")
+            try "a candidate".write(to: file, atomically: true, encoding: .utf8)
+            image = file
+        }
+        #expect(image != nil && made.out.contains(Self.reached), "\(made.out)")
+        #expect(!made.out.contains("coffee-bar-9.9.9.dmg"), "\(made.out)")
+    }
+
+    /// Acceptance runs on an image like this, before there is a tag.
+    @Test func aCandidateNeedsNoTag() throws {
+        let made = try release(notarise: "0") {
+            try git($0, "tag", "-d", "v9.9.9")
+            try "// changed\n".write(to: $0.appending(path: "Sources/App.swift"), atomically: true, encoding: .utf8)
+        }
+        #expect(made.out.contains(Self.reached), "\(made.out)")
+    }
+
+    /// Nor after the build, which goes on here until it finds no program in the bundle.
+    @Test func aCandidateIsNotAskedAfterTheBuildEither() throws {
+        let made = try release(notarise: "0", build: """
+            cd "$(dirname "$0")/.." && mkdir -p build/CoffeeBar.app/Contents/MacOS
+            echo '// changed' > Sources/App.swift
+            """)
+        #expect(refusals(made.out) == ["error: Contents/MacOS holds no files; nothing to sign"], "\(made.out)")
     }
 }
 
@@ -368,49 +651,6 @@ private func withProducedImage(_ body: (URL, URL, String) throws -> Void) throws
     // rewritten. Only a line that USES the file as an argument matches this.
     #expect(s.contains("${REPO_ROOT}/Package.swift"),
             "Minimum macOS is not read from Package.swift, so it can drift from the real platform floor")
-}
-
-/// The report cannot claim a step this run did not perform.
-///
-/// **This test EXECUTES the script**, on the `NOTARIZE=0` path, and reads the
-/// report it actually printed. A text guard cannot catch this: the Notarisation
-/// and Staple strings are present in the file either way, and the whole question
-/// is whether the RUN emits them when it never notarised or stapled.
-@Test func theReportRefusesToClaimTheStepsItSkipped() throws {
-    try withProducedImage { _, _, out in
-        // Named bug: `| Staple | `xcrun stapler validate` passes |` printed as a
-        // constant by a run that never stapled. That row is then pasted into
-        // CHANGELOG.md, whose header requires every claim be true of the shipped
-        // build, and the document now asserts a validation nobody ran.
-        #expect(out.contains("| Staple |") == false,
-                "the NOTARIZE=0 run printed a Staple row; it never stapled anything:\n\(out)")
-        #expect(out.contains("| Notarisation |") == false,
-                "the NOTARIZE=0 run printed a Notarisation row; it never notarised anything:\n\(out)")
-
-        // Named bug: the rows are dropped and nothing says why, so the maintainer
-        // pastes a six-row table and only the site-mirror guard notices.
-        //
-        // A sentence unique to the REPORT block, not the bare string "NOTARIZE=0".
-        // The bare string was the first form of this guard and it was theater:
-        // step 6 already echoes "==> NOTARIZE=0: skipping notarisation…", so
-        // deleting the report's paragraph entirely left the guard GREEN.
-        // Measured, then rewritten.
-        #expect(out.contains("rows are omitted rather than asserted"),
-                "the run skipped notarisation and stapling but the report never says so:\n\(out)")
-
-        // The six rows that DO NOT depend on notarisation must still be printed.
-        for fact in ["File", "Size", "SHA-256", "Architecture",
-                     "Minimum macOS", "Signature"] {
-            #expect(out.contains("| \(fact) |"),
-                    "the report omits the \(fact) row, which does not depend on notarisation:\n\(out)")
-        }
-
-        // Named bug: the floor is parsed out of Package.swift and the parse
-        // silently yields an empty string, printing `| Minimum macOS |  |`.
-        // 14.0 is the independent literal — Package.swift declares `.macOS(.v14)`.
-        #expect(out.contains("| Minimum macOS | 14.0 |"),
-                "the Minimum macOS row does not read 14.0, the floor Package.swift declares:\n\(out)")
-    }
 }
 
 /// The app inside the image must carry its own ticket.

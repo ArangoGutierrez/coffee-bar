@@ -43,7 +43,7 @@ private func settings(_ name: String) throws -> Data {
 
 @Test func aMissingEventIsNamed() throws {
     // The user has to know WHICH entry to paste back. "Ingest is broken" sends
-    // them to re-paste all five and risk clobbering the other four.
+    // them to re-paste all of them and risk clobbering the ones that work.
     #expect(try HookHealth.status(ofSettings: settings("missing-stop.json"))
             == .missing(["Stop"]))
 }
@@ -58,8 +58,9 @@ private func settings(_ name: String) throws -> Data {
 
 @Test func aSettingsFileWithNoHooksNamesEveryRequiredEvent() throws {
     #expect(try HookHealth.status(ofSettings: settings("no-hooks.json"))
-            == .missing(["PermissionDenied", "PostToolUse", "PreToolUse",
-                         "SessionStart", "Stop"]))
+            == .missing(["Notification", "PermissionDenied", "PostToolUse",
+                         "PostToolUseFailure", "PreToolUse", "SessionEnd",
+                         "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]))
 }
 
 @Test func aMalformedSettingsFileIsReportedNotCrashed() throws {
@@ -144,21 +145,17 @@ private func settings(_ name: String) throws -> Data {
 /// It now runs once per tool that has an advisory, because the two tools sharing
 /// this vocabulary do NOT need the same entries wired.
 private let toolExclusions: [AgentTool: Set<String>] = [
-    // PreCompact — `SessionHub.state(for:)` maps it to nil. It drives nothing.
-    // SessionEnd — optional. It retires a session as soon as it ends; the
-    //              staleness timeout is the fallback when it is absent.
-    //              Design §10.4.
-    // UserPromptSubmit — Claude Code sends it, but NO Claude Code payload for it
-    //              was ever captured. The transition rests on the Codex capture,
-    //              so a Claude Code user is not asked to wire an event this
-    //              project has never seen that tool send.
-    .claudeCode: ["PreCompact", "SessionEnd", "UserPromptSubmit"],
+    // PreCompact: `SessionHub` maps it to no transition. It drives nothing.
+    // Interrupt: advised and not required. An older Claude Code does not know it.
+    .claudeCode: ["PreCompact", "Interrupt"],
 
     // PermissionDenied — no Codex payload carries one, and
     //              `noCodexPayloadCarriesAPermissionDenial` re-checks that every
     //              build. Requiring an entry the tool may never send would leave
     //              the advisory permanently red with nothing the user could do.
-    .codex: ["PreCompact", "SessionEnd", "PermissionDenied"],
+    //              The same goes for the last four.
+    .codex: ["PreCompact", "SessionEnd", "PermissionDenied", "Notification",
+             "PostToolUseFailure", "StopFailure", "Interrupt"],
 
     // sessionEnd — the same optional terminator as the other two tools'.
     //              Cursor's four events with no recorded payload are not listed
@@ -235,7 +232,7 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
     let names = try FileManager.default
         .contentsOfDirectory(atPath: directory.path)
         .filter { $0.hasSuffix(".json") }
-    #expect(names.count == 6,
+    #expect(names.count >= 6,
             "read \(names.count) fixtures at \(directory.path); the checks below would be vacuous")
 
     var recorded: Set<String> = []
@@ -250,7 +247,7 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
 
     let required = try #require(HookHealth.requiredEvents(for: tool))
     let documentedCursorSignals: Set<String> = ["beforeSubmitPrompt", "stop"]
-    for event in required {
+    for event in required + HookHealth.advisedEvents(for: tool) {
         #expect(recorded.contains(event)
                 || (tool == .cursor && documentedCursorSignals.contains(event)),
                 "\(tool.rawValue) requires \(event), but no payload for it exists in \(directory.lastPathComponent). Recorded: \(recorded.sorted())")
@@ -282,14 +279,26 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
 }
 
 @Test func theRequiredEventsAreTheOnesTheHubActsOn() {
-    // The deliberate five, pinned as a literal so a change here is a decision
-    // rather than a drift. The guard against an UNCLASSIFIED event lives in
+    // Pinned as a literal so a change here is a decision rather than a drift. The
+    // guard against an UNCLASSIFIED event lives in
     // `everyHookEventIsEitherRequiredOrDeliberatelyExcluded`; this one only
     // records what was chosen.
+    //
+    // Named bug this catches: audit A2. `UserPromptSubmit` was not asked for, so
+    // nothing held the Mac from the prompt to the first tool call.
     #expect(HookHealth.requiredEvents ==
-            ["PermissionDenied", "PostToolUse", "PreToolUse", "SessionStart", "Stop"])
+            ["Notification", "PermissionDenied", "PostToolUse", "PostToolUseFailure",
+             "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure",
+             "UserPromptSubmit"])
+    #expect(HookHealth.advisedEvents(for: .claudeCode) == ["Interrupt"])
 
-    for event in HookHealth.requiredEvents {
+    // The other two tools have no such event, and no capture of the new ones.
+    #expect(HookHealth.requiredEvents(for: .codex) ==
+            ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"])
+    #expect(HookHealth.advisedEvents(for: .codex).isEmpty)
+    #expect(HookHealth.advisedEvents(for: .cursor).isEmpty)
+
+    for event in HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode) {
         #expect(HookEventKind(rawValue: event) != nil,
                 "\(event) is required but SessionHub does not know it")
     }
@@ -456,4 +465,81 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
         SessionStart carries a matcher key it must not have, and its type does \
         not excuse it, but the verdict is \(String(describing: status))
         """)
+}
+
+// MARK: - Whether an interrupted call would be reported
+
+@Test func interruptsAreReportedOnlyWhenTheEntryWouldReachUs() throws {
+    let ours = #"{"type": "command", "command": "coffeebar-hook"}"#
+    func file(_ entry: String) -> Data { Data(#"{"hooks": {"Interrupt": \#(entry)}}"#.utf8) }
+
+    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"hooks\": [\(ours)]}]")) == true)
+    // Somebody else's command, and ours behind a matcher the event never has.
+    #expect(HookHealth.reportsInterrupts(inSettings: file(
+        #"[{"hooks": [{"type": "command", "command": "/opt/other.sh"}]}]"#)) == false)
+    #expect(HookHealth.reportsInterrupts(inSettings: file("[{\"matcher\": \"*\", \"hooks\": [\(ours)]}]")) == false)
+    // Every other entry wired, and a file with no hooks at all.
+    #expect(HookHealth.reportsInterrupts(inSettings: try settings("missing-stop.json")) == false)
+    #expect(HookHealth.reportsInterrupts(inSettings: Data("{}".utf8)) == false)
+    // A file that is not JSON, and no file, say nothing about the entry.
+    #expect(HookHealth.reportsInterrupts(inSettings: try settings("malformed.json")) == nil)
+    #expect(HookHealth.reportsInterrupts(inSettings: nil) == nil)
+}
+
+// MARK: - The one lifecycle event that takes a matcher
+
+@Test func aNotificationEntryIsWiredWhenItsMatcherLetsEveryKindThrough() throws {
+    let ours = #"{"type": "command", "command": "coffeebar-hook"}"#
+    /// Whether the check reports `Notification` as missing, for groups with
+    /// these matchers. `nil` writes no such key.
+    func isMissing(_ matchers: [String?]) throws -> Bool {
+        let groups = matchers.map { matcher in
+            matcher.map { "{\"matcher\": \($0), \"hooks\": [\(ours)]}" } ?? "{\"hooks\": [\(ours)]}"
+        }
+        let json = "{\"hooks\": {\"Notification\": [\(groups.joined(separator: ","))]}}"
+        guard case .missing(let events) = HookHealth.status(ofSettings: Data(json.utf8)) else {
+            Issue.record("the file is not one with entries missing"); return true
+        }
+        return events.contains("Notification")
+    }
+    let every = NotificationKind.allCases.map(\.rawValue)
+    for passes in [nil, "null", #""""#, #""*""#, #"".*""#, "\"\(every.joined(separator: "|"))\"",
+                   #""prompt|elicitation_.*""#] as [String?] {
+        #expect(try !isMissing([passes]), "\(passes ?? "no matcher")")
+    }
+    // One group for each kind is as good as one for all.
+    #expect(try !isMissing(every.map { "\"\($0)\"" }))
+
+    // A form that nobody answers would hold the Mac for four hours.
+    #expect(try isMissing([#""permission_prompt|idle_prompt""#]))
+    for stops in [#""permission_prompt""#, #""Bash""#, #""prompt""#, #""(""#, "42"] {
+        #expect(try isMissing([stops]), "\(stops)")
+    }
+}
+
+// MARK: - The plugin
+
+@Test func thePluginWiresTheHooksWithoutAnEntryInTheFile() {
+    let on = Data(#"{"enabledPlugins": {"other@market": false, "coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(HookHealth.status(ofSettings: on) == .wired)
+    #expect(HookHealth.reportsInterrupts(inSettings: on) == true)
+    // Entries that are there as well, and not all of them, change nothing.
+    let both = Data(#"{"hooks": {}, "enabledPlugins": {"coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(HookHealth.status(ofSettings: both) == .wired)
+}
+
+@Test(arguments: [
+    #"{"coffee-bar@coffee-bar": false}"#, #"{"coffee-bar@another": true}"#, #"{"coffee-bar": true}"#,
+    #"{"coffee-bar@coffee-bar": "true"}"#, #"{"coffee-bar@coffee-bar": null}"#, #"["coffee-bar@coffee-bar"]"#,
+])
+func aPluginThatIsNotOursOrNotOnWiresNothing(_ plugins: String) {
+    let settings = Data(#"{"enabledPlugins": \#(plugins)}"#.utf8)
+    #expect(HookHealth.status(ofSettings: settings) == .missing(HookHealth.requiredEvents))
+    #expect(HookHealth.reportsInterrupts(inSettings: settings) == false)
+}
+
+@Test(arguments: [AgentTool.codex, .cursor])
+func thePluginOfClaudeCodeWiresNoOtherTool(_ tool: AgentTool) throws {
+    let file = Data(#"{"enabledPlugins": {"coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(try HookHealth.status(of: file, for: tool) == .missing(#require(HookHealth.requiredEvents(for: tool))))
 }

@@ -1,0 +1,10 @@
+{
+  "cwd": "/private/tmp/claude-UID/s/SESSION/scratchpad/capture/proj",
+  "hook_event_name": "UserPromptSubmit",
+  "permission_mode": "default",
+  "prompt": "REDACTED",
+  "prompt_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "scratchpad_dir": "/private/tmp/claude-UID/s/SESSION/scratchpad",
+  "session_id": "11111111-2222-3333-4444-555555555555",
+  "transcript_path": "/Users/USER/.claude/projects/-private-tmp-claude-UID-s-SESSION-scratchpad-capture-proj/11111111-2222-3333-4444-555555555555.jsonl"
+}

@@ -2,74 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
-import AppKit
 import Darwin
+import CoffeeBarCore
 import CoffeeBarPower
-
-/// Which application processes are running, and which one is in front.
-///
-/// **A seam at the app-layer boundary, and it lives HERE rather than in
-/// `CoffeeBarPower`.** The three seams this package already has —
-/// `PowerReadingProviding`, `SettingsStoring` and the one behind the sleep
-/// assertion — each sit beside the thing they abstract, and the thing abstracted
-/// here is `NSWorkspace`, which is AppKit. `DemotionPolicy`'s own doc comment
-/// states the rule this follows: discovering the frontmost application, the
-/// tracked agents and the ancestor chain "is I/O and belongs at the composition
-/// root, which is also the only place that can know them". The composition root
-/// is this layer.
-///
-/// **It answers with PIDS and with nothing else, and that is the point.** A
-/// provider that also handed back `NSRunningApplication.localizedName` is a
-/// provider somebody can match the user's demotable set against, and that match
-/// is wrong in a way nothing reports: the set is matched against the name the
-/// KERNEL gives, so `"Visual Studio Code"` would be compared with a kernel name
-/// of `"Code"`, miss, and demote nothing. The rule is exact-match, so it fails
-/// CLOSED — the user sees a setting they configured doing nothing at all, which
-/// reads as a dead product rather than as a defect.
-/// `theDemotableSetIsMatchedAgainstTheKernelNameNeverADisplayName` holds both
-/// directions.
-public protocol RunningApplicationsProviding: Sendable {
-
-    /// Every application process running right now, by pid.
-    ///
-    /// LIMIT, stated rather than hidden: this reaches applications only. A
-    /// headless process — a compiler, a test runner, a container daemon —
-    /// appears nowhere here and therefore cannot be demoted by this build. That
-    /// is a deliberate bound on the blast radius rather than an oversight;
-    /// `docs/ACCEPTED-RISKS.md` records it.
-    func runningApplicationPIDs() -> [pid_t]
-
-    /// The application the user is looking at, or `nil` when there is none.
-    func frontmostApplicationPID() -> pid_t?
-}
-
-/// The real one, over `NSWorkspace`.
-///
-/// `proc_listpids(PROC_ALL_PIDS)` is the alternative and is rejected. The
-/// handoff's own capability table records that it blocks sandboxing, which is a
-/// permanent constraint on the whole application bought for a feature whose
-/// demotable set is empty by default. It is NOT a capability question:
-/// `DemotionPolicy_test.swift` already enumerates with `proc_listallpids` and it
-/// works unprivileged. It is a question of scope, and of how far this app can
-/// reach when it goes wrong.
-public struct WorkspaceApplications: RunningApplicationsProviding {
-
-    public init() {}
-
-    public func runningApplicationPIDs() -> [pid_t] {
-        NSWorkspace.shared.runningApplications.map(\.processIdentifier)
-    }
-
-    public func frontmostApplicationPID() -> pid_t? {
-        NSWorkspace.shared.frontmostApplication?.processIdentifier
-    }
-}
 
 /// What the trigger decided this time round.
 public enum QuietOthersDecision: Equatable, Sendable {
 
-    /// All four conditions hold: put the demotable set into darwin background
-    /// state.
+    /// All four conditions hold: slow down the apps that the user listed.
     case quiet
 
     /// At least one condition does not hold: undo everything this app demoted.
@@ -155,6 +95,7 @@ public struct ProcessGovernance: Sendable {
     /// kernel reports for each.
     public static let ownExecutableNames: Set<String> = [
         "coffee-bar",
+        "coffeebar",
         "coffeebar-hook",
         "coffee-bar-probe",
     ]
@@ -209,7 +150,7 @@ public struct ProcessGovernance: Sendable {
     /// 2. at least one **agent is working** — with no work to give the
     ///    performance cores to, demoting the user's applications is a cost with
     ///    nothing behind it;
-    /// 3. the **demotable set is non-empty** — the first opt-in, handoff §2.3;
+    /// 3. the user has **listed an app**, which is the first opt-in;
     /// 4. the **switch is on** — the second opt-in.
     ///
     /// **PURE, and every input is a value the caller measured.** That is what
@@ -222,20 +163,19 @@ public struct ProcessGovernance: Sendable {
     /// wants to ask it a question should not have to build a governor first.
     ///
     /// **Condition 2 is a COUNT of working sessions and never a set of pids,
-    /// and that is measured rather than a preference.** `AgentSession` carries
-    /// a `pid` and it is ALWAYS `nil` in a shipped build: `HookEvent` has no pid
-    /// field and `SessionHub` constructs every session with `pid: nil`. A
-    /// condition that required a non-empty pid set would therefore be false on
-    /// every real machine for ever — the switch on, the list configured, the
-    /// battery discharging, and nothing happening.
+    /// and that is measured rather than a preference.** Only the hook command
+    /// names the agent's process. For an agent wired with the `curl` line a
+    /// condition on pids would be false for ever: the switch on, the list
+    /// configured, the battery discharging, and nothing happening.
     /// `aWorkingSessionWithNoPidStillMeetsTheAgentCondition` holds it.
     public static func decision(onBattery: Bool,
                                 workingAgentCount: Int,
+                                listed: Set<String>,
                                 demotableNames: Set<String>,
                                 quietEverythingElse: Bool) -> QuietOthersDecision {
         guard onBattery,
               workingAgentCount > 0,
-              demotableNames.isEmpty == false,
+              !listed.isEmpty || !demotableNames.isEmpty,
               quietEverythingElse
         else { return .restore }
         return .quiet
@@ -254,25 +194,26 @@ public struct ProcessGovernance: Sendable {
     ///     WIDER than the working sessions on purpose: an agent blocked on the
     ///     user is still an agent, and demoting it is still self-defeating.
     ///
-    ///     **Empty in a shipped build today, and that is stated rather than
-    ///     hidden.** No ingest payload carries a pid, so `AgentSession.pid` is
-    ///     always `nil`. The rule is wired and the data is missing, which is a
-    ///     protection that does nothing until ingest learns a pid — never a
-    ///     protection that was left switched off here.
+    ///     Only the hook command names its process. An agent wired with the
+    ///     `curl` line is missing here, and is known by the path of its program.
+    ///   - listed: the identifiers of the apps that the user listed.
+    ///   - demotableNames: the older setting, by the names of the kernel.
     @discardableResult
     public func reconcile(onBattery: Bool,
                           workingAgentCount: Int,
                           protectedAgentPIDs: Set<pid_t>,
+                          listed: Set<String>,
                           demotableNames: Set<String>,
                           quietEverythingElse: Bool) -> QuietOthersDecision {
         let decision = Self.decision(onBattery: onBattery,
                                      workingAgentCount: workingAgentCount,
+                                     listed: listed,
                                      demotableNames: demotableNames,
                                      quietEverythingElse: quietEverythingElse)
 
         switch decision {
         case .quiet:
-            quiet(demotableNames: demotableNames, protectedAgentPIDs: protectedAgentPIDs)
+            quiet(listed: listed, demotableNames: demotableNames, protectedAgentPIDs: protectedAgentPIDs)
         case .restore:
             restoreEverythingDemoted()
         }
@@ -290,74 +231,83 @@ public struct ProcessGovernance: Sendable {
     /// applications would speed up processes their own authors put on the
     /// E-cores. `restoringPromotesNothingTheJournalDoesNotName` holds it.
     public func restoreEverythingDemoted() {
-        do {
+        attempt("restore demoted processes") {
             // Nothing is recorded, so there is nothing to undo. Deciding that
             // costs one read of a file that usually does not exist, and it is
-            // the ORDINARY answer: the demotable set is empty by default, so
-            // `reconcile` lands on `.restore` on every one of the ~2900 ticks a
-            // day that every user who never opted in runs.
-            //
-            // Without it, this path builds a `DemotionPolicy` first — which
-            // asks `NSWorkspace` for the frontmost application AND walks this
-            // process's parent chain through the kernel. Measured over 3 idle
-            // ticks before this line existed: 3 workspace queries and 6 kernel
-            // queries, all of them about a journal with nothing in it.
-            // `aTickThatRestoresNothingMeasuresNothing` holds the zeroes.
-            //
-            // `try` and never `try?`. A journal that will not decode must not
-            // read as "nothing was demoted": `FileDemotionJournalStore.load()`
-            // states that rule, and `try?` here would strand every process the
-            // unreadable record names.
-            guard try journal.load()?.entries.isEmpty == false else {
-                reported.succeeded()
-                return
-            }
-            try makeGovernor(demotableNames: [], protectedAgentPIDs: []).recover()
+            // the ORDINARY answer: no app is listed by default, so `reconcile`
+            // lands on `.restore` on every tick of every user who never opted
+            // in. `aTickThatRestoresNothingMeasuresNothing` holds that no more
+            // than that read is spent.
+            guard try hasSlowProcesses() else { return }
+            try makeGovernor(slow: [], family: []).recover()
+        }
+    }
+
+    /// Gives an app back its speed when the user goes to it. The next tick is up
+    /// to 30 seconds away, and an app that the user looks at must not be slow.
+    public func applicationCameToFront(_ pid: pid_t) {
+        attempt("restore the app in front") {
+            guard try hasSlowProcesses() else { return }
+            let table = inspector.processTable()
+            let app = table.descendants(of: pid).union([pid])
+            try makeGovernor(slow: [], family: []).recover(in: table) { app.contains($0.identity.pid) }
+        }
+    }
+
+    /// `try` and never `try?`. A journal that will not decode must not read as
+    /// "nothing was demoted", or every process that it names stays slow.
+    private func hasSlowProcesses() throws -> Bool { try journal.load()?.entries.isEmpty == false }
+
+    /// Reported and not rethrown: this runs at launch and on the ticker, and an
+    /// unreadable journal must not stop the app. The entries stay on disk, so
+    /// the next run tries again. Reported ONCE for each run of failures, or a
+    /// journal that is broken writes the same line every 30 seconds.
+    private func attempt(_ what: String, _ body: () throws -> Void) {
+        do {
+            try body()
             reported.succeeded()
         } catch {
-            // Reported and not rethrown, for the reason `main.swift` catches a
-            // refused socket: this runs at launch and on the ticker, and an
-            // unreadable journal must not stop the app. The entries stay on
-            // disk, so the next run tries again.
-            //
-            // ONCE per distinct failure, and that is why `reported` exists.
-            // This runs on the ticker, so a corrupt journal wrote the same line
-            // every 30 seconds for as long as the app ran — measured at 5 lines
-            // for 5 ticks — and the repetition buries the next, DIFFERENT
-            // failure a reader needs to see.
-            let message = "coffee-bar: could not restore demoted processes: \(error)"
+            let message = "coffee-bar: could not \(what): \(error)"
             if reported.isNews() { report(message) }
         }
     }
 
-    /// Puts every running application the user named into background state.
-    private func quiet(demotableNames: Set<String>, protectedAgentPIDs: Set<pid_t>) {
-        let governor = makeGovernor(demotableNames: demotableNames,
-                                    protectedAgentPIDs: protectedAgentPIDs)
-
-        for pid in applications.runningApplicationPIDs() {
-            // Already in background state, so leave it alone. Two different
-            // situations land here and the answer is the same for both: this
-            // run demoted it on an earlier pass, or another tool did. Demoting
-            // again would journal a second entry whose `priorFlags` carry the
-            // external bit, which `DemotionEntry.appliedByThisApp` correctly
-            // reads as somebody else's doing — and this path runs every 30
-            // seconds, so the journal would grow for the life of the process.
-            // `aSecondReconcileDoesNotJournalTheSameProcessAgain` holds it.
-            guard let snapshot = inspector.snapshot(of: pid),
-                  snapshot.isExternallyBackgrounded == false
-            else { continue }
-
-            do {
-                try governor.demote(pid)
-            } catch ProcGovernorError.refused(_) {
-                // The ORDINARY answer, for every application the user did not
-                // name. Reporting it would write one line per running
-                // application per pass.
-            } catch {
-                NSLog("coffee-bar: could not quiet pid \(pid): \(error)")
+    /// Slows down the listed apps, each with everything it started, and gives
+    /// back what is no longer among them: an app that the user went to, or took
+    /// off the list, or that runs an agent now.
+    private func quiet(listed: Set<String>, demotableNames: Set<String>, protectedAgentPIDs: Set<pid_t>) {
+        attempt("quiet the listed apps") {
+            let table = inspector.processTable()
+            let family = table.family(ofAgents: protectedAgentPIDs)
+            let slow = processes(ofListed: listed, demotableNames: demotableNames, in: table, sparing: family)
+            let governor = makeGovernor(slow: slow, family: family)
+            try governor.recover(in: table) { !slow.contains($0.identity.pid) }
+            for (pid, code) in try governor.demote(all: slow, in: table) {
+                NSLog("coffee-bar: could not quiet pid \(pid): error \(code)")
             }
         }
+    }
+
+    /// The processes of the listed apps. An app in the family of an agent, the
+    /// app in front and an app that is never touched keep all of theirs, also
+    /// where a listed app started them.
+    private func processes(ofListed listed: Set<String>, demotableNames: Set<String>, in table: ProcessTable,
+                           sparing family: Set<pid_t>) -> Set<pid_t> {
+        func tree(_ pid: pid_t) -> Set<pid_t> { table.descendants(of: pid).union([pid]) }
+        let front = applications.frontmostApplicationPID()
+        var slow: Set<pid_t> = [], spared = family
+        for app in applications.runningApplications() where app.pid > 0 {
+            if app.pid == front || family.contains(app.pid) || ListedApps.isProtected(app.id) {
+                spared.formUnion(tree(app.pid))
+            } else if ListedApps.covers(app, listed: listed) || isNamed(app, in: demotableNames) {
+                slow.formUnion(tree(app.pid))
+            }
+        }
+        return slow.subtracting(spared)
+    }
+
+    private func isNamed(_ app: RunningApp, in demotableNames: Set<String>) -> Bool {
+        !demotableNames.isEmpty && inspector.snapshot(of: app.pid).map { demotableNames.contains($0.name) } == true
     }
 
     /// The one place a `DemotionPolicy` is built outside the library.
@@ -374,9 +324,11 @@ public struct ProcessGovernance: Sendable {
     /// wrong argument to `ancestors(of:)` here would not appear in it, which is
     /// exactly the hole `anAncestorOfCoffeeBarIsRefusedEvenWhenTheUserNamedIt`
     /// had until 2026-08-06.
-    func policy(demotableNames: Set<String>,
+    func policy(demotableNames: Set<String> = [],
+                demotablePIDs: Set<pid_t> = [],
                 protectedAgentPIDs: Set<pid_t>) -> DemotionPolicy {
         DemotionPolicy(demotableNames: demotableNames,
+                       demotablePIDs: demotablePIDs,
                        agentPIDs: protectedAgentPIDs,
                        frontmostPID: applications.frontmostApplicationPID(),
                        selfPID: selfPID,
@@ -386,11 +338,9 @@ public struct ProcessGovernance: Sendable {
                        extraProtectedNames: Self.ownExecutableNames)
     }
 
-    private func makeGovernor(demotableNames: Set<String>,
-                              protectedAgentPIDs: Set<pid_t>) -> ProcGovernor {
+    private func makeGovernor(slow: Set<pid_t>, family: Set<pid_t>) -> ProcGovernor {
         ProcGovernor(
-            policy: policy(demotableNames: demotableNames,
-                           protectedAgentPIDs: protectedAgentPIDs),
+            policy: policy(demotablePIDs: slow, protectedAgentPIDs: family),
             journal: journal,
             inspector: inspector,
             setter: setter)

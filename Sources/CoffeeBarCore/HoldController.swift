@@ -293,8 +293,8 @@ public struct HoldController: Equatable, Sendable {
     /// it only widens a hold that the broker has already granted.
     public mutating func evaluate(powerSource: PowerSource,
                                   batteryPercent: Int?,
-                                  sessions: [AgentSession] = [],
-                                  holdAwakeWhileBlocked: Bool = false,
+                                  holds: [SessionHold] = [],
+                                  leases: Int = 0,
                                   batteryFloorPercent: Int = BatteryFloor.default,
                                   holdDisplayAwake: Bool = false,
                                   assertionIsHeld: Bool = false) -> DesiredPowerState {
@@ -303,11 +303,11 @@ public struct HoldController: Equatable, Sendable {
         // is bounded, so its own output is the only honest answer to "what
         // floor is the machine being judged against right now".
         let inputs = PowerInputs(
-            sessions: sessions,
+            holds: holds,
+            leases: leases,
             powerSource: powerSource,
             batteryPercent: batteryPercent,
             userIntent: intent,
-            holdAwakeWhileBlocked: holdAwakeWhileBlocked,
             batteryFloorPercent: batteryFloorPercent,
             holdDisplayAwake: holdDisplayAwake)
         floorInForce = inputs.batteryFloorPercent
@@ -400,6 +400,10 @@ public struct HoldController: Equatable, Sendable {
     private static func hasEnded(_ suppression: HoldSuppression?,
                                  powerSource: PowerSource,
                                  batteryPercent: Int?) -> Bool {
+        // A reading that says something ends the episode of one that did not.
+        if suppression == .unknownPower {
+            return powerSource == .ac || (powerSource == .battery && batteryPercent != nil)
+        }
         guard case .batteryFloor(_, let floor) = suppression else { return false }
         guard powerSource == .battery else { return true }
         guard let percent = batteryPercent else { return false }

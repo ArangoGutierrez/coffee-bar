@@ -3,19 +3,11 @@
 
 import Foundation
 
-/// The two questions the panel asks of the session list.
+/// What is waiting on the user.
 ///
-/// `rows` answers "what is waiting on me". `working` answers "what is keeping
-/// this Mac awake" — design §14, added after a review found that the panel as
-/// first planned showed the blocked states only, so the session actually
-/// holding the assertion appeared nowhere in a product whose whole pitch is
-/// that you can see it.
-///
-/// Both live here rather than in the view, for two reasons. They test with no
-/// SwiftUI and no Mac. And neither may quietly disagree with the broker about
-/// which states mean what: `SessionState.attentionStates` and
-/// `PowerBroker.activeStates` are the single sources, and both are read here
-/// rather than re-stated.
+/// It lives here rather than in the view, so it tests with no SwiftUI and no Mac.
+/// What is keeping the Mac awake is the other question the panel asks, and
+/// `SessionHub.holds(_:under:)` answers that one.
 ///
 /// Design §10.3 leaves the contents and the ordering of the attention list
 /// OPEN. This is the provisional answer: the two attention states only,
@@ -43,25 +35,5 @@ public enum AttentionList {
                 default: return left.id < right.id
                 }
             }
-    }
-
-    /// The sessions holding the machine awake right now, in the order given.
-    ///
-    /// Read straight off `PowerBroker.activeStates`, which is the predicate the
-    /// hold decision itself uses. A list built from a second definition could
-    /// report "0 sessions" while the assertion was held, and a panel that
-    /// disagrees with the machine is worse than a panel with nothing on it.
-    ///
-    /// `holdAwakeWhileBlocked` defaults to the same `false`
-    /// `HoldController.evaluate` defaults to. Nothing reaches that knob from the
-    /// UI yet; the parameter is here so that the day something does, this count
-    /// follows the assertion instead of drifting from it.
-    ///
-    /// Unsorted, unlike `rows`: this feeds a COUNT, and imposing an order on a
-    /// number would be an order no caller reads and no check could hold.
-    public static func working(from sessions: [AgentSession],
-                               holdAwakeWhileBlocked: Bool = false) -> [AgentSession] {
-        let active = PowerBroker.activeStates(holdAwakeWhileBlocked: holdAwakeWhileBlocked)
-        return sessions.filter { active.contains($0.state) }
     }
 }

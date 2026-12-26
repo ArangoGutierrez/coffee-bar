@@ -38,12 +38,15 @@ PRODUCT="coffee-bar"
 # the bundle instead, and `theBundleTheScriptAssemblesCarriesTheProbe` holds them
 # to the layout this script builds.
 #
+# `coffeebar` is what an agent runs to ask for the Mac, and the line that
+# Preferences prints for it names this folder.
+#
 # SIGNING: every one of these needs its own signature. `codesign` on the bundle
 # signs the main executable and seals the rest; a second Mach-O in Contents/MacOS
 # is not covered by that and Gatekeeper rejects the bundle if it is unsigned.
 # Sign the nested binaries first, then the bundle. `scripts/sign-bundle.sh` is
 # where that happens, and `BundleSigning_test.swift` measures both halves.
-PRODUCTS=(coffee-bar coffee-bar-probe)
+PRODUCTS=(coffee-bar coffee-bar-probe coffeebar)
 
 APP_NAME="CoffeeBar"
 BUNDLE_ID="com.coffeebar.app"

@@ -1,0 +1,10 @@
+{
+  "cwd": "/Users/USER/src/github/ArangoGutierrez/coffee-bar/.worktrees/auto-lifecycle",
+  "hook_event_name": "Notification",
+  "message": "REDACTED",
+  "notification_type": "elicitation_dialog",
+  "prompt_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "scratchpad_dir": "/private/tmp/claude-UID/s/SESSION/scratchpad",
+  "session_id": "11111111-2222-3333-4444-555555555555",
+  "transcript_path": "/Users/USER/.claude/projects/-Users-USER-src-github-ArangoGutierrez-coffee-bar--worktrees-auto-lifecycle/11111111-2222-3333-4444-555555555555.jsonl"
+}

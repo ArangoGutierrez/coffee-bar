@@ -563,6 +563,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // `CoffeeBarCore` and cannot be reached from here at all; `defaultURL(for:)`
     // is the one place in the package that resolves a home directory.
     for seam in ["AgentTool.hookTools",
+                 "model.interruptAdvice",
                  "HookSnippet.json(for:",
                  "HookHealthReader.defaultURL(for:"] {
         #expect(body.block.contains(seam), """
@@ -1108,6 +1109,14 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
     #expect(parts.closure.contains("helperStatus=outcome.statusLine"), """
         the arm branch does not show the helper's own reply, so the sentence \
         after a click is composed somewhere no check reads, or not at all.
+        """)
+    #expect(parts.closure.contains("letoutcome=awaitmodel.afterReadingTheMac("), """
+        the arm branch shows the reply without asking the Mac. A helper of 0.3.x \
+        arms and is not heard, and the window then says that nothing happened.
+        """)
+    #expect(parts.closure.contains("ifletrefusal=model.lidHoldRefusal(){helperStatus=refusalreturn}"), """
+        the arm branch does not ask whether the hold could last, so below the \
+        floor the window promises hours that end within minutes.
         """)
     #expect(parts.closure.contains("case.copyCommand(letcommand):"), """
         the button's closure does not bind the command out of the action, so \

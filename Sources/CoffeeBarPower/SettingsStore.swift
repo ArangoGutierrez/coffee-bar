@@ -31,6 +31,12 @@ public enum SettingsKey {
     /// string itself.
     public static let batteryFloorPercent = "batteryFloorPercent"
 
+    /// Whether the battery floor also puts an idle Mac to sleep.
+    ///
+    /// Absent by default, and the default is `true`: a laptop that was left alone
+    /// is the one that drains.
+    public static let sleepsAtFloor = "sleepsAtFloor"
+
     /// The process names the user opted in to E-core demotion (issue #14).
     ///
     /// Absent by default, and the default is EMPTY. Absent is not "everything"
@@ -42,7 +48,15 @@ public enum SettingsKey {
     /// A name is matched EXACTLY against the name the kernel reports, never as a
     /// prefix or a substring. This list decides what MAY be demoted, so a loose
     /// match widens the blast radius rather than narrowing it.
+    ///
+    /// Since v0.4.0 the user lists apps in Preferences, under
+    /// `listedApplications`. These names still count.
     public static let demotableProcessNames = "demotableProcessNames"
+
+    /// The bundle identifiers of the apps that the user does not need while an
+    /// agent works. coffee-bar may offer to quit them when memory is low, and
+    /// slows them down on battery. Empty until the user adds one.
+    public static let listedApplications = "listedApplications"
 
     /// Whether the user asked coffee-bar to put the demotable set into darwin
     /// background state while an agent works (issue #14).
@@ -222,6 +236,36 @@ public enum SettingsKey {
     /// `theLaunchAtLoginKeyStringNeverChangesAndCollidesWithNothing` holds the
     /// string itself and pins it apart from every other key here.
     public static let launchAtLogin = "launchAtLogin"
+
+    /// Where the user left the Serving control, when that was Off or Auto.
+    ///
+    /// Absent means Auto, which is what the product ships in. On is never stored:
+    /// it is a request for now, and a Mac that comes back from a restart already
+    /// held awake is holding for nobody.
+    ///
+    /// A list with one `UserIntent` raw value in it, so that this setting needs no
+    /// fourth type in the store.
+    public static let standingPosition = "standingPosition"
+
+    /// The port Codex sends its token counts to.
+    public static let codexPort = "codexPort"
+
+    /// The token those requests carry, as a list with one entry. Counting Codex
+    /// is on while there is one, so there is no switch beside it that could say
+    /// something else.
+    public static let codexSecret = "codexSecret"
+}
+
+/// Where Codex sends its token counts, while that is on.
+public struct CodexTap: Equatable, Sendable {
+    public let port: UInt16
+    /// 128 random bits in hexadecimal.
+    public let token: String
+
+    public init(port: UInt16, token: String) {
+        self.port = port
+        self.token = token
+    }
 }
 
 /// Where a user preference is kept.
@@ -277,6 +321,11 @@ extension SettingsStoring {
         Set(stringArray(forKey: SettingsKey.demotableProcessNames) ?? [])
     }
 
+    /// The identifiers of the apps that the user listed, in their order.
+    public func listedApplications() -> [String] {
+        stringArray(forKey: SettingsKey.listedApplications) ?? []
+    }
+
     /// The agent tools the user chose, or `nil` when they have never chosen
     /// (issue #51).
     ///
@@ -314,6 +363,59 @@ extension SettingsStoring {
     public func setSelectedAgentTools(_ tools: Set<AgentTool>) {
         setStringArray(tools.map(\.rawValue).sorted(), forKey: SettingsKey.agentTools)
     }
+
+    /// The position to start in.
+    ///
+    /// Only an exact `stop` is Off. Anything this build cannot read gives Auto,
+    /// because nothing in it says that the user asked for Off.
+    public func standingPosition() -> UserIntent {
+        stringArray(forKey: SettingsKey.standingPosition) == [UserIntent.stop.rawValue]
+            ? .stop : .auto
+    }
+
+    /// Records Off or Auto. On is not a position to come back to.
+    public func setStandingPosition(_ position: UserIntent) {
+        guard position != .serve else { return }
+        setStringArray([position.rawValue], forKey: SettingsKey.standingPosition)
+    }
+
+    private static var defaultCodexPort: Int { 8788 }
+    /// Below 1024 a port belongs to the system.
+    private static var codexPorts: ClosedRange<Int> { 1024...65_535 }
+
+    /// `nil` until the user turns it on.
+    public func codexTap() -> CodexTap? {
+        guard let stored = stringArray(forKey: SettingsKey.codexSecret), stored.count == 1,
+              let token = stored.first, token.count == 32,
+              token.allSatisfy({ "0123456789abcdef".contains($0) }) else { return nil }
+        let port = integer(forKey: SettingsKey.codexPort).flatMap { Self.codexPorts.contains($0) ? $0 : nil }
+        return CodexTap(port: UInt16(port ?? Self.defaultCodexPort), token: token)
+    }
+
+    /// Makes a token, unless it is on already.
+    @discardableResult
+    public func turnCodexTapOn() -> CodexTap {
+        if let tap = codexTap() { return tap }
+        var random = SystemRandomNumberGenerator()
+        let token = (0..<4).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max, using: &random)) }
+            .joined()
+        setStringArray([token], forKey: SettingsKey.codexSecret)
+        return codexTap() ?? CodexTap(port: UInt16(Self.defaultCodexPort), token: token)
+    }
+
+    /// Discards the token. The next one is different, so the lines in the user's
+    /// Codex settings stop working.
+    public func turnCodexTapOff() {
+        setStringArray([], forKey: SettingsKey.codexSecret)
+    }
+
+    /// `false` when the port cannot be used, and nothing is stored then.
+    @discardableResult
+    public func setCodexPort(_ port: Int) -> Bool {
+        guard Self.codexPorts.contains(port) else { return false }
+        setInteger(port, forKey: SettingsKey.codexPort)
+        return true
+    }
 }
 
 /// The real store, over `UserDefaults`.
@@ -337,10 +439,14 @@ public struct UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     ///
     /// `bool(forKey:)` maps a missing key to `false`, which is the one answer
     /// this seam exists to keep apart from a stored `false`. `object(forKey:)`
-    /// returns `nil` for a key that was never written, and the cast then
-    /// reports the stored type honestly.
+    /// returns `nil` for a key that was never written.
+    ///
+    /// `defaults write` without `-bool` stores text, and somebody who wrote `NO`
+    /// there has decided. So what is not a Bool is read the way macOS reads it, and
+    /// what macOS cannot read either is off.
     public func bool(forKey key: String) -> Bool? {
-        defaults.object(forKey: key) as? Bool
+        guard let stored = defaults.object(forKey: key) else { return nil }
+        return stored as? Bool ?? defaults.bool(forKey: key)
     }
 
     public func setBool(_ value: Bool, forKey key: String) {

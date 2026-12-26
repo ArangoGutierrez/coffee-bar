@@ -777,6 +777,11 @@ private let rootPromisePattern = "\\b(?:no|without)\\s+root\\b|\\bprivileged hel
 private let policyDurationConstants: [String: Int] = [
     "StalePolicy.standard.workingTimeout": Int(StalePolicy.standard.workingTimeout),
     "StalePolicy.standard.blockedTimeout": Int(StalePolicy.standard.blockedTimeout),
+    "StalePolicy.standard.callTimeout": Int(StalePolicy.standard.callTimeout),
+    "StalePolicy.standard.unwatchedCallTimeout": Int(StalePolicy.standard.unwatchedCallTimeout),
+    "StalePolicy.standard.backgroundTimeout": Int(StalePolicy.standard.backgroundTimeout),
+    "StalePolicy.standard.backgroundTimeoutOnBattery":
+        Int(StalePolicy.standard.backgroundTimeoutOnBattery),
     "ProbeVerb.defaultTTLSeconds": ProbeVerb.defaultTTLSeconds,
     "JournalRecord.maxTTLSeconds": JournalRecord.maxTTLSeconds,
     "FloorSleepGate.requiredIdle": Int(FloorSleepGate.requiredIdle),
@@ -1180,10 +1185,12 @@ private func citedFile(named name: String) -> URL? {
     // when only the `.md` citations had been converted; the Swift round added
     // fourteen more, and leaving the floor at 15 after the population doubled
     // would let half of them stop resolving with this guard still green. Raise
-    // it with every conversion round, for the same reason.
-    #expect(anchorsChecked >= 29, """
+    // it with every conversion round, for the same reason. It went from 29 to 28
+    // when the comment that cited `ProbeRun_test.swift` was deleted with the lock
+    // it explained.
+    #expect(anchorsChecked >= 28, """
         resolved \(anchorsChecked) anchor citation(s) against a measured floor of \
-        29, so the citation pattern has rotted and this guard is reading less \
+        28, so the citation pattern has rotted and this guard is reading less \
         than the tree holds
         """)
 }

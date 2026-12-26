@@ -1,0 +1,15 @@
+{
+  "name": "coffee-bar",
+  "description": "The plugin of coffee-bar, a macOS menu-bar app that keeps the Mac awake while an agent works.",
+  "owner": {
+    "name": "Carlos Eduardo Arango Gutierrez",
+    "url": "https://github.com/ArangoGutierrez"
+  },
+  "plugins": [
+    {
+      "name": "coffee-bar",
+      "source": "./plugin",
+      "description": "Keeps the Mac awake while Claude Code works, and lets it sleep when the work is done. Needs the coffee-bar app."
+    }
+  ]
+}

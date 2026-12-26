@@ -3,10 +3,9 @@
 
 import Foundation
 import Darwin
+import CoffeeBarCore
 
 public enum DemotionJournalError: Error, Equatable {
-    case writeFailed(String)
-    case syncFailed(Int32)
     case corrupt(String)
 }
 
@@ -31,6 +30,9 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
     /// takes the same line for the sleep setting.
     public let priorFlags: UInt32
     public let demotedAt: Date
+    /// The group of the app, by which a process that outlived its parent is
+    /// known. `nil` in a journal of an older version.
+    public let coalition: String?
 
     /// Whether the external background bit was this app's doing.
     ///
@@ -49,11 +51,17 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
         priorFlags & ProcSnapshot.externalDarwinBackground == 0
     }
 
-    public init(identity: ProcIdentity, name: String, priorFlags: UInt32, demotedAt: Date) {
+    public init(identity: ProcIdentity, name: String, priorFlags: UInt32, demotedAt: Date,
+                coalition: String? = nil) {
         self.identity = identity
         self.name = name
         self.priorFlags = priorFlags
         self.demotedAt = demotedAt
+        self.coalition = coalition
+    }
+
+    var withoutCoalition: DemotionEntry {
+        DemotionEntry(identity: identity, name: name, priorFlags: priorFlags, demotedAt: demotedAt)
     }
 }
 
@@ -126,13 +134,6 @@ public struct FileDemotionJournalStore: DemotionJournalStoring {
 
     private let url: URL
 
-    // Owner-only, per SECURITY.md. Not left to the process umask, which on a
-    // stock account is 0755 and 0644: this file names every process coffee-bar
-    // demoted, and a world-writable one would let any local user choose which
-    // pids a later run promotes.
-    private static let directoryMode = 0o700
-    private static let fileMode = 0o600
-
     public init(url: URL = FileDemotionJournalStore.userURL) {
         self.url = url
     }
@@ -198,57 +199,9 @@ public struct FileDemotionJournalStore: DemotionJournalStoring {
         try FileManager.default.removeItem(at: url)
     }
 
-    /// Writes to a sibling temp file, forces it to stable storage with
-    /// `F_FULLFSYNC`, atomically renames, then barriers the parent directory so
-    /// the new NAME is durable and not only the bytes behind it.
-    ///
-    /// Plain `fsync(2)` on macOS pushes to the drive cache and can be lost on
-    /// power failure. This runs before every demotion, so the cost is one
-    /// barrier per process demoted, and the alternative is a journal that does
-    /// not survive the failure it exists for.
+    /// This runs before every demotion, and the alternative to its cost is a
+    /// journal that does not survive the failure it exists for.
     private func write(_ record: DemotionJournalRecord) throws {
-        let dir = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(
-            at: dir, withIntermediateDirectories: true,
-            attributes: [.posixPermissions: Self.directoryMode])
-
-        let data = try Self.makeEncoder().encode(record)
-        let tmp = dir.appendingPathComponent(".demotion-journal.\(UUID().uuidString).tmp")
-
-        guard FileManager.default.createFile(
-            atPath: tmp.path, contents: nil,
-            attributes: [.posixPermissions: Self.fileMode]) else {
-            throw DemotionJournalError.writeFailed("could not create \(tmp.path)")
-        }
-        let handle = try FileHandle(forWritingTo: tmp)
-        do {
-            try handle.write(contentsOf: data)
-            if fcntl(handle.fileDescriptor, F_FULLFSYNC) == -1 {
-                throw DemotionJournalError.syncFailed(errno)
-            }
-            try handle.close()
-        } catch {
-            try? handle.close()
-            try? FileManager.default.removeItem(at: tmp)
-            throw error
-        }
-
-        // `.usingNewMetadataOnly` carries the temp file's mode across the rename
-        // rather than the destination's, so a journal an earlier build left 0644
-        // is repaired by the next write instead of keeping that mode for ever.
-        // Chmod'ing after the rename would leave a window in which the file is
-        // world-readable, and a crash inside that window would make it permanent.
-        _ = try FileManager.default.replaceItemAt(
-            url, withItemAt: tmp, options: .usingNewMetadataOnly)
-
-        // The rename is a directory metadata change: syncing the file's contents
-        // does not make its NAME durable. Best-effort, because a barrier we
-        // cannot take must not turn a written journal into a refused demotion —
-        // the bytes are already on media.
-        let dirFD = open(dir.path, O_RDONLY)
-        if dirFD >= 0 {
-            _ = fcntl(dirFD, F_FULLFSYNC)
-            close(dirFD)
-        }
+        try PrivateFile.write(Self.makeEncoder().encode(record), to: url)
     }
 }

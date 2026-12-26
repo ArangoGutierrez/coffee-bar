@@ -3,7 +3,7 @@
 
 import Foundation
 import Testing
-@testable import CoffeeBarUI
+import CoffeeBarCore
 
 /// The panel must be able to answer "which build is this?".
 ///

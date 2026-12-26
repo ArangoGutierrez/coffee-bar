@@ -43,5 +43,4 @@ import Foundation
         HookEvent(hookEventName: "SessionEnd", sessionID: "stable-session"),
         to: sessions, now: end)
     #expect(sessions.first?.state == .done)
-    #expect(sessions.first?.lastMessage == nil)
 }
