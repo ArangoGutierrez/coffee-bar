@@ -14,9 +14,10 @@ whether a refused click happened earlier.
 nothing requests a hold would also suppress the case it exists for: a user who
 clicked On, got nothing, and needs to know why.
 
-**Guard.** `Sources/CoffeeBarUI/ServingModel.swift:645-668` carries the
-rationale. `Tests/CoffeeBarUITests/ServingModelIngest_test.swift:395`,
-`theBatteryLineLeftOnScreenIsTrueOfWhatHappensNext`, names the finding.
+**Guard.** The comment of `suppressionAdvisory` in
+`Sources/CoffeeBarUI/ServingModel.swift` carries the rationale.
+`theBatteryLineLeftOnScreenIsTrueOfWhatHappensNext` in
+`Tests/CoffeeBarUITests/ServingModelIngest_test.swift` names the finding.
 
 **Reopen when.** The panel gains room to separate "why your click did nothing"
 from "why the machine is not held right now".
@@ -109,10 +110,14 @@ named and nothing else, and `nothingInTheAppForcesAnotherAppToQuit` that no app 
 
 ## Work that Auto cannot see (audit v0.4.0)
 
-**Behaviour.** Three kinds of work can lose their hold while they still run:
+**Behaviour.** Four kinds of work can lose their hold while they still run:
 
-- A background task started in a turn that is then interrupted. Only `Stop` lists
-  background tasks, and an interrupted turn sends none.
+- A background task started in a turn that is then interrupted, or that ends with an
+  API error. Only `Stop` lists background tasks, and neither turn sends one. The input
+  of a tool call says it too, and coffee-bar does not read what a tool was asked.
+- A tool call of a conversation that is opened, or closed, in a second terminal
+  meanwhile. Both terminals report the same session, and the start or the end of the
+  one is taken for that of the other until the first sends its next event.
 - A tool call approved from a phone, once it has been silent for 15 minutes. No
   hook reports an approval, and there was no input on this Mac to suggest one.
 - Any call that was open when coffee-bar restarted. Sessions are kept in memory
@@ -147,8 +152,14 @@ leaves behind.
 ask coffee-bar to keep the Mac awake for up to 4 hours, and ask again before the
 time is over. The name and the reason in the panel are what that program wrote.
 
+It can also end the request of another program, or change its time and its reason. A
+request is known by its id alone, and `coffeebar status` lists the ids. Two scripts
+that both ask under the id `build` share one request, and the first that releases it
+ends it for both. Leave the id out, and coffee-bar makes one that nobody else has.
+
 **Why accepted.** Such a program needs no coffee-bar for this: `caffeinate` comes
-with macOS and asks nobody. Through coffee-bar the request has a name and an end,
+with macOS and asks nobody. Whoever can release another's request can also quit
+coffee-bar. Through coffee-bar the request has a name and an end,
 Off and the battery floor win over it, and **Revoke** ends it and refuses every
 new one for an hour. A request does not reach the lid, the floor or the position
 of the control.
@@ -194,6 +205,10 @@ coffee-bar does not run are lost. So are up to 60 seconds of counts when
 coffee-bar is killed and does not quit. A program on this Mac that opens
 connections to the Codex port without pause can push a count out before its
 secret was read.
+
+A day is what the clock of the Mac says it is, and counts older than 90 days are
+deleted. If the clock is set ahead by mistake, the days that are then too old are
+gone, and setting it right brings none back.
 
 **Why accepted.** The numbers inform and decide nothing: no hold, no sleep and no
 limit reads them. A program that runs as you can change the file they are kept

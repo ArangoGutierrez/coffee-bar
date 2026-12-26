@@ -22,8 +22,11 @@ The screen still sleeps on its normal schedule.
 **Status: v0.3.1 is released as a signed, notarised DMG, and the Homebrew tap
 builds v0.3.1 from source. That source build is ad-hoc signed, so the app
 cannot register the privileged helper: lid-closed mode is armed by the command
-route below instead.**
-See [Building](docs/BUILDING.md).
+route below instead.** See [Building](docs/BUILDING.md).
+
+**This page describes `main`, which is on its way to v0.4.0.** v0.3.1 does less:
+read [its own page](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/README.md)
+if that is the version you have.
 
 ## Quick start
 
@@ -118,7 +121,9 @@ your password because `sudo` does.
   **Arm lid-closed mode** button in the Preferences window, under Power. coffee-bar
   asks macOS to install a small privileged helper, and **macOS runs that helper,
   not coffee-bar.** The app process never elevates: it takes no credentials and
-  runs no interpreter as root.
+  runs no interpreter as root. In v0.3.0 and v0.3.1 the button says that it failed
+  while the Mac stays awake:
+  [what to do with those](docs/QUICKSTART.md#on-an-unsigned-build).
 - **Approval is yours, and nothing prompts you for it.** macOS files the helper
   away switched off, and you turn it on under System Settings → General → Login
   Items & Extensions. On this route there is no dialog to accept and **no

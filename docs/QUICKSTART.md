@@ -5,8 +5,10 @@ Three steps: install it, wire the hooks, check it is listening.
 coffee-bar learns what your agent sessions are doing from agent hooks and from
 nothing else: it never polls them, and of the process of a session it only notices
 that it has ended. It never writes your settings file for you. Until you add the
-hooks, the app runs but no session event reaches it. Only if you list apps that may
-[make room for an agent](#optional-make-room-for-the-agents) does it look at what else runs.
+hooks, the app runs but no session event reaches it. It looks at what else runs only
+if you list apps that may [make room for an agent](#optional-make-room-for-the-agents),
+and once at its start if an earlier version left a socket behind, to see whether
+somebody still uses it.
 
 This page wires Claude Code, which is the agent it documents. Codex and Cursor
 have adapters in the code and no documented wiring yet. The `coffeebar hook`
@@ -25,6 +27,11 @@ from source. That source build is ad-hoc signed, so the app cannot register the
 privileged helper: lid-closed mode there is armed from the command line rather
 than from the button. To build that source yourself, see
 [Building](BUILDING.md). It takes about a minute.
+
+This page describes `main`, which is on its way to v0.4.0. With v0.3.1, follow
+[the quick start of v0.3.1](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/docs/QUICKSTART.md)
+and paste the hooks by hand. The plugin below does nothing with that version, and
+takes no notice of it: with the plugin alone, Auto would never hold the Mac.
 
 The install through Homebrew is:
 

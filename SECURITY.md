@@ -203,7 +203,10 @@ own Claude Code settings send them there. A unix domain socket lives in the
 filesystem namespace: it has no address, no port and no route off this machine,
 and the file permissions are what stop another user reaching it.
 
-**One port opens if you ask for it.** Codex cannot send its token counts to a
+**One port opens if you ask for it.** It is open while coffee-bar runs. While it does
+not, another user of this Mac can take that port and receive what Codex sends:
+[accepted](docs/ACCEPTED-RISKS.md#somebody-else-can-take-the-codex-port-v040), and
+why. Codex cannot send its token counts to a
 unix socket. **Count Codex tokens** in Preferences opens a TCP port on 127.0.0.1,
 8788 unless you choose another. Nothing outside this Mac can reach it, but every
 program and every user on this Mac can, and so can a web page in your browser.
@@ -547,9 +550,11 @@ policy:
   is not a weaker version of the same promise: the endpoint
   `com.coffeebar.probehelper` accepts a connection only from code that satisfies
   `anchor apple generic`, the Developer ID marker OIDs, team `85FN4Z37V8` **and**
-  bundle identifier `com.coffeebar.app` — and the app demands the same four of
-  the helper before it says a word to it. The next section is the whole of that
-  argument. **The CLI path is unchanged and still ships**; a bundle that is not
+  bundle identifier `com.coffeebar.app`. The app accepts an answer only from a
+  helper that satisfies the first three and has the identifier
+  `com.coffeebar.probehelper`. That is a check of the answer: by then the request,
+  which is a length of time or "end it", has been delivered. The next section is
+  the whole of that argument. **The CLI path is unchanged and still ships**; a bundle that is not
   signed by that team registers nothing and is not offered the button.
 - Its verbs are a fixed list, and **none of them takes an arbitrary string**.
   There is no "run this command" and no user-supplied path to execute.
@@ -609,7 +614,9 @@ policy:
   a privileged process is a bound this document could not state, so the hold
   stays bounded and the bound became yours to choose: the Preferences window
   offers any length up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
-- **The length you choose never reaches this process.** coffee-bar renders it
+- **On the command route, the length you choose never reaches this process.** With
+  the button it does, over the XPC channel and clamped there, as said above. Without
+  a signed build, coffee-bar renders it
   into the `--ttl` of the command it prints and you run that command yourself,
   so the value arrives as an argument you typed rather than as a preferences
   file a root daemon went looking for. That is the same refusal the bullet above
