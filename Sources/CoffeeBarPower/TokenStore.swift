@@ -48,7 +48,13 @@ public struct TokenStore: TokenStoring {
     private final class Claim: @unchecked Sendable {
         private let lock = NSLock()
         private var descriptor: Int32 = -1
-        deinit { if descriptor >= 0 { close(descriptor) } }
+        deinit {
+            guard descriptor >= 0 else { return }
+            // A child that is being started has a copy of the descriptor until
+            // its `exec`, and the lock would last as long as that.
+            _ = fileLock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
 
         func take(_ path: String) throws -> Bool {
             lock.lock()

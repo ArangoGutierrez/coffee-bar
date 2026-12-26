@@ -5,7 +5,7 @@ import Foundation
 import Darwin
 
 @_silgen_name("flock")
-private func journalFlock(_ fd: Int32, _ operation: Int32) -> Int32
+func fileLock(_ fd: Int32, _ operation: Int32) -> Int32
 
 enum JournalTransactionError: Error {
     case busy
@@ -37,11 +37,11 @@ extension GuardedJournalReader {
             }
         }
         try validateInode()
-        guard journalFlock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        guard fileLock(fd, LOCK_EX | LOCK_NB) == 0 else {
             if errno == EWOULDBLOCK || errno == EAGAIN { throw JournalTransactionError.busy }
             throw JournalTransactionError.system(errno)
         }
-        defer { _ = journalFlock(fd, LOCK_UN) }
+        defer { _ = fileLock(fd, LOCK_UN) }
         try validateTransactionPath()
         try validateInode()
         return try body()
