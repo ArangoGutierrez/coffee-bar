@@ -2502,6 +2502,24 @@ func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
     #expect(hold.power.state.current)
 }
 
+@Test func aLostRecordNeverTurnsSleepOff() throws {
+    // Named bug this catches: `disablesleep` was on before the hold, and the user
+    // turned sleep on again since. The watchdog put the old value "back" from memory,
+    // with no journal, no time limit and nothing on the Mac that knew.
+    let hold = try UnsafePathHold(priorValue: true)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    #expect(try hold.tick() == .hold)
+    hold.power.state.current = false
+    try hold.store.clear()
+    for seconds in [10.0, 15] {
+        #expect(try hold.tick(seconds) == .hold)
+        #expect(hold.power.state.current == false)
+    }
+    #expect(try hold.service.revertNow() == false)
+    #expect(hold.power.state.current == false)
+    #expect(hold.notifier.posted.isEmpty)
+}
+
 @Test func aLostRecordIsRememberedUntilSleepIsRestored() throws {
     let hold = try UnsafePathHold(priorValue: false)
     defer { try? FileManager.default.removeItem(at: hold.root) }

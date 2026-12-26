@@ -662,16 +662,19 @@ public struct WatchdogService: Sendable {
 
     /// Ends a hold whose journal is gone, and answers whether there was one. Another
     /// process that ended it has put the setting back already, so then this does
-    /// nothing. The recorded value counts: this process read it from a trusted file.
+    /// nothing.
+    ///
+    /// Memory only ever turns sleep on. Without a journal there is no limit on a Mac
+    /// that is kept awake, and a setting that was on before the hold is not its own.
     private func restoreAfterLostJournal() throws -> Bool {
         guard let record = seen.record else { return false }
-        if (try? power.isEnabled()) == record.priorValue {
+        guard !record.priorValue, (try? power.isEnabled()) != false else {
             seen.record = nil
             return false
         }
-        try power.set(record.priorValue)
+        try power.set(false)
         seen.record = nil
-        notifier.notify("the journal of the hold is gone, so restored SleepDisabled to \(record.priorValue)")
+        notifier.notify("the journal of the hold is gone, so restored sleep")
         try? supervisor.uninstall()
         return true
     }
