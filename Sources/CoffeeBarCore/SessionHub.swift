@@ -36,6 +36,10 @@ public enum SessionHub {
     /// and still take over its background work. One hook follows the other.
     static let switchWindow: TimeInterval = 30
 
+    /// How far apart two copies of one event can arrive. The plugin and the
+    /// settings file may both send it, and the snippets give a hook this long.
+    static let copyWindow: TimeInterval = 5
+
     /// Applies one event from `tool` and returns the new session list.
     ///
     /// Unknown events return the input unchanged, so an agent release that adds
@@ -60,10 +64,19 @@ public enum SessionHub {
         // the same session id and must not merge. Codex and Claude Code both use
         // plain UUIDs, so this is not hypothetical.
         var updated = sessions
-        let left = transition.takesBackground ? takeBackground(of: tool, from: &updated, at: moment) : nil
         let index = updated.firstIndex {
             $0.tool == tool && $0.sessionID == event.sessionID
         } ?? updated.endIndex
+        let isCopy = index < updated.endIndex && isSecondStart(transition, of: updated[index], at: moment)
+        let left = transition.takesBackground && !isCopy ? takeBackground(of: tool, from: &updated, at: moment) : nil
+        if index < updated.endIndex, isAnotherWindow(event, by: transition, than: updated[index]) {
+            // It brings its own background work along and changes nothing else.
+            if let left {
+                updated[index].backgroundTasks += left.tasks
+                updated[index].backgroundIsGuess = updated[index].backgroundIsGuess || left.isGuess
+            }
+            return compacted(updated)
+        }
         if index < updated.endIndex {
             updated[index] = advance(updated[index], with: event, by: transition, at: moment)
         } else {
@@ -74,6 +87,27 @@ public enum SessionHub {
             updated[index].backgroundIsGuess = left.isGuess
         }
         return compacted(updated)
+    }
+
+    /// Whether `event` opens or closes a conversation that another process works
+    /// in, as `claude --resume` in a second window does.
+    ///
+    /// Only that process can say that its work is over, so the event is not even
+    /// noted: an idle second window must not vouch for a call of the first one. A
+    /// second window that worked last is the one that works.
+    private static func isAnotherWindow(_ event: HookEvent, by transition: Transition,
+                                        than session: AgentSession) -> Bool {
+        guard transition.state == .starting || transition.state == .done,
+              !session.state.isOver, session.processIsConfirmed,
+              let process = event.process else { return false }
+        return process != session.process && process != session.newestProcess
+    }
+
+    /// Whether this is the second copy of a start. It must not drop the work that
+    /// the first one took over, nor take more.
+    private static func isSecondStart(_ transition: Transition, of session: AgentSession, at moment: Moment) -> Bool {
+        transition.state == .starting && session.state == .starting
+            && moment.awake - session.lastEventAwake <= copyWindow
     }
 
     /// Takes the background work off the session of `tool` that gave way last.
@@ -130,7 +164,11 @@ public enum SessionHub {
         var backgroundTasks: Int?
         /// The new half of a change of session.
         var takesBackground = false
+        /// It ends a turn whose own end was lost, and says nothing about one that
+        /// ended before.
+        var isReminder = false
         var prompt: Prompt = .unchanged
+        var startsTurn = false
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -170,7 +208,7 @@ public enum SessionHub {
                 : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
                              takesBackground: event.sessionSwitch != nil)
         case .userPromptSubmit:
-            return Transition(state: .working, calls: .clears)
+            return Transition(state: .working, calls: .clears, startsTurn: true)
         case .preToolUse:
             return Transition(state: .working, calls: .opens)
         case .postToolUse, .postToolUseFailure, .permissionDenied:
@@ -191,7 +229,7 @@ public enum SessionHub {
                                   spares: SessionState.underWay.subtracting([.awaitingPermission]),
                                   prompt: .answered)
             case .idlePrompt:
-                return Transition(state: .awaitingInput, calls: .clears)
+                return Transition(state: .awaitingInput, calls: .clears, isReminder: true)
             case nil:
                 return nil
             }
@@ -226,7 +264,7 @@ public enum SessionHub {
         // first seen in the middle of its work gets the same treatment as any
         // other.
         let unseen = AgentSession(
-            tool: tool, sessionID: event.sessionID, cwd: nil, repoName: nil, pid: nil,
+            tool: tool, sessionID: event.sessionID, cwd: nil, repoName: nil,
             state: .failed, stateEnteredAt: moment.date, lastEventAt: moment.date,
             lastEventAwake: moment.awake, attentionSince: nil, turnCount: 0)
         return advance(unseen, with: event, by: transition, at: moment)
@@ -240,6 +278,18 @@ public enum SessionHub {
         session.state = state
         session.lastEventAt = moment.date
         session.lastEventAwake = moment.awake
+        let isCopy = isSecondStart(transition, of: before, at: moment)
+        let startsAfresh = before.state.isOver || (state == .starting && !isCopy)
+        if startsAfresh {
+            // It came back, and maybe in another process.
+            (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
+            session.newestProcess = nil
+        }
+        if let process = event.process {
+            session.note(process)
+            // The end of a turn and an idle prompt come from a window that waits.
+            if transition.state == .working { session.newestProcess = process }
+        }
 
         // Every recorded payload carries `cwd`, but the decoder allows it to be
         // absent, and an event without one must not blank the repository name
@@ -247,6 +297,7 @@ public enum SessionHub {
         if let cwd = event.cwd {
             let url = URL(fileURLWithPath: cwd, isDirectory: true)
             session.cwd = url
+            if session.startFolder == nil { session.startFolder = url }
             session.repoName = url.lastPathComponent
         }
 
@@ -259,7 +310,12 @@ public enum SessionHub {
             if state == .awaitingInput { session.turnCount += 1 }
         }
 
-        switch transition.calls {
+        // What is open then belongs to a subagent, and the count was reported.
+        let isLate = transition.isReminder && before.turnIsOver
+        if startsAfresh || transition.startsTurn { session.turnIsOver = false }
+        if transition.state == .awaitingInput { session.turnIsOver = true }
+
+        switch isLate ? .unchanged : transition.calls {
         case .unchanged: break
         case .opens:
             if let id = event.toolUseID, session.openCalls.count < openCallLimit {
@@ -268,10 +324,10 @@ public enum SessionHub {
         case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
         case .clears: session.openCalls = []
         }
-        if let running = transition.backgroundTasks {
+        if let running = transition.backgroundTasks, !isCopy {
             session.backgroundTasks = running
             session.backgroundIsGuess = false
-        } else if changed, state == .awaitingInput, session.backgroundTasks > 0 {
+        } else if changed, !isLate, state == .awaitingInput, session.backgroundTasks > 0 {
             // A turn ended and did not say what it left running.
             session.backgroundIsGuess = true
         }

@@ -119,8 +119,21 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public let tool: AgentTool
     public let sessionID: String
     public internal(set) var cwd: URL?
+    /// The first folder an event named. `cwd` follows every `cd` of the agent,
+    /// and this one stays.
+    public internal(set) var startFolder: URL?
     public internal(set) var repoName: String?
-    public let pid: pid_t?
+    /// The process that the events come from. Only the hook command names one,
+    /// and not the `curl` line.
+    public internal(set) var process: ProcIdentity?
+    /// Whether a second event named it. A wrapper around the hook ends with the
+    /// event, and the session must not end with it.
+    public internal(set) var processIsConfirmed: Bool
+    /// Another process that an event named since. The second event from it makes
+    /// it `process`.
+    public internal(set) var otherProcess: ProcIdentity?
+    /// The process that worked last.
+    var newestProcess: ProcIdentity?
     public internal(set) var state: SessionState
     public internal(set) var stateEnteredAt: Date
     public internal(set) var lastEventAt: Date
@@ -146,6 +159,12 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// left from the turn before may count work that is over.
     public internal(set) var backgroundIsGuess: Bool
 
+    /// Whether the last turn has ended and no prompt has started another.
+    ///
+    /// The state cannot say it: a subagent in the background goes on calling
+    /// tools after the turn, and that reads as work.
+    var turnIsOver = false
+
     /// When a permission prompt appeared, while a call it may belong to is still
     /// open. Same clock as `lastEventAwake`.
     ///
@@ -159,17 +178,19 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// session id and must not merge.
     public var id: String { "\(tool.rawValue):\(sessionID)" }
 
-    public init(tool: AgentTool, sessionID: String, cwd: URL?, repoName: String?,
-                pid: pid_t?, state: SessionState, stateEnteredAt: Date,
-                lastEventAt: Date, lastEventAwake: TimeInterval,
+    public init(tool: AgentTool, sessionID: String, cwd: URL?, startFolder: URL? = nil,
+                repoName: String?, process: ProcIdentity? = nil, processIsConfirmed: Bool = false,
+                state: SessionState, stateEnteredAt: Date, lastEventAt: Date, lastEventAwake: TimeInterval,
                 openCalls: Set<String> = [], backgroundTasks: Int = 0,
                 backgroundIsGuess: Bool = false, promptedAwake: TimeInterval? = nil, attentionSince: Date?,
                 turnCount: Int) {
         self.tool = tool
         self.sessionID = sessionID
         self.cwd = cwd
+        self.startFolder = startFolder
         self.repoName = repoName
-        self.pid = pid
+        self.process = process
+        self.processIsConfirmed = processIsConfirmed
         self.state = state
         self.stateEnteredAt = stateEnteredAt
         self.lastEventAt = lastEventAt
@@ -180,5 +201,23 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
         self.promptedAwake = promptedAwake
         self.attentionSince = attentionSince
         self.turnCount = turnCount
+    }
+
+    /// Takes in that an event came from `named`.
+    ///
+    /// Two copies of an event may name two processes: the agent, and a wrapper
+    /// that is another one every time. The one that comes back is the agent.
+    mutating func note(_ named: ProcIdentity) {
+        if named == process {
+            processIsConfirmed = true
+        } else if named == otherProcess {
+            (process, otherProcess, processIsConfirmed) = (named, nil, true)
+        } else if process == nil {
+            process = named
+        } else if processIsConfirmed || otherProcess == nil {
+            otherProcess = named
+        } else {
+            (process, otherProcess) = (otherProcess, named)
+        }
     }
 }

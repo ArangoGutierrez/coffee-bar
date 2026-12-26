@@ -57,15 +57,24 @@ struct CoffeeBarMenuBarApp: App {
         // holds the launch restore and the terminate restore SEPARATELY: they
         // are the same method name, so one guard reading for that name once was
         // satisfied by either call on its own.
+        let tokens = TokenTap()
         let model = ServingModel(
             floorSleep: FloorSleep(sleep: SystemSleepRequester(),
                                    input: SystemInputAge(),
                                    warning: FloorWarningPanel()),
-            governance: ProcessGovernance())
+            governance: ProcessGovernance(),
+            tokens: tokens,
+            room: MakeRoom())
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak model] _ in
             Task { @MainActor in model?.systemDidWake() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak model] note in
+            guard let pid = WorkspaceApplications.pid(in: note) else { return }
+            Task { @MainActor in model?.applicationCameToFront(pid) }
         }
 
         // Undo whatever an EARLIER run left demoted, before this one can demote
@@ -103,7 +112,12 @@ struct CoffeeBarMenuBarApp: App {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { model.restoreDemotedProcesses() }
+            MainActor.assumeIsolated {
+                model.restoreDemotedProcesses()
+                // It writes once a minute, so up to a minute of counts is only
+                // in memory.
+                tokens.save()
+            }
         }
 
         // Started here, exactly once, rather than from the panel.
@@ -122,7 +136,8 @@ struct CoffeeBarMenuBarApp: App {
         // visible in Console.app and nowhere else, which for a menu-bar app is
         // the same as invisible. The log stays for the case where the user
         // cannot open the panel at all.
-        // Not retried, and that is a decision rather than an omission.
+        // Not retried, and that is a decision rather than an omission. (One that did
+        // serve and then stopped is: `ServingModel.keepListening`.)
         // `listenerStarted` is set only on success, so `startMonitoring` is
         // already safe to call a second time — nothing calls it. What a retry
         // still needs is a way to tell a socket THIS process leaked from one
@@ -179,7 +194,7 @@ struct CoffeeBarMenuBarApp: App {
         MenuBarExtra {
             PanelView(model: model)
         } label: {
-            MenuBarLabel(isServing: model.isServing)
+            MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)
         }
         .menuBarExtraStyle(.window)
 

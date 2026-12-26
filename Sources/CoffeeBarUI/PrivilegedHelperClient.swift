@@ -154,6 +154,9 @@ public enum HelperArmOutcome: Equatable, Sendable {
     case armed(seconds: Int)
     /// It did not. The sentence is the helper's own, or this layer's.
     case refused(String)
+    /// Nobody that this build trusts answered. The helper may have armed all the same,
+    /// so `ServingModel.afterReadingTheMac(_:)` asks the Mac before this is shown.
+    case unanswered(String)
 
     /// The line the window shows after a click.
     ///
@@ -193,7 +196,7 @@ public enum HelperArmOutcome: Equatable, Sendable {
             return "Lid-closed mode is armed for \(ServingModel.holdLabel(for: seconds)), "
                 + "and the display was put to sleep so you can close the lid. "
                 + "coffee-bar's helper is supervising it and will put the setting back."
-        case .refused(let reason):
+        case .refused(let reason), .unanswered(let reason):
             return reason
         }
     }
@@ -244,6 +247,10 @@ public enum HelperRevertOutcome: Equatable, Sendable {
     case reverted(wasArmed: Bool)
     /// It did not. The sentence is the helper's own, or this layer's.
     case refused(String)
+    /// Nobody that this build trusts answered, so nothing is known about a hold.
+    /// The helper of the 0.3.x images ends here: it carries another identifier, and it
+    /// goes on running after an update of the app.
+    case unanswered(String)
 }
 
 /// Where a registration stands, as this file needs to know it.
@@ -791,8 +798,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// day at most.
     public func arm(seconds: Int) async -> HelperArmOutcome {
         if let refusal = register() { return refusal }
+        return await Self.arm(over: PrivilegedHelperChannel(), seconds: seconds)
+    }
 
-        let channel = PrivilegedHelperChannel()
+    static func arm(over channel: PrivilegedHelperChannel, seconds: Int) async -> HelperArmOutcome {
         defer { channel.invalidate() }
 
         return await withCheckedContinuation { continuation in
@@ -803,10 +812,9 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 // connection reports it as an invalidation — so this is also
                 // the message a user sees if the helper on disk is not the one
                 // this app was built to trust.
-                resume.finish(.refused("The helper did not answer, or is not the "
-                                       + "one this build trusts: \(error.localizedDescription)"))
+                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
             }) else {
-                resume.finish(.refused("The helper is not reachable."))
+                resume.finish(.unanswered("The helper is not reachable."))
                 return
             }
 
@@ -818,6 +826,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 }
             }
         }
+    }
+
+    private static func unanswered(_ reason: String) -> String {
+        "The helper did not answer, or is not the one this build trusts: \(reason)"
     }
 
     /// Asks the helper to put the sleep setting back.
@@ -853,18 +865,19 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
         guard availability() == .registrable else {
             return .refused(HelperAvailability.unavailable.explanation)
         }
+        return await Self.revert(over: PrivilegedHelperChannel())
+    }
 
-        let channel = PrivilegedHelperChannel()
+    static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
 
         return await withCheckedContinuation { continuation in
             let resume = OneShot(continuation)
             guard let control = channel.control(onFailure: { error in
                 // The pin lands here, exactly as it does for `arm`.
-                resume.finish(.refused("The helper did not answer, or is not the "
-                                       + "one this build trusts: \(error.localizedDescription)"))
+                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
             }) else {
-                resume.finish(.refused("The helper is not reachable."))
+                resume.finish(.unanswered("The helper is not reachable."))
                 return
             }
 

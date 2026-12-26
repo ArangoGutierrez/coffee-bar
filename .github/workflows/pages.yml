@@ -81,6 +81,14 @@ jobs:
             echo "Marker absent. Publishing."
           fi
 
+      # Every installed copy reads `latest.json` from the published site and offers the
+      # version it names. This one FAILS rather than skips: a site that announces an image
+      # nobody can download is broken, not early. Publish the release, then run this
+      # workflow again from the Actions page.
+      - if: steps.gate.outputs.publish == 'true'
+        name: Check that the announced version can be downloaded
+        run: scripts/check-published-release.sh
+
       - if: steps.gate.outputs.publish == 'true'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 

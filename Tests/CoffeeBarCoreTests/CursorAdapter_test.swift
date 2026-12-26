@@ -50,7 +50,7 @@ private func cursorRaw(_ name: String) throws -> [String: Any] {
 
 private func session(_ state: SessionState, id: String,
                      tool: AgentTool = .cursor) -> AgentSession {
-    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
+    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
                  attentionSince: nil, turnCount: 0)
 }
@@ -317,6 +317,26 @@ private func cursorSessionID() throws -> String {
     let single = try JSONDecoder().decode(CursorHookEvent.self, from: one)
     let named = SessionHub.apply(from: .cursor, single.normalised, to: [], now: t0)
     #expect(named.first?.repoName == "alpha")
+}
+
+@Test func aCursorNameThatIsFarTooLongIsNotKept() throws {
+    // The limits of `HookEvent`, which the other tools' payloads go through.
+    func event(session: String = "c", folder: String? = nil, roots: [String] = []) throws -> CursorHookEvent {
+        var body: [String: Any] = ["hook_event_name": "stop", "conversation_id": session, "workspace_roots": roots]
+        body["cwd"] = folder
+        return try JSONDecoder().decode(CursorHookEvent.self, from: JSONSerialization.data(withJSONObject: body))
+    }
+    let longest = String(repeating: "s", count: HookEvent.longestSessionID)
+    #expect(try event(session: longest).sessionID == longest)
+    #expect(throws: DecodingError.self) { try event(session: longest + "s") }
+
+    let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
+    #expect(try event(folder: deep).workingDirectory == deep)
+    #expect(try event(folder: deep + "d").workingDirectory == nil)
+    #expect(try event(roots: [deep]).workingDirectory == deep)
+    #expect(try event(roots: [deep + "d"]).workingDirectory == nil)
+    // One of two that is dropped does not make the other one the only one.
+    #expect(try event(roots: [deep + "d", "/src"]).workingDirectory == nil)
 }
 
 @Test func anExplicitCwdWinsOverTheWorkspaceRoot() throws {

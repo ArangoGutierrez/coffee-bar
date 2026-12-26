@@ -11,7 +11,7 @@ private func session(tool: AgentTool = .claudeCode,
                      sessionID: String = "abc123",
                      state: SessionState = .working) -> AgentSession {
     AgentSession(tool: tool, sessionID: sessionID, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
+                 state: state, stateEnteredAt: t0, lastEventAt: t0,
                  attentionSince: nil, turnCount: 0)
 }
 
@@ -24,7 +24,8 @@ private let wireFixture = """
   "sessionID": "01JQ8ZK9",
   "cwd": "file:///Users/carlos/src/coffee-bar",
   "repoName": "coffee-bar",
-  "pid": 4242,
+  "process": {"pid": 4242, "startedAtSeconds": 1785911481, "startedAtMicroseconds": 250},
+  "processIsConfirmed": true,
   "state": "awaitingPermission",
   "stateEnteredAt": 800000000,
   "lastEventAt": 800000060,
@@ -32,6 +33,7 @@ private let wireFixture = """
   "openCalls": ["toolu_01"],
   "backgroundTasks": 2,
   "backgroundIsGuess": true,
+  "turnIsOver": true,
   "promptedAwake": 5100,
   "attentionSince": 800000030,
   "turnCount": 7
@@ -46,7 +48,8 @@ private func wireFixture(state: String) -> Data {
       "sessionID": "01JQ8ZK9",
       "cwd": "file:///Users/carlos/src/coffee-bar",
       "repoName": "coffee-bar",
-      "pid": 4242,
+      "process": {"pid": 4242, "startedAtSeconds": 1785911481, "startedAtMicroseconds": 250},
+      "processIsConfirmed": true,
       "state": "\(state)",
       "stateEnteredAt": 800000000,
       "lastEventAt": 800000060,
@@ -54,6 +57,7 @@ private func wireFixture(state: String) -> Data {
       "openCalls": [],
       "backgroundTasks": 0,
       "backgroundIsGuess": false,
+      "turnIsOver": false,
       "attentionSince": 800000030,
       "turnCount": 7
     }
@@ -78,12 +82,13 @@ private func wireFixture(state: String) -> Data {
     // the Date representation are pinned by the literal above, so a CodingKeys
     // rename or a changed date strategy fails here. Every optional carries a
     // real value, so URL, pid_t and the two optional Dates are exercised.
-    let expected = AgentSession(
+    var expected = AgentSession(
         tool: .codex,
         sessionID: "01JQ8ZK9",
         cwd: URL(fileURLWithPath: "/Users/carlos/src/coffee-bar"),
         repoName: "coffee-bar",
-        pid: 4242,
+        process: ProcIdentity(pid: 4242, startedAtSeconds: 1_785_911_481, startedAtMicroseconds: 250),
+        processIsConfirmed: true,
         state: .awaitingPermission,
         stateEnteredAt: Date(timeIntervalSinceReferenceDate: 800_000_000),
         lastEventAt: Date(timeIntervalSinceReferenceDate: 800_000_060),
@@ -94,6 +99,7 @@ private func wireFixture(state: String) -> Data {
         promptedAwake: 5100,
         attentionSince: Date(timeIntervalSinceReferenceDate: 800_000_030),
         turnCount: 7)
+    expected.turnIsOver = true
 
     let decoded = try JSONDecoder().decode(AgentSession.self,
                                            from: Data(wireFixture.utf8))

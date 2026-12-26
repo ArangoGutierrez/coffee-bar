@@ -9,7 +9,7 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
 private func session(_ state: SessionState) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: "s", cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0, lastEventAt: t0,
+                 state: state, stateEnteredAt: t0, lastEventAt: t0,
                  attentionSince: nil, turnCount: 0)
 }
 
@@ -452,4 +452,25 @@ private func inputs(sessions: [AgentSession] = [],
         inputs(source: .battery, battery: 5, intent: .auto)).suppression == nil)
     #expect(PowerBroker.decide(
         inputs(source: .battery, battery: 5, intent: .stop)).suppression == nil)
+}
+
+// MARK: - A request to stay awake counts like a working session
+
+@Test(arguments: [(UserIntent.auto, 0, false), (.auto, 1, true), (.stop, 1, false), (.serve, 0, true)])
+func aLeaseHoldsUnderAutoAndNeverUnderOff(_ intent: UserIntent, _ leases: Int, _ holds: Bool) {
+    let out = PowerBroker.decide(PowerInputs(leases: leases, powerSource: .ac, batteryPercent: 80,
+                                             userIntent: intent))
+    #expect(out.idleSleepAssertion == holds)
+}
+
+@Test func aLeaseStopsAtTheFloorAndWithoutAReading() {
+    func decide(_ source: PowerSource, _ percent: Int?) -> DesiredPowerState {
+        PowerBroker.decide(PowerInputs(leases: 2, powerSource: source, batteryPercent: percent,
+                                       batteryFloorPercent: 15))
+    }
+    #expect(decide(.battery, 15).suppression == .batteryFloor(percent: 15, floor: 15))
+    #expect(!decide(.battery, 15).idleSleepAssertion)
+    #expect(decide(.battery, nil).suppression == .unknownPower)
+    #expect(!decide(.battery, nil).idleSleepAssertion)
+    #expect(decide(.battery, 16).idleSleepAssertion)
 }

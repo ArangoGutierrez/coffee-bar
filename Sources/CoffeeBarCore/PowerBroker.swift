@@ -11,6 +11,8 @@ public struct PowerInputs: Equatable, Sendable {
     /// The sessions that hold the machine awake now, from
     /// `SessionHub.holds(_:under:)`. An empty list asks for nothing.
     public let holds: [SessionHold]
+    /// How many requests to stay awake there are. See `LeaseBook`.
+    public let leases: Int
     public let powerSource: PowerSource
     public let batteryPercent: Int?
     public let userIntent: UserIntent
@@ -37,12 +39,14 @@ public struct PowerInputs: Equatable, Sendable {
     public let holdDisplayAwake: Bool
 
     public init(holds: [SessionHold] = [],
+                leases: Int = 0,
                 powerSource: PowerSource,
                 batteryPercent: Int?,
                 userIntent: UserIntent = .auto,
                 batteryFloorPercent: Int = BatteryFloor.default,
                 holdDisplayAwake: Bool = false) {
         self.holds = holds
+        self.leases = leases
         self.powerSource = powerSource
         self.batteryPercent = batteryPercent
         self.userIntent = userIntent
@@ -96,8 +100,8 @@ public enum PowerBroker {
         //   `.serve` — always hold. An explicit request outranks a quiet
         //              session list, so picking On mid-task does not stop
         //              working the moment the last session goes idle.
-        //   `.auto`  — the sessions decide. The default, and what the product
-        //              is for.
+        //   `.auto`:   the sessions decide, and the requests of agents. The
+        //              default, and what the product is for.
         //
         // Both remaining paths still answer to the battery floor below: it is a
         // safety limit on the machine, not a veto on one control position.
@@ -114,7 +118,7 @@ public enum PowerBroker {
         case .serve:
             wantsHold = true
         case .auto:
-            wantsHold = !inputs.holds.isEmpty
+            wantsHold = !inputs.holds.isEmpty || inputs.leases > 0
         }
 
         guard wantsHold else {

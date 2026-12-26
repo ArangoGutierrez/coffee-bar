@@ -4,7 +4,7 @@
 import Foundation
 import Testing
 import CoffeeBarCore
-import CoffeeBarPower
+@testable import CoffeeBarPower
 import CoffeeBarTestSupport
 @testable import CoffeeBarUI
 
@@ -131,16 +131,19 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
     private let lock = NSLock()
     private let log: RemovalLog
     private let revertRefusal: String?
+    private let noAnswer: String?
     private let unregisterFails: Bool
     private var active: Bool
 
     init(log: RemovalLog,
          active: Bool,
          revertRefusal: String? = nil,
+         noAnswer: String? = nil,
          unregisterFails: Bool = false) {
         self.log = log
         self.active = active
         self.revertRefusal = revertRefusal
+        self.noAnswer = noAnswer
         self.unregisterFails = unregisterFails
     }
 
@@ -155,6 +158,7 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
     func revert() async -> HelperRevertOutcome {
         log.record("revert")
         if let revertRefusal { return .refused(revertRefusal) }
+        if let noAnswer { return .unanswered(noAnswer) }
         return .reverted(wasArmed: true)
     }
 
@@ -334,6 +338,112 @@ private func modelForRemoval(log: RemovalLog,
         the refusal dropped the helper's own explanation, so the user is told \
         the removal failed and not why: \(outcome.statusLine)
         """)
+}
+
+// The helper of the 0.3.x images: it runs, and this app does not trust it. Without a way
+// to take it off, the button of a later version meets it again for ever.
+
+@MainActor
+@Test func aHelperThatGivesNoAnswerIsRemovedWhenNothingIsHeld() async {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, noAnswer: "not the one this build trusts")
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: false)
+    #expect(await model.removeRegisteredHelper() == .removed)
+    #expect(log.recorded == ["revert", "read SleepDisabled", "unregister"])
+}
+
+/// It is still the only thing that can put the setting back.
+@MainActor
+@Test func aHelperThatGivesNoAnswerStaysWhileSleepIsDisabled() async {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, noAnswer: "not the one this build trusts")
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: true)
+    #expect(await model.removeRegisteredHelper() == .refused(
+        "coffee-bar did not remove the helper, because sleep is still turned off on this Mac. If the helper did "
+        + "that, only the helper puts it back, when its time is up. If you did, turn sleep on again with "
+        + "`sudo pmset -a disablesleep 0`, and remove the helper then. not the one this build trusts"))
+    #expect(log.recorded == ["revert", "read SleepDisabled"])
+}
+
+@MainActor
+@Test func aHelperThatGivesNoAnswerStaysWhileNobodyCanTellWhetherSleepIsDisabled() async {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, noAnswer: "not the one this build trusts")
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: nil)
+    #expect(await model.removeRegisteredHelper() != .removed)
+    #expect(log.recorded == ["revert", "read SleepDisabled"])
+}
+
+/// A helper that does what it is asked, at the other end of a real connection.
+private final class HelperOfAnotherBuild: NSObject, LidClosedControl, NSXPCListenerDelegate, @unchecked Sendable {
+    let listener = NSXPCListener.anonymous()
+    private let lock = NSLock()
+    private var asked: [String] = []
+    var did: [String] { lock.withLock { asked } }
+
+    override init() {
+        super.init()
+        listener.delegate = self
+        listener.resume()
+    }
+    func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
+        lock.withLock { asked.append("arm \(ttlSeconds)") }
+        reply(ttlSeconds, nil)
+    }
+    func revert(reply: @escaping @Sendable (Bool, String?) -> Void) {
+        lock.withLock { asked.append("revert") }
+        reply(true, nil)
+    }
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: LidClosedControl.self)
+        connection.exportedObject = self
+        connection.resume()
+        return true
+    }
+    func channel() -> PrivilegedHelperChannel {
+        PrivilegedHelperChannel(over: NSXPCConnection(listenerEndpoint: listener.endpoint))
+    }
+}
+
+/// macOS checks who ANSWERS. The question has arrived by then, and the helper has done
+/// what it says. The process that runs this test is not signed as the helper is.
+@Test func aHelperThatThisBuildDoesNotTrustDoesWhatItIsAskedAndIsNotHeard() async {
+    let helper = HelperOfAnotherBuild()
+    let armed = await PrivilegedHelperClient.arm(over: helper.channel(), seconds: 60)
+    guard case .unanswered(let reason) = armed else { Issue.record("arming came to \(armed)"); return }
+    #expect(reason.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
+    #expect(helper.did == ["arm 60"])
+
+    let reverted = await PrivilegedHelperClient.revert(over: helper.channel())
+    guard case .unanswered(let why) = reverted else { Issue.record("reverting came to \(reverted)"); return }
+    #expect(why.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
+    #expect(helper.did == ["arm 60", "revert"])
+}
+
+@MainActor
+@Test(arguments: [
+    (true, "But sleep is turned off on this Mac now, so it stays awake with its lid closed. If an earlier version of "
+        + "coffee-bar installed the helper, choose Remove the helper, which ends that too, and arm again."),
+    (false, "If an earlier version of coffee-bar installed it, choose Remove the helper and arm again."),
+    (nil, "coffee-bar could not read whether sleep is turned off now. If an earlier version of coffee-bar "
+        + "installed the helper, choose Remove the helper and arm again."),
+])
+func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: String) async {
+    let log = RemovalLog()
+    let model = modelForRemoval(log: log, helper: FakeHelper(log: log, active: true), sleepDisabled: sleepDisabled)
+    let outcome = await model.afterReadingTheMac(.unanswered("Nobody answered: 4102"))
+    #expect(outcome.statusLine == "Nobody answered: 4102. " + says)
+    #expect(outcome.statusLine.contains(ServingModel.removeHelperLabel))
+    #expect(log.recorded == ["read SleepDisabled"])
+}
+
+@MainActor
+@Test func anAnswerThatWasHeardIsShownAsItIs() async {
+    let log = RemovalLog()
+    let model = modelForRemoval(log: log, helper: FakeHelper(log: log, active: true), sleepDisabled: true)
+    #expect(await model.afterReadingTheMac(.armed(seconds: 3600)) == .armed(seconds: 3600))
+    #expect(await model.afterReadingTheMac(.refused("no")) == .refused("no"))
+    #expect(log.recorded.isEmpty)
 }
 
 @MainActor
@@ -619,6 +729,11 @@ private func modelForRemoval(log: RemovalLog,
         belongs on ServingModel beside the other control labels, where a check \
         can read it.
         """)
+
+    // The way to end a hold and keep the helper. Without it the only control that
+    // ends lid-closed mode uninstalls it.
+    #expect(gated.block.contains("Button(ServingModel.endLidHoldLabel)"))
+    #expect(gated.block.contains("helperStatus = await model.endLidHold()"))
 
     // The ARM button must NOT have been swept into the same condition. Gating it
     // on an existing registration is how the button that CREATES one becomes

@@ -18,6 +18,29 @@ public enum JournalRefusal: Error, Equatable {
     case corrupt(String)
 }
 
+/// What stands in brackets, or after "did not end: ". No full stop, because the
+/// sentence around it brings one.
+extension JournalRefusal: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .pathNotAbsolute(let path):
+            return "the path \(path) does not start at /"
+        case .unreadablePath(let path, let errno):
+            return "macOS could not read \(path): \(String(cString: strerror(errno)))"
+        case .insecurePath(_, let components):
+            let parts = components.map { part in
+                part.path + (part.notOwnedByRoot ? " does not belong to root" : " can be changed by other users")
+            }
+            return parts.isEmpty ? "the path is not safe" : parts.joined(separator: ", ")
+        case .wrongOwnerOrMode(let path, let uid, let mode):
+            return "\(path) belongs to user \(uid) with mode \(String(mode, radix: 8)), which is not what "
+                + "coffee-bar gives it"
+        case .corrupt(let reason):
+            return "the record cannot be understood: \(reason)"
+        }
+    }
+}
+
 /// Reads the journal the way a root process has to read it.
 ///
 /// SECURITY.md items 1 and 2. The journal is an instruction to a root process,

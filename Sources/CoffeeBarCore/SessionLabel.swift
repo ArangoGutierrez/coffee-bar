@@ -106,13 +106,31 @@ public enum SessionLabel {
     /// `nil` means the path names nothing at all — "/" is the whole of that
     /// case — and the caller falls back to the session id.
     public static func repositoryLabel(for cwd: URL) -> String? {
+        guard let (path, worktree) = parse(cwd), let repository = path.last else { return nil }
+        return worktree.map { "\(repository) [\($0)]" } ?? repository
+    }
+
+    /// The repository alone, so that what its worktrees did can be added up.
+    ///
+    /// With the same limits as `repositoryLabel(for:)`, and `nil` for the home
+    /// folder and what contains it: the name of that one is the user's, and what
+    /// is counted is written down and exported.
+    public static func repository(for folder: URL, home: String) -> String? {
+        guard let found = parse(folder) else { return nil }
+        return components(home).starts(with: found.path) ? nil : found.path.last
+    }
+
+    private static func components(_ path: String) -> [String] {
+        path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+    }
+
+    /// `path` leads to the repository, whose name is the last of it.
+    private static func parse(_ cwd: URL) -> (path: [String], worktree: String?)? {
         // Split rather than `pathComponents`: `SessionHub` builds this URL with
         // `isDirectory: true`, so the path may carry a trailing slash, and
         // omitting empty subsequences makes that — and any doubled slash —
         // irrelevant instead of leaving an empty last component.
-        let parts = cwd.path
-            .split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
+        let parts = components(cwd.path)
 
         // Left to right, so the OUTERMOST marker wins. `index > 0` because a
         // marker with nothing before it names no repository: "/.worktrees/orphan"
@@ -120,16 +138,14 @@ public enum SessionLabel {
         for index in parts.indices where index > 0 {
             guard let length = markerLength(in: parts, at: index) else { continue }
 
-            let repository = parts[index - 1]
             // The component after the WHOLE marker, which is why the length
             // comes back from the match rather than being assumed to be one.
             let qualifier = index + length
             // The marker directory itself is not a name. A session sitting in
             // `…/coffee-bar/.worktrees` is in the repository and in no worktree.
-            guard qualifier < parts.count else { return repository }
-            return "\(repository) [\(parts[qualifier])]"
+            return (Array(parts[..<index]), qualifier < parts.count ? parts[qualifier] : nil)
         }
-        return parts.last
+        return parts.isEmpty ? nil : (parts, nil)
     }
 
     /// How many components of `parts` at `index` are a worktree marker, or nil.

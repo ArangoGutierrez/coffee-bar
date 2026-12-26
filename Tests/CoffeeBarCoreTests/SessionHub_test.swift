@@ -55,7 +55,7 @@ private func session(_ state: SessionState,
                      tool: AgentTool = .claudeCode,
                      lastEventAt: Date = t0) -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0,
+                 state: state, stateEnteredAt: t0,
                  lastEventAt: lastEventAt,
                  attentionSince: nil, turnCount: 0)
 }
@@ -324,6 +324,21 @@ private func recordedSessionID() throws -> String {
     // wrong. `path` is stable across the `isDirectory:` form and does not
     // re-derive the construction being asserted.
     #expect(out.first?.cwd?.path == raw)
+}
+
+@Test func aSessionRemembersTheFolderItStartedIn() throws {
+    // `cwd` follows every `cd` of the agent. What is counted for a session must
+    // not move to "Sources" because it built something there.
+    func event(_ cwd: String?) -> HookEvent {
+        HookEvent(hookEventName: "PreToolUse", sessionID: "s1", cwd: cwd, toolName: "Bash")
+    }
+    var out = SessionHub.apply(from: .claudeCode, event(nil), to: [], now: t0)
+    #expect(out.first?.startFolder == nil)
+    for cwd in ["/Users/u/src/coffee-bar", "/Users/u/src/coffee-bar/Sources", "/tmp"] {
+        out = SessionHub.apply(from: .claudeCode, event(cwd), to: out, now: t0)
+        #expect(out.first?.cwd?.path == cwd)
+        #expect(out.first?.startFolder?.path == "/Users/u/src/coffee-bar")
+    }
 }
 
 @Test func anEventWithNoCwdKeepsTheOneAlreadyKnown() throws {

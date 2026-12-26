@@ -17,7 +17,7 @@ private func session(_ state: SessionState = .working, calls: Set<String> = [],
                      background: Int = 0, isGuess: Bool = false,
                      promptedAwake: TimeInterval? = nil,
                      tool: AgentTool = .claudeCode, id: String = "s1") -> AgentSession {
-    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil, pid: nil,
+    AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
                  state: state, stateEnteredAt: t0, lastEventAt: t0,
                  lastEventAwake: 10_000, openCalls: calls, backgroundTasks: background,
                  backgroundIsGuess: isGuess, promptedAwake: promptedAwake, attentionSince: nil, turnCount: 0)

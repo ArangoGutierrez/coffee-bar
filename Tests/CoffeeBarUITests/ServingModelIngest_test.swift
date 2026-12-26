@@ -98,23 +98,31 @@ private final class AlreadyServingListener: IngestListening, @unchecked Sendable
     var isReady: Bool { false }
 }
 
-/// Refuses the first `start()` and serves the second.
+/// Refuses the first `start()`, or the ones it is told to, and serves the others.
 ///
 /// `ServingModel.listenerStarted` is set only on success, deliberately, so a
 /// refused socket can be retried. This double is the only way to walk that path.
 private final class FlakyListener: IngestListening, @unchecked Sendable {
     private let lock = NSLock()
+    private let refused: Set<Int>
     private var attempts = 0
+    private var stops = 0
     private var ready = false
+    /// A bind is decided after `start()` has returned. While this is false, it is not.
+    private var binds = true
+    init(refusing refused: Set<Int> = [1]) { self.refused = refused }
+    var startCount: Int { lock.withLock { attempts } }
+    var stopCount: Int { lock.withLock { stops } }
+    func bind(_ now: Bool) { lock.withLock { binds = now; ready = now } }
 
     func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws {
         lock.lock(); defer { lock.unlock() }
         attempts += 1
-        if attempts == 1 { throw IngestError.alreadyServing(AlreadyServingListener.takenPath) }
-        ready = true
+        if refused.contains(attempts) { throw IngestError.alreadyServing(AlreadyServingListener.takenPath) }
+        ready = binds
     }
 
-    func stop() { lock.lock(); defer { lock.unlock() }; ready = false }
+    func stop() { lock.lock(); defer { lock.unlock() }; ready = false; stops += 1 }
     var isReady: Bool { lock.lock(); defer { lock.unlock() }; return ready }
 }
 
@@ -240,9 +248,12 @@ private func makeModel(listener: any IngestListening,
                        holder: CountingHolder = CountingHolder(),
                        health: any HookHealthProviding = fixtureHealth(),
                        clock: TestClock = TestClock(),
-                       policy: StalePolicy = .standard) -> ServingModel {
+                       policy: StalePolicy = .standard,
+                       tokens: TokenTap? = nil) -> ServingModel {
     ServingModel(holder: holder, reader: reader, health: health, settings: FakeSettings(),
-                 listener: listener, policy: policy, now: { clock.now }, awakeNow: { clock.awake })
+                 listener: listener, policy: policy, now: { clock.now },
+                 monotonicNow: { clock.now.timeIntervalSince1970 }, awakeNow: { clock.awake },
+                 tokens: tokens)
 }
 
 // MARK: - An agent holds the machine awake with no toggle
@@ -568,7 +579,7 @@ private func makeModel(listener: any IngestListening,
 }
 
 @MainActor
-@Test func theShippedClockForSilenceStopsWhileTheMacSleeps() throws {
+@Test func theShippedClocksAndReaderAreTheRightOnes() throws {
     // Every other check here brings its own clock, so nothing else would see the
     // app measure silence on the one that keeps counting. On a Mac that has not
     // slept since it started, which is every build server, the two agree. So the
@@ -578,8 +589,15 @@ private func makeModel(listener: any IngestListening,
         .appending(path: "Sources/CoffeeBarUI/ServingModel.swift")
     let defaults = try String(contentsOf: source, encoding: .utf8)
         .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { $0.hasPrefix("awakeNow: @escaping") }
-    #expect(defaults == ["awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },"])
+    func shipped(_ name: String) -> [String] { defaults.filter { $0.hasPrefix(name + ": ") } }
+    #expect(shipped("awakeNow")
+        == ["awakeNow: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },"])
+    // The end of a request and of a hold is a time the user was given, so it
+    // passes while the Mac sleeps.
+    #expect(shipped("monotonicNow")
+        == ["monotonicNow: @escaping @Sendable () -> TimeInterval = { SystemMonotonicClock.now() },"])
+    #expect(shipped("reader") == ["reader: any PowerReadingProviding = SteadyPowerReader(),"],
+            "one lost reading ends every hold")
 
     // `floorSleep` is named so that this is the shipping initialiser and not the
     // one in the test target.
@@ -614,7 +632,7 @@ private func makeModel(listener: any IngestListening,
     clock.advance(1)
     model.refresh()
     // Four hours after the event, not after the refresh.
-    let end = ServingModel.clockTime(t0.addingTimeInterval(4 * 3600))
+    let end = ClockTime.text(t0.addingTimeInterval(4 * 3600))
     #expect(model.longHolds == ["claude · coffee-bar: background work, held until \(end)"])
 
     listener.deliver(HookEvent(hookEventName: "SessionEnd", sessionID: "s1"))
@@ -695,7 +713,7 @@ private func makeModel(listener: any IngestListening,
                                toolName: "Bash", toolUseID: "build"))
     clock.advance(901)
     model.refresh()
-    let end = ServingModel.clockTime(t0.addingTimeInterval(3600))
+    let end = ClockTime.text(t0.addingTimeInterval(3600))
     #expect(model.longHolds == ["claude · coffee-bar: tool call, held until \(end)"])
 }
 
@@ -724,9 +742,9 @@ private func makeModel(listener: any IngestListening,
 @Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {
     let evening = Date(timeIntervalSince1970: 1_766_688_000)    // 2025-12-25 18:40 UTC
     let utc = try #require(TimeZone(identifier: "UTC"))
-    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_GB"), timeZone: utc)
+    #expect(ClockTime.text(evening, locale: Locale(identifier: "en_GB"), timeZone: utc)
             == "18:40")
-    #expect(ServingModel.clockTime(evening, locale: Locale(identifier: "en_US"), timeZone: utc)
+    #expect(ClockTime.text(evening, locale: Locale(identifier: "en_US"), timeZone: utc)
             .hasPrefix("6:40"))
 }
 
@@ -1122,6 +1140,100 @@ private func makeModel(listener: any IngestListening,
 }
 
 @MainActor
+@Test func aListenerThatStoppedByItselfIsStartedAgain() throws {
+    // Named bug this catches: the socket failed, or its node was deleted, hours
+    // after the start. Every hook failed from then on, and Auto let the Mac sleep
+    // under working agents until somebody opened coffee-bar again.
+    let listener = FlakyListener(refusing: [2])
+    let model = makeModel(listener: listener)
+    try model.startMonitoring(interval: 3600)
+    model.refresh()
+    #expect(model.ingestListening)
+
+    listener.stop()
+    model.refresh()
+    #expect(!model.ingestListening, "the panel did not say it")
+    // The old one needs a moment to let go of its lock, so not in the same pass.
+    #expect(listener.startCount == 1)
+    model.refresh()
+    #expect(listener.startCount == 2)
+    #expect(model.ingestAdvisory?.contains(AlreadyServingListener.takenPath) == true)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    model.refresh()
+    #expect(model.ingestListening)
+    #expect(model.ingestAdvisory == nil)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aSocketThatIsBeingOpenedIsNotStoppedAgain() throws {
+    // Named bug this catches: two refreshes in one turn, as after a wake, stopped the
+    // new listener before macOS had bound it, and so on for as long as they came.
+    let listener = FlakyListener(refusing: [])
+    let clock = TestClock()
+    let model = makeModel(listener: listener, clock: clock)
+    try model.startMonitoring(interval: 3600)
+    defer { model.timer?.invalidate() }
+    model.refresh()
+    #expect(model.ingestListening)
+    listener.bind(false)
+    model.refresh()
+    model.refresh()
+    #expect(listener.startCount == 2)
+    let stops = listener.stopCount
+    for _ in 0..<5 { model.refresh() }
+    #expect(listener.stopCount == stops)
+
+    // But one that never gets there is not waited for without end.
+    clock.advance(11)
+    model.refresh()
+    #expect(listener.stopCount == stops + 1)
+    model.refresh()
+    #expect(listener.startCount == 3)
+    listener.bind(true)
+    model.refresh()
+    #expect(model.ingestListening)
+}
+
+@MainActor
+@Test func aSocketThatNeverServedIsNotTriedAgain() {
+    // `App.init` says why: another copy of coffee-bar has it.
+    let listener = FlakyListener()
+    let model = makeModel(listener: listener)
+    #expect(throws: IngestError.self) { try model.startMonitoring(interval: 3600) }
+    for _ in 0..<3 { model.refresh() }
+    #expect(listener.startCount == 1)
+    model.timer?.invalidate()
+}
+
+@MainActor
+@Test func aSocketWhoseNodeIsDeletedIsServedAgain() async throws {
+    // The same over a real socket, whose old listener is still there.
+    let folder = URL(filePath: "/tmp/cb-\(UUID().uuidString.prefix(8))")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appending(path: "i.sock").path
+    let listener = UnixSocketIngestListener(socketPath: path)
+    defer { listener.stop() }
+    let model = makeModel(listener: listener)
+    func serves() async -> Bool {
+        for _ in 0..<200 {
+            model.refresh()
+            if model.ingestListening { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+    try model.startMonitoring(interval: 3600)
+    defer { model.timer?.invalidate() }
+    try #require(await serves())
+    try FileManager.default.removeItem(atPath: path)
+    #expect(await serves())
+}
+
+@MainActor
 @Test func theListenerClaimIsSeparateFromTheHookHealthClaim() {
     // PE finding B2, held as a check. Named bug this catches: one merged
     // "ingest is fine" claim. `HookHealthReader` reads
@@ -1238,4 +1350,73 @@ private func makeModel(listener: any IngestListening,
             "a discarded ServingModel stopped a listener whose lifetime it does not own")
 
     captured?.invalidate()
+}
+
+// MARK: - Tokens
+
+@MainActor
+@Test func theModelPutsTokensAndBatteryBesideTheSessionThatWorked() throws {
+    // `TokenTap_test.swift` holds what the counter does with what it is given.
+    // Only the model can give it the wrong sessions, power source or clock.
+    let listener = StubListener(), clock = TestClock(), bench = TokenBench()
+    let reader = StubReader(source: .battery, percent: 80)
+    let model = makeModel(listener: listener, reader: reader, clock: clock, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    func work(_ event: String) {
+        listener.deliver(HookEvent(hookEventName: event, sessionID: recordedSession,
+                                   cwd: "/Users/example/src/coffee-bar", toolName: "Bash"))
+    }
+    func loses(_ raw: Int, in seconds: TimeInterval, asleep: Bool = false) -> Double {
+        let before = bench.today.batteryPercent
+        bench.battery.raw -= raw
+        if asleep { clock.moveTheDateOnly(seconds) } else { clock.advance(seconds) }
+        model.refresh()
+        return bench.today.batteryPercent - before
+    }
+
+    work("PreToolUse")
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.today.repositories.map(\.name) == ["coffee-bar"])
+    #expect(bench.today.repositories.map(\.tokens) == [claudeTotal])
+
+    #expect(abs(loses(200, in: 60) - 2) < 0.001)
+    #expect(loses(200, in: 3_600, asleep: true) == 0, "nobody worked while the Mac slept")
+    #expect(abs(loses(100, in: 60) - 1) < 0.001)
+    reader.set(source: .ac, percent: 80)
+    #expect(loses(200, in: 60) == 0)
+    reader.set(source: .battery, percent: 80)
+    work("Stop")
+    #expect(loses(200, in: 60) == 0, "a session that waits for its user was given the battery")
+
+    // A prompt holds the Mac too, and nobody works while it waits.
+    listener.deliver(HookEvent(hookEventName: "Notification", sessionID: recordedSession,
+                               notification: .permissionPrompt))
+    #expect(model.isServing)
+    #expect(loses(0, in: 1) == 0)
+    #expect(loses(200, in: 60) == 0, "a session at a permission prompt was given the battery")
+}
+
+@MainActor
+@Test func tokensAreListenedForFromTheLaunchOn() throws {
+    // Claude Code sends once a minute and does not repeat what nobody took. A
+    // hook socket that another copy holds must not keep this one closed either.
+    let bench = TokenBench(wiring: .notWired)
+    let model = makeModel(listener: RefusingListener(), tokens: bench.tap)
+    bench.wiring = .wired
+    #expect(throws: ListenerRefused.self) { try model.startMonitoring(interval: 3600) }
+    #expect(bench.claude.starts == 1)
+}
+
+@MainActor
+@Test func theSettingsAreNotReadAtEveryEvent() throws {
+    // An agent posts several events a second, and this reads seven files.
+    let listener = StubListener(), bench = TokenBench()
+    let model = makeModel(listener: listener, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    model.refresh()
+    let reads = bench.wiringReads
+    for _ in 0..<5 { listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1")) }
+    #expect(bench.wiringReads == reads)
+    model.refresh()
+    #expect(bench.wiringReads == reads + 1)
 }

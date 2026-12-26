@@ -5,12 +5,23 @@ import Foundation
 import Darwin
 
 @_silgen_name("flock")
-private func journalFlock(_ fd: Int32, _ operation: Int32) -> Int32
+func fileLock(_ fd: Int32, _ operation: Int32) -> Int32
 
 enum JournalTransactionError: Error {
     case busy
     case unsafeLock
     case system(Int32)
+}
+
+/// Shown after "did not start: " and "did not end: ", like `ArmError`.
+extension JournalTransactionError: CustomStringConvertible {
+    var description: String {
+        switch self {
+        case .busy: return "the helper is still busy with an earlier request. Try again in a few seconds"
+        case .unsafeLock: return "its record is not safe from other users"
+        case .system(let code): return "its record cannot be locked (\(String(cString: strerror(code))))"
+        }
+    }
 }
 
 extension GuardedJournalReader {
@@ -37,11 +48,11 @@ extension GuardedJournalReader {
             }
         }
         try validateInode()
-        guard journalFlock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        guard fileLock(fd, LOCK_EX | LOCK_NB) == 0 else {
             if errno == EWOULDBLOCK || errno == EAGAIN { throw JournalTransactionError.busy }
             throw JournalTransactionError.system(errno)
         }
-        defer { _ = journalFlock(fd, LOCK_UN) }
+        defer { _ = fileLock(fd, LOCK_UN) }
         try validateTransactionPath()
         try validateInode()
         return try body()
