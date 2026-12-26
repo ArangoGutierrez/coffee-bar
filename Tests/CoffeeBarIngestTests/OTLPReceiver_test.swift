@@ -482,6 +482,8 @@ func aListenerThatFailsLaterIsNotReadyAndCanBeStartedAgain(state: NWListener.Sta
     handler(state)
     #expect(heard.ready == [true, false])
 
+    // This one did not really fail, so it answers until macOS has closed it.
+    waitUntilNothingAnswers(at: sandbox.path)
     try start()
     pump(until: { socket.isReady })
     #expect(heard.ready == [true, false, true])
