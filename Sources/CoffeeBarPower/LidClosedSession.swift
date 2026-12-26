@@ -214,7 +214,14 @@ public struct ArmService: Sendable {
         }
 
         do {
-            if try reader.journalNodeExists() { throw ArmError.alreadyArmed }
+            if try reader.journalNodeExists() {
+                // A sound record over a Mac that sleeps normally keeps nothing. Somebody
+                // ran `pmset -a disablesleep 0`, which our own texts name. Any other file
+                // is evidence, and the watchdog's to judge.
+                guard (try? reader.read(quarantining: false)) != nil,
+                      (try? power.isEnabled()) == false else { throw ArmError.alreadyArmed }
+                try reader.clear()
+            }
         } catch let refusal as JournalRefusal {
             throw ArmError.journalPathRefused(refusal)
         }
@@ -402,6 +409,18 @@ public struct WatchdogService: Sendable {
     private let environment: any WatchdogEnvironmentSensing
     private let policy: WatchdogPolicy
     private let bootSession: @Sendable () -> String?
+    private let seen = SeenHold()
+
+    /// The hold that this process read last, until it is over. A journal can go away
+    /// under a hold, and then nothing on disk says that there is one to end.
+    private final class SeenHold: @unchecked Sendable {
+        private let lock = NSLock()
+        private var held: JournalRecord?
+        var record: JournalRecord? {
+            get { lock.withLock { held } }
+            set { lock.withLock { held = newValue } }
+        }
+    }
 
     /// `bootSession` is injectable so a test can drive both sides of §8.2(4)
     /// without rebooting. Production reads `kern.bootsessionuuid`.
@@ -487,8 +506,9 @@ public struct WatchdogService: Sendable {
         case .refused:
             return .revert(.journalRefused)
         case .nothingArmed:
-            return .hold
+            return try restoreAfterLostJournal() ? .revert(.journalLost) : .hold
         case .armed(let record):
+            seen.record = record
             // Sampled ONCE per tick, before the decision, so every branch of
             // `decide()` sees one consistent view of the machine.
             let reading = environment.power()
@@ -593,6 +613,8 @@ public struct WatchdogService: Sendable {
     @discardableResult
     public func revertNow() throws -> Bool {
         try locked { try revertLocked() } orUnsafe: { refusal in
+            // Nothing is left to end, whatever became of the path.
+            if (try? power.isEnabled()) == false { return false }
             try restoreWithoutLock(after: refusal)
             return true
         }
@@ -628,10 +650,30 @@ public struct WatchdogService: Sendable {
     /// Throws `refusal` when there is nothing to restore, so the fault keeps being
     /// reported on every tick until somebody repairs the path.
     private func restoreWithoutLock(after refusal: any Error) throws {
-        let isArmed = (try? reader.journalNodeExists()) ?? true
-        guard isArmed, (try? power.isEnabled()) != false else { throw refusal }
+        let isArmed = seen.record != nil || (try? reader.journalNodeExists()) ?? true
+        guard isArmed, (try? power.isEnabled()) != false else {
+            seen.record = nil
+            throw refusal
+        }
         try power.set(false)
+        seen.record = nil
         notifier.notify("cannot trust the path of the journal, so restored sleep: \(refusal)")
+    }
+
+    /// Ends a hold whose journal is gone, and answers whether there was one. Another
+    /// process that ended it has put the setting back already, so then this does
+    /// nothing. The recorded value counts: this process read it from a trusted file.
+    private func restoreAfterLostJournal() throws -> Bool {
+        guard let record = seen.record else { return false }
+        if (try? power.isEnabled()) == record.priorValue {
+            seen.record = nil
+            return false
+        }
+        try power.set(record.priorValue)
+        seen.record = nil
+        notifier.notify("the journal of the hold is gone, so restored SleepDisabled to \(record.priorValue)")
+        try? supervisor.uninstall()
+        return true
     }
 
     private func revertLocked() throws -> Bool {
@@ -639,7 +681,7 @@ public struct WatchdogService: Sendable {
         case .refused:
             return true          // something WAS armed, and it is now undone
         case .nothingArmed:
-            return false
+            return try restoreAfterLostJournal()
         case .armed(let record):
             try applyRevert(record: record, reason: .operatorRequested)
             return true
@@ -669,6 +711,7 @@ public struct WatchdogService: Sendable {
             return .armed(record)
         } catch let refusal {
             try power.set(false)
+            seen.record = nil
             reader.quarantineIfPermitted()
             try? reader.clear()
             // Notify BEFORE the bootout. `uninstall()` ends this process, so
@@ -687,6 +730,7 @@ public struct WatchdogService: Sendable {
         // The journal passed every precondition, so the restore uses its
         // recorded `priorValue`.
         try power.set(record.priorValue)
+        seen.record = nil
         try reader.clear()
         // Before the uninstall, not after it. `bootout` ends the very process
         // running this, so a notification sequenced after it never fires — and

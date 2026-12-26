@@ -49,9 +49,11 @@ private final class ScratchJournal: JournalStoring, @unchecked Sendable {
     func quarantine() throws -> URL? { try backing.quarantine() }
 }
 
-private struct ScratchPower: SleepDisabledControlling {
-    func isEnabled() throws -> Bool { false }
-    func set(_ on: Bool) throws {}
+private final class ScratchPower: SleepDisabledControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var disabled = false
+    func isEnabled() throws -> Bool { lock.withLock { disabled } }
+    func set(_ on: Bool) throws { lock.withLock { disabled = on } }
 }
 
 /// Disables sleep, and then refuses to put it back.
@@ -215,9 +217,14 @@ private func armAndWait(_ service: LidClosedHelperService,
 @Test func noReasonOfTheHelperIsANameFromTheSource() {
     let reasons: [any Error] = [
         ArmError.alreadyArmed, ArmError.unknownBootIdentity, ArmError.displayStayedAwake,
-        ArmError.journalPathRefused(.corrupt("x")), ArmError.journalVanished,
+        ArmError.journalPathRefused(.corrupt("x y")), ArmError.journalVanished,
         ArmError.sleepNotRestored("why", retrying: true),
         JournalTransactionError.busy, JournalTransactionError.unsafeLock, JournalTransactionError.system(EIO),
+        JournalRefusal.pathNotAbsolute("x"), JournalRefusal.corrupt("x y"),
+        JournalRefusal.unreadablePath(path: "/x", errno: EACCES),
+        JournalRefusal.wrongOwnerOrMode(path: "/x", uid: 501, mode: 0o777),
+        JournalRefusal.insecurePath(path: "/x/y", components: [
+            InsecurePathComponent(path: "/x", notOwnedByRoot: true, groupOrOtherWritable: true)]),
     ]
     for reason in reasons {
         let line = "\(reason)"
@@ -225,7 +232,8 @@ private func armAndWait(_ service: LidClosedHelperService,
         // A sentence around it adds the full stop.
         #expect(!line.hasSuffix("."), "\(line)")
         for name in ["alreadyArmed", "unknownBootIdentity", "displayStayedAwake", "journalPathRefused",
-                     "journalVanished", "sleepNotRestored", "unsafeLock", "system("] {
+                     "journalVanished", "sleepNotRestored", "unsafeLock", "system(", "pathNotAbsolute",
+                     "corrupt(", "unreadablePath", "wrongOwnerOrMode", "insecurePath", "InsecurePath"] {
             #expect(!line.contains(name), "\(line)")
         }
     }
