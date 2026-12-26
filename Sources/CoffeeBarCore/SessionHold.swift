@@ -92,17 +92,39 @@ extension SessionHub {
                   !waits || silentFor >= conditions.limits.blockedTimeout
             else { return session }
 
-            var retired = session
-            retired.state = .stale
-            retired.stateEnteredAt = moment.date
-            retired.attentionSince = nil
-            retired.openCalls = []
-            retired.backgroundTasks = 0
-            retired.backgroundIsGuess = false
-            retired.promptedAwake = nil
-            return retired
+            return over(session, as: .stale, at: moment)
         }
         return compacted(updated)
+    }
+
+    /// Ends every session whose process is known to be gone.
+    ///
+    /// An agent that is killed sends no last event. Without this its session
+    /// would hold the Mac until the silence runs out, which takes hours when a
+    /// call or a background task was open.
+    public static func ending(_ sessions: [AgentSession], at moment: Moment,
+                              isGone: (ProcIdentity) -> Bool) -> [AgentSession] {
+        compacted(sessions.map { session in
+            guard !session.state.isOver, session.processIsConfirmed,
+                  let process = session.process, isGone(process),
+                  session.otherProcess.map(isGone) ?? true else { return session }
+            return over(session, as: .done, at: moment)
+        })
+    }
+
+    /// The session with nothing left that could hold the Mac or wait for a
+    /// person.
+    private static func over(_ session: AgentSession, as state: SessionState,
+                             at moment: Moment) -> AgentSession {
+        var session = session
+        session.state = state
+        session.stateEnteredAt = moment.date
+        session.attentionSince = nil
+        session.openCalls = []
+        session.backgroundTasks = 0
+        session.backgroundIsGuess = false
+        session.promptedAwake = nil
+        return session
     }
 
     /// The one rule. Every reason that applies has a limit on silence, and the

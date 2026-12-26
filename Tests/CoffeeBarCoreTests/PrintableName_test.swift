@@ -23,12 +23,26 @@ import Foundation
     }
 }
 
+@Test func aNameOfManyMarksIsCutToo() throws {
+    // A letter and every mark on it count as one character, so the limit alone
+    // let through a line of a megabyte that looks like one letter.
+    for mark in ["\u{301}", "\u{FE0F}", "\u{E0100}"] {
+        let long = "b" + String(repeating: mark, count: 100_000)
+        let kept = try #require(PrintableName.cut(long))
+        #expect(kept.unicodeScalars.count == 256, "\(mark.unicodeScalars.map(\.value))")
+        #expect(PrintableName.line("a " + long, longest: 140)?.unicodeScalars.count == 560)
+    }
+    // Sixty-four flags or letters with their accents apart are no such name.
+    let accents = String(repeating: "e\u{301}", count: 64)
+    #expect(PrintableName.cut(accents)?.unicodeScalars.count == 128)
+}
+
 @Test func aRowNameIsCutWhereverItComesFrom() throws {
     let long = String(repeating: "d", count: 300)
     func name(cwd: String?, id: String) -> String {
         SessionLabel.rowName(for: AgentSession(
             tool: .claudeCode, sessionID: id, cwd: cwd.map { URL(fileURLWithPath: $0) },
-            repoName: nil, pid: nil, state: .working, stateEnteredAt: .distantPast,
+            repoName: nil, state: .working, stateEnteredAt: .distantPast,
             lastEventAt: .distantPast, attentionSince: nil, turnCount: 0))
     }
     let sixtyFour = String(repeating: "d", count: 64)

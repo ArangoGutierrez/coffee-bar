@@ -21,13 +21,9 @@ public enum HookSnippet {
 
     /// The command every tool runs, ending at that tool's own ingest endpoint.
     ///
-    /// **`curl` for all three tools, and never `coffeebar-hook`.** Measured
-    /// 2026-08-06: nothing installs the shim on a `PATH`, and
-    /// `docs/QUICKSTART.md` says so itself. A snippet naming it hands the user a
-    /// command that cannot run — and `HookHealth` would still report `.wired`,
-    /// because the binary name is one of its two markers. The shim stays
-    /// documented as an alternative for a reader who has built it; it is not
-    /// what a button pastes.
+    /// **`curl` for all three tools, and not `coffeebar hook`.** The line names no
+    /// path of the app, so it goes on working when the app is moved. The command
+    /// stays documented as an alternative that also says which process the agent is.
     ///
     /// **`-o /dev/null` is LOAD-BEARING, and it pairs with `--fail-with-body`.**
     /// That flag exists to print the server's error body rather than swallow it,

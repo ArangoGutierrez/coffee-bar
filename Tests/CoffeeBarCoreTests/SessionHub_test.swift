@@ -55,7 +55,7 @@ private func session(_ state: SessionState,
                      tool: AgentTool = .claudeCode,
                      lastEventAt: Date = t0) -> AgentSession {
     AgentSession(tool: tool, sessionID: id, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: t0,
+                 state: state, stateEnteredAt: t0,
                  lastEventAt: lastEventAt,
                  attentionSince: nil, turnCount: 0)
 }

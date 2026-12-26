@@ -13,7 +13,7 @@ private func retentionSession(_ id: String,
                               enteredAt: Date,
                               lastEventAt: Date) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: enteredAt,
+                 state: state, stateEnteredAt: enteredAt,
                  lastEventAt: lastEventAt, 
                  attentionSince: nil, turnCount: 0)
 }

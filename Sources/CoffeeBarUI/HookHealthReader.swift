@@ -109,10 +109,15 @@ public struct HookHealthReader: HookHealthProviding {
     /// `aReaderBuiltForClaudeCodeAloneReadsNoOtherToolsFile` holds that line.
     public let hookFiles: [AgentTool: URL]
 
+    /// The folders in which the Claude Code plugin looks for the app.
+    private let pluginPlaces: [String]
+
     /// Covers all three tools. `HookHealth.settingsPath(for:)` is the one place
     /// that says where each file lives.
-    public init(hookFiles: [AgentTool: URL] = HookHealthReader.defaultHookFiles) {
+    public init(hookFiles: [AgentTool: URL] = HookHealthReader.defaultHookFiles,
+                pluginPlaces: [String] = ControlSnippet.pluginPlaces(home: NSHomeDirectory())) {
         self.hookFiles = hookFiles
+        self.pluginPlaces = pluginPlaces
     }
 
     /// A Claude-Code-ONLY reader.
@@ -194,7 +199,11 @@ public struct HookHealthReader: HookHealthProviding {
     /// gated answer would get a verdict about a tool the user does not run.
     public func status() -> HookHealthStatus {
         guard let url = hookFiles[.claudeCode] else { return .unreadable }
-        return HookHealth.status(ofSettings: try? Data(contentsOf: url))
+        return HookHealth.status(ofSettings: try? Data(contentsOf: url), pluginFindsApp: pluginFindsApp)
+    }
+
+    private var pluginFindsApp: Bool {
+        pluginPlaces.contains { FileManager.default.isExecutableFile(atPath: ControlSnippet.command(inPlace: $0)) }
     }
 
     /// What `tool`'s hook file says, or `nil` when there is nothing to say.
@@ -246,7 +255,7 @@ public struct HookHealthReader: HookHealthProviding {
         guard selected.contains(tool)
                 || FileManager.default.fileExists(atPath: url.path)
         else { return nil }
-        return HookHealth.status(of: try? Data(contentsOf: url), for: tool)
+        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginFindsApp: pluginFindsApp)
     }
 
     public func reportsInterrupts() -> Bool? {

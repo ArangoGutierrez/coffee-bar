@@ -516,3 +516,30 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
         #expect(try isMissing([stops]), "\(stops)")
     }
 }
+
+// MARK: - The plugin
+
+@Test func thePluginWiresTheHooksWithoutAnEntryInTheFile() {
+    let on = Data(#"{"enabledPlugins": {"other@market": false, "coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(HookHealth.status(ofSettings: on) == .wired)
+    #expect(HookHealth.reportsInterrupts(inSettings: on) == true)
+    // Entries that are there as well, and not all of them, change nothing.
+    let both = Data(#"{"hooks": {}, "enabledPlugins": {"coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(HookHealth.status(ofSettings: both) == .wired)
+}
+
+@Test(arguments: [
+    #"{"coffee-bar@coffee-bar": false}"#, #"{"coffee-bar@another": true}"#, #"{"coffee-bar": true}"#,
+    #"{"coffee-bar@coffee-bar": "true"}"#, #"{"coffee-bar@coffee-bar": null}"#, #"["coffee-bar@coffee-bar"]"#,
+])
+func aPluginThatIsNotOursOrNotOnWiresNothing(_ plugins: String) {
+    let settings = Data(#"{"enabledPlugins": \#(plugins)}"#.utf8)
+    #expect(HookHealth.status(ofSettings: settings) == .missing(HookHealth.requiredEvents))
+    #expect(HookHealth.reportsInterrupts(inSettings: settings) == false)
+}
+
+@Test(arguments: [AgentTool.codex, .cursor])
+func thePluginOfClaudeCodeWiresNoOtherTool(_ tool: AgentTool) throws {
+    let file = Data(#"{"enabledPlugins": {"coffee-bar@coffee-bar": true}}"#.utf8)
+    #expect(try HookHealth.status(of: file, for: tool) == .missing(#require(HookHealth.requiredEvents(for: tool))))
+}

@@ -191,10 +191,10 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     let board = NSPasteboard(name: .init("cb-test-\(UUID().uuidString)"))
     defer { board.releaseGlobally() }
     let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-    TokenPreferences.copy("lines", isSecret: true, to: board)
+    CopyLines.copy("lines", isSecret: true, to: board)
     #expect(board.string(forType: .string) == "lines")
     #expect(board.types?.contains(concealed) == true)
-    TokenPreferences.copy("more", isSecret: false, to: board)
+    CopyLines.copy("more", isSecret: false, to: board)
     #expect(board.string(forType: .string) == "more")
     #expect(board.types?.contains(concealed) == false)
 }

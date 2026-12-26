@@ -418,7 +418,7 @@ let forbiddenWriteCalls = [
     // no file either this guard or
     // `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile` reads contains
     // the substring anywhere, comments included. Every `write(` under
-    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarShim`,
+    // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarClient`,
     // `CoffeeBarProbe` or `CoffeeBarGovernorHarness`, and none of those names
     // a way to reach an agent tool's settings file.
     "write(",
@@ -588,4 +588,45 @@ let pathReachingTokens = [
                                       "TelemetryRecon.swift",
                                       "TokenText.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
+}
+
+// MARK: - A plugin that does not find the app
+
+/// A settings file and a folder in which the plugin looks for the app.
+private func pluginOn(hooks: String = "{}", command mode: Int?) throws -> HookHealthReader {
+    let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "coffee-bar-health-\(UUID().uuidString)")
+    let programs = folder.appending(path: "CoffeeBar.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+    let settings = folder.appending(path: "settings.json")
+    try Data(#"{"enabledPlugins": {"coffee-bar@coffee-bar": true}, "hooks": \#(hooks)}"#.utf8).write(to: settings)
+    if let mode {
+        let command = programs.appending(path: "coffeebar").path
+        #expect(FileManager.default.createFile(atPath: command, contents: Data(), attributes: [.posixPermissions: mode]))
+    }
+    return HookHealthReader(hookFiles: [.claudeCode: settings], pluginPlaces: ["/nowhere", folder.path])
+}
+
+@Test func aPluginThatFindsTheAppIsWired() throws {
+    let reader = try pluginOn(command: 0o755)
+    #expect(reader.status() == .wired && reader.status(for: .claudeCode) == .wired)
+}
+
+@Test(arguments: [nil, 0o644])
+func aPluginThatDoesNotFindTheAppIsNotWired(mode: Int?) throws {
+    let reader = try pluginOn(command: mode)
+    #expect(reader.status() == .strandedPlugin && reader.status(for: .claudeCode) == .strandedPlugin)
+}
+
+@Test func hooksInTheSettingsStillCountBesideAStrandedPlugin() throws {
+    let file = try #require(try JSONSerialization.jsonObject(
+        with: Data(contentsOf: fixtures.appending(path: "wired.json"))) as? [String: Any])
+    let hooks = try JSONSerialization.data(withJSONObject: try #require(file["hooks"]))
+    #expect(try pluginOn(hooks: String(decoding: hooks, as: UTF8.self), command: nil).status() == .wired)
+}
+
+@MainActor
+@Test func theLineForAStrandedPluginSaysWhereTheAppMustBe() {
+    #expect(ServingModel.advisory(for: .claudeCode, status: .strandedPlugin) == """
+        The Claude Code plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
+        """)
 }

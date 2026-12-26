@@ -169,13 +169,17 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
-    "Sources/CoffeeBarUI/AppVersion.swift",
+    "Sources/CoffeeBarUI/AgentSetup.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
+    "Sources/CoffeeBarUI/CopyLines.swift",
     "Sources/CoffeeBarUI/FloorSleep.swift",
     "Sources/CoffeeBarUI/FloorSlider.swift",
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
+    "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/ListedAppsView.swift",
+    "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
     "Sources/CoffeeBarUI/PreferencesView.swift",
@@ -183,6 +187,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/PrivilegedHelperReader.swift",
     "Sources/CoffeeBarUI/ProcessGovernance.swift",
     "Sources/CoffeeBarUI/QuickStartView.swift",
+    "Sources/CoffeeBarUI/RoomOfferView.swift",
     "Sources/CoffeeBarUI/ServingModel.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
@@ -193,6 +198,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/TokenText.swift",
     "Sources/CoffeeBarUI/UpdateCheck.swift",
     "Sources/CoffeeBarUI/UpdateChecker.swift",
+    "Sources/CoffeeBarUI/WorkspaceApplications.swift",
 ]
 
 /// The files entitled to speak XPC, and the exact names each one may say.
@@ -1045,13 +1051,14 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     let main = try #require(files.first { $0.lastPathComponent == "main.swift" })
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     #expect(code.contains("let tokens = TokenTap()"))
-    #expect(code.contains("tokens: tokens)"))
+    #expect(code.contains("tokens: tokens,"))
     let quit = try #require(braceBlock(after: "NSApplication.willTerminateNotification", in: code))
     #expect(quit.block.contains("tokens.save()"), "up to a minute of counts is lost at every quit")
 
     // Both windows draw it, and only where there is a counter.
     for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
-                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)")] {
+                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)"),
+                         ("PreferencesView.swift", "AgentSetup()")] {
         let source = try #require(files.first { $0.lastPathComponent == file })
         #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
                 "\(file) does not show the counter")
@@ -1213,10 +1220,6 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // that appears configured and does nothing is worse than one that fails
     // loudly, because there is no thread to pull.
     //
-    // Comment stripping is proven LIVE here rather than argued:
-    // `ProcessGovernance.swift`'s own doc comment names `localizedName` while
-    // explaining this trap, so this check reads red on correct code the moment
-    // it stops stripping.
     let files = try appLayerSources()
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
@@ -1230,10 +1233,15 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Every AppKit route to a name that is not the kernel's.
     // `NSRunningApplication` is the type itself: holding one is what makes the
-    // other two reachable, so the provider hands back pids and stops there.
+    // other two reachable.
+    //
+    // One file may use them. The user lists apps by identifier and reads their
+    // display names, so something has to look both up.
     let forbidden = ["localizedName", "bundleIdentifier", "NSRunningApplication"]
+    let provider = "WorkspaceApplications.swift"
+    #expect(files.contains { $0.lastPathComponent == provider })
 
-    for file in files {
+    for file in files where file.lastPathComponent != provider {
         let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
         for name in forbidden {
             #expect(!code.contains(name), """
@@ -2408,8 +2416,10 @@ private func httpsAddresses(in code: String) -> [String] {
     // read cannot tell a live render from a note about one.
     let code = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
+    // The last four are how the user sees what an agent asked for, and ends it.
     for property in ["model.attention", "model.workingSummary", "model.longHolds",
-                     "model.ingestAdvisory"] {
+                     "model.ingestAdvisory", "model.leaseRows", "model.requestsPaused",
+                     "model.revokeLease(", "model.allowRequests("] {
         #expect(code.contains(property), """
             PanelView.swift never reads \(property) in code, so what the model \
             computes for it reaches the user nowhere. Render it, or delete the \
@@ -2417,6 +2427,16 @@ private func httpsAddresses(in code: String) -> [String] {
             property does not satisfy this.
             """)
     }
+}
+
+@Test func theRequestsDrawInsideABoundedScrollContainer() throws {
+    // Sixteen of them fit nowhere else. The test below explains each check.
+    let rows = try #require(try appLayerSources().first { $0.lastPathComponent == "LeaseRows.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: rows, encoding: .utf8))
+    let container = try #require(braceBlock(after: "ScrollView", in: code)?.block)
+    #expect(container.contains("ForEach(rows)") && container.contains("revoke(row.id)"))
+    #expect(code.contains(".frame(maxHeight: Self.maximumListHeight)"))
+    #expect(code.contains(".fixedSize(horizontal: false, vertical: true)"))
 }
 
 @Test func theWaitingListDrawsInsideABoundedScrollContainer() throws {
@@ -2946,4 +2966,37 @@ private func httpsAddresses(in code: String) -> [String] {
         Closing Preferences takes the Dock icon and the menu away from the token \
         window, which may still be open.
         """)
+}
+
+@Test func theAppGivesAnAppItsSpeedBackWhenTheUserGoesToIt() throws {
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    let observer = try #require(braceBlock(after: "NSWorkspace.didActivateApplicationNotification", in: code))
+    #expect(observer.block.contains("applicationCameToFront(pid)"))
+}
+
+@Test func theAppOffersToMakeRoom() throws {
+    // `ServingModel` offers nothing when it is given nothing to ask with.
+    let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
+    #expect(code.contains("room: MakeRoom()"))
+    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)"))
+    for (file, line) in [("PanelView.swift", "RoomOfferView(room: room)"),
+                         ("PreferencesView.swift", "ListedAppsView(room: room)")] {
+        let source = try #require(try appLayerSources().first { $0.lastPathComponent == file })
+        #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
+                "\(file) does not show it")
+    }
+}
+
+@Test func nothingInTheAppForcesAnotherAppToQuit() throws {
+    let files = try sources(ofTargets: linkedClosure(fromTarget: "CoffeeBarApp").sorted())
+    #expect(files.contains { $0.lastPathComponent == "WorkspaceApplications.swift" })
+    #expect(files.contains { $0.lastPathComponent == "ProcGovernor.swift" })
+    for file in files {
+        let code = swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8))
+        for word in ["forceTerminate", "kill(", "killpg", "SIGKILL", "SIGTERM", "SIGSTOP"] {
+            #expect(!code.contains(word), "\(word) in \(file.lastPathComponent)")
+        }
+    }
 }

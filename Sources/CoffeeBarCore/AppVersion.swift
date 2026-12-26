@@ -16,7 +16,7 @@ public enum AppVersion {
     static let bundleKey = "CFBundleShortVersionString"
 
     /// Reported whenever no usable stamp exists.
-    static let unknown = "unknown"
+    public static let unknown = "unknown"
 
     /// Render the version stamp for display.
     ///

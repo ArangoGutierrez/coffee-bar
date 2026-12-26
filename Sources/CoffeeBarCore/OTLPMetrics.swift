@@ -54,7 +54,7 @@ public enum OTLPMetrics {
 
     private static let mostUnknownNames = 8
     /// Metrics and points in one export. An agent sends tens of them.
-    private static let mostItems = 20_000
+    private static let mostItems = 2_000
     /// More tokens than one export can carry. Above it the value is an error.
     private static let largestCount = 1e12
 

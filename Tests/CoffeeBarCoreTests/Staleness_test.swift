@@ -15,7 +15,7 @@ private func session(_ state: SessionState,
                      lastEventAt: Date,
                      stateEnteredAt: Date = t0) -> AgentSession {
     AgentSession(tool: .claudeCode, sessionID: id, cwd: nil, repoName: nil,
-                 pid: nil, state: state, stateEnteredAt: stateEnteredAt,
+                 state: state, stateEnteredAt: stateEnteredAt,
                  lastEventAt: lastEventAt, 
                  attentionSince: nil, turnCount: 0)
 }
@@ -148,10 +148,11 @@ private func stateAfterExpiry(_ state: SessionState,
     // `attentionSince` is seeded non-nil on a `.working` session — an input the
     // production path does not produce — because a fixture that already holds
     // `nil` cannot see the clearing happen.
+    let agent = ProcIdentity(pid: 4242, startedAtSeconds: 1, startedAtMicroseconds: 2)
     let before = AgentSession(
         tool: .claudeCode, sessionID: "s1",
         cwd: URL(fileURLWithPath: "/tmp/repo", isDirectory: true),
-        repoName: "repo", pid: 4242, state: .working,
+        repoName: "repo", process: agent, state: .working,
         stateEnteredAt: t0, lastEventAt: t0, 
         attentionSince: t0, turnCount: 7)
     let now = t0.addingTimeInterval(100)
@@ -169,7 +170,7 @@ private func stateAfterExpiry(_ state: SessionState,
     #expect(after.sessionID == "s1")
     #expect(after.cwd?.path == "/tmp/repo")
     #expect(after.repoName == "repo")
-    #expect(after.pid == 4242)
+    #expect(after.process == agent)
     #expect(after.lastEventAt == t0)
     #expect(after.turnCount == 7)
 }

@@ -103,7 +103,13 @@ public enum SessionSwitch: String, Sendable, CaseIterable {
 /// Code adds events over time. An unknown name decodes and classifies as `nil`.
 public struct HookEvent: Decodable, Equatable, Sendable {
     public let hookEventName: String
+
+    /// The longest `sessionID` accepted, in bytes. A UUID has 36. An event with a
+    /// longer one is refused: cut short, it could be the name of another session.
+    static let longestSessionID = 256
+
     public let sessionID: String
+    /// `nil` too for a path longer than macOS allows.
     public let cwd: String?
 
     /// `startup`, `resume`, `clear` or `compact`, on `SessionStart` only.
@@ -131,6 +137,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
+
+    /// The process the hook ran under, when the sender names it. The listener
+    /// sets it from a header, and nothing in a payload can.
+    public var process: ProcIdentity?
 
     private enum CodingKeys: String, CodingKey {
         case hookEventName = "hook_event_name"
@@ -166,11 +176,15 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
+        guard sessionID.utf8.count <= Self.longestSessionID else {
+            throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
+                                                   debugDescription: "The session id is too long.")
+        }
 
         // `try?` on the rest. An agent release that changes one of them must cost
         // that one fact and not the event: a `Stop` that fails to decode is a
         // turn that never ends.
-        cwd = try? fields.decode(String.self, forKey: .cwd)
+        cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
         source = try? fields.decode(String.self, forKey: .source)
         toolName = try? fields.decode(String.self, forKey: .toolName)
         // `reason` is prose on other events, so only these two words leave it.
@@ -321,4 +335,22 @@ public struct CursorHookEvent: Codable, Equatable, Sendable {
         self.cwd = cwd
         self.workspaceRoots = workspaceRoots
     }
+
+    /// The limits of `HookEvent.init(from:)`, for the same reasons.
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        hookEventName = try fields.decode(String.self, forKey: .hookEventName)
+        sessionID = try fields.decode(String.self, forKey: .sessionID)
+        guard sessionID.utf8.count <= HookEvent.longestSessionID else {
+            throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
+                                                   debugDescription: "The session id is too long.")
+        }
+        cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
+        // All or none: with one of two left out, the other would look like the only one.
+        workspaceRoots = (try? fields.decode([String].self, forKey: .workspaceRoots))
+            .flatMap { $0.allSatisfy(isPossiblePath) ? $0 : nil }
+    }
 }
+
+/// Whether macOS allows a path of this length.
+private func isPossiblePath(_ path: String) -> Bool { path.utf8.count <= Int(PATH_MAX) }

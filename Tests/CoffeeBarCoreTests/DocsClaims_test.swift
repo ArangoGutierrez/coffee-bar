@@ -630,6 +630,10 @@ private let productConstants: [String: Double] = [
     "FloorSleepGate.requiredIdle": FloorSleepGate.requiredIdle,
     "FloorSleepGate.warningLength": FloorSleepGate.warningLength,
     "FloorSleepGate.postponement": FloorSleepGate.postponement,
+    "RoomKeeper.unused": RoomKeeper.unused,
+    "RoomKeeper.silence": RoomKeeper.silence,
+    "RoomKeeper.patience": RoomKeeper.patience,
+    "RoomKeeper.idle": RoomKeeper.idle,
 ]
 
 private let secondsPerUnit: [String: Double] = ["second": 1, "minute": 60, "hour": 3600]
@@ -1540,7 +1544,7 @@ private func commandStrings(in object: Any) -> [String] {
     return []
 }
 
-/// The `coffeebar-hook` commands the quick start prints.
+/// The `coffeebar hook` commands the quick start prints.
 ///
 /// Read out of the page rather than written here, so the guards below test what
 /// a user would actually paste.
@@ -1559,42 +1563,32 @@ private func documentedShimCommands() throws -> [String] {
     let blocks = try matches("```json\\n([\\s\\S]*?)\\n```", in: text).map { $0[1] }
 
     var found: [String] = []
-    for block in blocks where block.contains("coffeebar-hook") {
+    for block in blocks where block.contains("coffeebar hook") {
         let candidates = [block, "{\(block)}"]
         guard let parsed = candidates.lazy
             .compactMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) })
             .first
         else {
-            Issue.record("a coffeebar-hook block in \(hookBlockSurface) parses as JSON neither whole nor wrapped; a reader merging it would get a broken settings file")
+            Issue.record("a coffeebar hook block in \(hookBlockSurface) parses as JSON neither whole nor wrapped; a reader merging it would get a broken settings file")
             continue
         }
-        found += commandStrings(in: parsed).filter { $0.contains("coffeebar-hook") }
+        found += commandStrings(in: parsed).filter { $0.contains("coffeebar hook") }
     }
     return found
 }
 
 @Test func theDocumentedShimCommandIsOneTheHealthCheckCanSee() throws {
-    // The quick start tells the reader to keep `--socket` even though it names
-    // the default, and gives the reason: the health check finds its own hooks
-    // by matching `HookHealth.commandMarker` in the command. That instruction
-    // is only worth following if it is TRUE of the command printed beside it.
-    //
-    // Named bug: somebody shortens the documented command to
-    // `coffeebar-hook --tool=claude-code`, which posts perfectly well. The
-    // panel then reports the install as incomplete for every reader who
-    // followed the page, and nothing else in this suite would notice.
+    // Named bug: the page prints a command that posts perfectly well and that
+    // the health check does not know. The panel then reports the install as
+    // incomplete for every reader who followed the page, and nothing else in
+    // this suite would notice.
     let commands = try documentedShimCommands()
     #expect(!commands.isEmpty,
-            "\(hookBlockSurface) prints no coffeebar-hook command; this guard cannot run")
+            "\(hookBlockSurface) prints no coffeebar hook command; this guard cannot run")
 
     for command in commands {
-        #expect(command.contains(HookHealth.commandMarker),
-                """
-                \(hookBlockSurface) prints "\(command)", which does not contain \
-                HookHealth.commandMarker ("\(HookHealth.commandMarker)"). A hook \
-                wired from this page would post correctly and still be reported \
-                as missing.
-                """)
+        #expect(HookHealth.commandMarkers.contains { command.contains($0) },
+                "\(hookBlockSurface) prints \"\(command)\", which the health check does not recognise")
     }
 }
 
@@ -1609,7 +1603,7 @@ private func documentedShimCommands() throws -> [String] {
     // command that posts nothing at all, in silence, for ever.
     let commands = try documentedShimCommands()
     #expect(!commands.isEmpty,
-            "\(hookBlockSurface) prints no coffeebar-hook command; this guard cannot run")
+            "\(hookBlockSurface) prints no coffeebar hook command; this guard cannot run")
 
     let names = Set(AgentTool.allCases.map(\.shimName))
     for command in commands {
@@ -1831,7 +1825,7 @@ private let egressSweepExclusions: [String: String] = [
     "docs/QUICKSTART.md":
         """
         The quick start says an unrecognised --tool name "posts nothing rather \
-        than guessing", and it is true of the shim: CoffeeBarShim/main.swift \
+        than guessing", and it is true of the shim: HookCommand \
         refuses an unknown name with "Nothing was posted." The subject is a \
         local unix-socket post, not the app's egress, and the ban cannot tell \
         those apart by phrasing alone.
@@ -1887,7 +1881,7 @@ private let egressSweptSurfaces =
 /// this app's promise to make no network request" was true of 0.2.2 when it was
 /// written. Reading history as a live claim would leave only one way to green,
 /// which is to falsify the changelog.
-@Test(arguments: egressSweptSurfaces)
+@Test(arguments: egressSweptSurfaces + ["CONTRIBUTING.md"])
 func noDocumentedSurfaceClaimsTheAppMakesNoNetworkRequest(_ page: String) throws {
     let prose = try currentClaimProse(page)
 

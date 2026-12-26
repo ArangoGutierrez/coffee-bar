@@ -207,7 +207,7 @@ enum TokenText {
     /// For "The last count came …". The app runs for days, so a time alone could
     /// be anybody's.
     static func time(of date: Date, now: Date, zone: TimeZone, locale: Locale = .current) -> String {
-        let time = "at " + ServingModel.clockTime(date, locale: locale, timeZone: zone)
+        let time = "at " + ClockTime.text(date, locale: locale, timeZone: zone)
         guard Day(date, in: zone) != Day(now, in: zone) else { return time }
         var day = Date.FormatStyle(locale: locale, timeZone: zone).day().month(.abbreviated)
         day.timeZone = zone
@@ -219,7 +219,8 @@ enum TokenText {
     static let codexNote = """
         Codex sends these numbers to OpenAI. With the lines this switch shows, it sends them \
         here instead. Codex cannot use a socket, so the switch opens a port that only this Mac \
-        can reach, for requests that carry the secret in the lines.
+        can reach, for requests that carry the secret in the lines. While coffee-bar does not \
+        run, another user of this Mac can take that port and receive the numbers.
         """
     static let codexOffNote = """
         Turning the switch off closes the port and discards the secret. Take the lines out of \

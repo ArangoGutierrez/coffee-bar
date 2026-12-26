@@ -311,9 +311,8 @@ func everyCommandWouldActuallyDeliverAnEvent(_ tool: AgentTool) throws {
                 "\(tool) passes something other than the quoted socket path to \(flag)")
 
         // The body flag. Without it curl still runs, still resolves, still
-        // connects to the real socket — and sends NOTHING.
-        // `CoffeeBarShim/main.swift` records where that ends: "an empty POST
-        // would only earn a 400 for an event that never was." One flag dropped
+        // connects to the real socket, and sends NOTHING, which earns a 400 for an
+        // event that never was. One flag dropped
         // from this literal is a command that executes cleanly and delivers
         // nothing, for ever.
         //

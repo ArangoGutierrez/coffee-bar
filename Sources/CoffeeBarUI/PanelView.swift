@@ -5,6 +5,7 @@ import SwiftUI
 import AppKit
 import Foundation
 import CoffeeBarCore
+import CoffeeBarPower
 
 // `import AppKit` is explicit for `NSApplication.shared.terminate`, and
 // `import Foundation` for `Bundle.main.infoDictionary`. Do not rely on SwiftUI
@@ -12,14 +13,17 @@ import CoffeeBarCore
 
 public struct MenuBarLabel: View {
     let isServing: Bool
+    /// Whether the panel offers something that waits for a click.
+    let hasOffer: Bool
 
-    public init(isServing: Bool) {
+    public init(isServing: Bool, hasOffer: Bool) {
         self.isServing = isServing
+        self.hasOffer = hasOffer
     }
 
     public var body: some View {
         if let glyph = MenuBarGlyphs.image(
-            named: isServing ? "coffee-bar-servingTemplate" : "coffee-bar-idleTemplate") {
+            named: isServing ? "coffee-bar-servingTemplate" : "coffee-bar-idleTemplate", hasDot: hasOffer) {
             Image(nsImage: glyph)
         } else {
             Image(systemName: isServing ? "cup.and.saucer.fill" : "cup.and.saucer")
@@ -55,9 +59,12 @@ public struct PanelView: View {
         self.model = model
     }
 
-    private var batteryLine: String {
-        let charge = model.reading.percent.map { "\($0)%" } ?? "no battery"
-        return "\(charge) · \(model.reading.source == .ac ? "AC power" : "battery")"
+    /// The charge and what the Mac runs on. `nonisolated` for the reason
+    /// `versionLine(from:)` gives.
+    nonisolated static func batteryLine(for reading: PowerReading) -> String {
+        guard reading.isKnown else { return "The battery cannot be read" }
+        let charge = reading.percent.map { "\($0)%" } ?? "no battery"
+        return "\(charge) · \(reading.source == .ac ? "AC power" : "battery")"
     }
 
     /// The line that answers "which build is this?".
@@ -180,7 +187,7 @@ public struct PanelView: View {
                 Button("End manual hold (\(Int(ceil(remaining / 60))) min)") {
                     model.endManualHold()
                 }
-            } else {
+            } else if model.offersManualHold {
                 Button("Hold for 30 minutes") { model.startManualHold() }
             }
 
@@ -224,6 +231,9 @@ public struct PanelView: View {
             // both situations now live on `ServingModel.suppressionAdvisory`
             // and are asserted there.
             if let line = model.suppressionAdvisory {
+                AdvisoryRow(line: line)
+            }
+            if let line = model.lidHoldEnded {
                 AdvisoryRow(line: line)
             }
             if let error = model.sleepRequestError {
@@ -302,6 +312,14 @@ public struct PanelView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            let requests = model.leaseRows
+            if !requests.isEmpty || model.requestsPaused != nil {
+                LeaseRowsView(rows: requests, paused: model.requestsPaused,
+                              revoke: { model.revokeLease($0) }, allow: { model.allowRequests() })
+            }
+
+            if let room = model.room { RoomOfferView(room: room) }
+
             Divider()
 
             // NOTHING ABOUT LID-CLOSED MODE LIVES HERE, and this note is the
@@ -320,7 +338,7 @@ public struct PanelView: View {
             // comments stripped, so this paragraph cannot satisfy it. Putting
             // the render back turns it red.
 
-            Label(batteryLine, systemImage: "bolt")
+            Label(Self.batteryLine(for: model.reading), systemImage: "bolt")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

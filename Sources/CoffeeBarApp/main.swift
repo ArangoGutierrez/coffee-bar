@@ -63,11 +63,18 @@ struct CoffeeBarMenuBarApp: App {
                                    input: SystemInputAge(),
                                    warning: FloorWarningPanel()),
             governance: ProcessGovernance(),
-            tokens: tokens)
+            tokens: tokens,
+            room: MakeRoom())
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak model] _ in
             Task { @MainActor in model?.systemDidWake() }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak model] note in
+            guard let pid = WorkspaceApplications.pid(in: note) else { return }
+            Task { @MainActor in model?.applicationCameToFront(pid) }
         }
 
         // Undo whatever an EARLIER run left demoted, before this one can demote
@@ -129,7 +136,8 @@ struct CoffeeBarMenuBarApp: App {
         // visible in Console.app and nowhere else, which for a menu-bar app is
         // the same as invisible. The log stays for the case where the user
         // cannot open the panel at all.
-        // Not retried, and that is a decision rather than an omission.
+        // Not retried, and that is a decision rather than an omission. (One that did
+        // serve and then stopped is: `ServingModel.keepListening`.)
         // `listenerStarted` is set only on success, so `startMonitoring` is
         // already safe to call a second time — nothing calls it. What a retry
         // still needs is a way to tell a socket THIS process leaked from one
@@ -186,7 +194,7 @@ struct CoffeeBarMenuBarApp: App {
         MenuBarExtra {
             PanelView(model: model)
         } label: {
-            MenuBarLabel(isServing: model.isServing)
+            MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)
         }
         .menuBarExtraStyle(.window)
 

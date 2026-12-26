@@ -22,10 +22,10 @@ extension SessionHub {
 
 extension AgentSession {
     init(tool: AgentTool, sessionID: String, cwd: URL?, repoName: String?,
-         pid: pid_t?, state: SessionState, stateEnteredAt: Date, lastEventAt: Date,
+         process: ProcIdentity? = nil, state: SessionState, stateEnteredAt: Date, lastEventAt: Date,
          attentionSince: Date?, turnCount: Int) {
         self.init(tool: tool, sessionID: sessionID, cwd: cwd, repoName: repoName,
-                  pid: pid, state: state, stateEnteredAt: stateEnteredAt,
+                  process: process, state: state, stateEnteredAt: stateEnteredAt,
                   lastEventAt: lastEventAt,
                   lastEventAwake: lastEventAt.timeIntervalSince1970,
                   attentionSince: attentionSince, turnCount: turnCount)

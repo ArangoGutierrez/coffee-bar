@@ -22,7 +22,7 @@ struct TokenPreferences: View {
 
             note(TokenText.claudeState(tap.wiring, lastCounted: lastCounted(.claudeCode)))
             if TokenText.offersClaudeLines(tap.wiring) {
-                lines(TapSnippet.claudeCode(socketPath: tap.socketPath), label: "Copy lines for Claude Code")
+                CopyLines(text: TapSnippet.claudeCode(socketPath: tap.socketPath), label: "Copy lines for Claude Code")
             }
 
             Toggle("Count Codex tokens", isOn: Binding(get: { tap.codexTap != nil },
@@ -40,8 +40,8 @@ struct TokenPreferences: View {
                     Button("Use port", action: usePort).disabled(port == String(codex.port))
                 }
                 if portIsRefused { AdvisoryRow(line: TokenText.portRange) }
-                lines(TapSnippet.codex(port: codex.port, token: codex.token), label: "Copy lines for Codex",
-                      isSecret: true)
+                CopyLines(text: TapSnippet.codex(port: codex.port, token: codex.token), label: "Copy lines for Codex",
+                          isSecret: true)
                 note(TokenText.codexOffNote)
             }
             note(TokenText.cursorNote)
@@ -72,28 +72,6 @@ struct TokenPreferences: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// A secret stays on this Mac, and carries the mark by which clipboard
-    /// managers know what to leave out of their history.
-    static func copy(_ text: String, isSecret: Bool, to board: NSPasteboard) {
-        board.prepareForNewContents(with: isSecret ? .currentHostOnly : [])
-        board.setString(text, forType: .string)
-        if isSecret { board.setString("", forType: .init("org.nspasteboard.ConcealedType")) }
-    }
-
-    @ViewBuilder
-    private func lines(_ text: String, label: String, isSecret: Bool = false) -> some View {
-        Button(label) { Self.copy(text, isSecret: isSecret, to: .general) }
-        DisclosureGroup("Show the lines") {
-            Text(verbatim: text)
-                .font(.caption)
-                .monospaced()
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.caption)
     }
 }
 

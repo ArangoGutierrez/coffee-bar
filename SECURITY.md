@@ -41,12 +41,12 @@ If the flaw is already exploited in the wild, say so — that shortens the clock
 | `main` | Yes |
 | v0.3.x | Yes |
 
-v0.3.0 is tagged, and the Homebrew tap installs from that tag. `main` and the
+v0.3.1 is the newest release, and the Homebrew tap installs from its tag. `main` and the
 v0.3.x line both get fixes. Earlier lines do not.
 
 `scripts/build-app.sh` derives the version from `git describe --tags`. A build
-from a tagged tree reports the tag plus the commits since it, such as
-`0.1.0-3-g1258578`. A release tarball carries no `.git`, so the Homebrew formula
+from a clone reports the last tag plus the commits since it, such as
+`0.3.1-3-g1258578`. A release tarball carries no `.git`, so the Homebrew formula
 passes the version in through `COFFEE_BAR_VERSION` instead. The `0.0.0-dev`
 fallback now appears only when neither source is available. Report the commit as
 well as the version.
@@ -69,6 +69,11 @@ session it is (`session_id`, `conversation_id`), where it runs (`cwd`,
 session in the same process (`reason`, when it ends), which tool call it is about
 (`tool_name`, `tool_use_id`), the kind of a notification (`notification_type`),
 and the `type` and `status` of each entry in `background_tasks`.
+
+The `curl` line in the quick start sends the payload and nothing more. The hook
+command also sends the number and the start time of the process it ran under, which
+is the agent. coffee-bar uses that to notice that an agent was killed, and never to
+slow that process down.
 
 Everything else in a payload is dropped where it is decoded: prompts, replies,
 command lines, error output, the text of a notification, and the description of a
@@ -198,7 +203,10 @@ own Claude Code settings send them there. A unix domain socket lives in the
 filesystem namespace: it has no address, no port and no route off this machine,
 and the file permissions are what stop another user reaching it.
 
-**One port opens if you ask for it.** Codex cannot send its token counts to a
+**One port opens if you ask for it.** It is open while coffee-bar runs. While it does
+not, another user of this Mac can take that port and receive what Codex sends:
+[accepted](docs/ACCEPTED-RISKS.md#somebody-else-can-take-the-codex-port-v040), and
+why. Codex cannot send its token counts to a
 unix socket. **Count Codex tokens** in Preferences opens a TCP port on 127.0.0.1,
 8788 unless you choose another. Nothing outside this Mac can reach it, but every
 program and every user on this Mac can, and so can a web page in your browser.
@@ -254,7 +262,7 @@ Five facts back the network claim, all checkable from a clone:
   socket. It may name one address, 127.0.0.1, and it listens only while **Count
   Codex tokens** is on in Preferences. That is off until you turn it on.
 - **What connects is bound to the filesystem too.** `connect(` is called twice
-  in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar-hook` shim, both
+  in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar` command, both
   on `sockaddr_un`: a filesystem path, never an IP address or a host name.
 - `Package.swift` declares no external package dependencies, so no third-party
   code is fetched or linked, and none of it can open a socket on coffee-bar's
@@ -294,8 +302,8 @@ stop signal to an agent tool, and it never answers a prompt for you. A power
 utility that can block your tool calls is a supply-chain risk, so it does not
 have that power.
 
-**Two channels cross the ingest socket, and the difference between them is who
-asked.** Until v0.3 there was one, and the promise above held by construction:
+**Three channels cross the ingest socket: one for hooks, one to read and one to
+ask.** Until v0.3 there was only the first, and the promise above held by construction:
 the listener had a single response builder, it hard-coded a zero-length body,
 and coffee-bar had no way to say anything to anyone. A read route replaces that
 construction with a rule, so the rule is written down here.
@@ -315,11 +323,16 @@ That is measured on the wire rather than argued from the source, by
 
 **The read channel answers only when asked.** `GET /status` on the same socket
 returns coffee-bar's own state as JSON: a schema version, the version string the
-panel shows, the control position you chose, whether an assertion is held right
-now, how many sessions are working, how many are waiting on you, one word for
-hook health, and whether this process is answering on the socket. An agent can
-poll it to find out what coffee-bar is doing. Nothing reaches an agent that did
-not go and read it.
+panel shows, the control position you chose and the one that applies when On
+ends, whether an assertion is held right now and why, how many sessions are
+working, how many are waiting on you, the power source, the charge and the
+battery floor, how short macOS says memory is, how busy the processors are and how
+hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
+awake with the time each has left, one word for the hook health of each tool, and whether
+this process is answering on the socket, whether a new request would be
+refused, and how many apps the panel offers you to quit, as a number without
+names. An agent can poll it to find out what coffee-bar is doing. Nothing on the
+socket reaches an agent that did not go and read it.
 
 The command is
 
@@ -329,32 +342,126 @@ curl --fail-with-body --unix-socket ~/Library/Application\ Support/coffee-bar/in
 ```
 
 and the `Content-Length` header is required rather than polite: one framer
-serves both channels and it declines any request that declares no length, so a
+serves every channel and it declines any request that declares no length, so a
 read is refused on the same terms a malformed post is.
 
-Four commitments bound that channel, and each one is a property of the code
-rather than of how it is currently called:
+**The control channel lets an agent ask for one thing: time awake.**
+`POST /hold` asks coffee-bar to keep the Mac awake, and `POST /release` ends such
+a request. Until v0.4.0 nothing could be changed through the socket. This is what
+bounds it now:
 
-- **It is read-only.** There is no write route and no control route. Every verb
-  but `GET` draws a refusal, and the refusal happens before the state is read.
-- **It publishes counts, never sessions.** The payload type has nowhere to put a
-  session identity, a working directory, a transcript path or any message text,
-  and hook health crosses it as a single word rather than as the list of events
-  you have left unwired. `theReadPayloadCarriesASchemaVersionAndNothingUnlisted`
-  pins the whole key set, so a field added later has to be read against the
-  transcript commitment above before it can ship.
-- **It adds no access control, and that is deliberate.** There is no token and
+- **A request says who asks, what for and for how long**, from 60 seconds to 4
+  hours. The panel shows each one with its reason and a **Revoke** button. There
+  can be 16 at once.
+- **Off is absolute, and so is the battery floor.** Each refuses new requests and
+  ends the ones there are. No request can change the position of the control, the
+  floor or any other setting, start the lid hold, or put the Mac to sleep.
+- **Revoke** ends one request and refuses every new one for an hour, whatever name
+  it comes under. **Allow** in the panel ends that early.
+- **What an agent writes is text and stays text.** The holder and the reason are cut
+  to one printable line of 64 and 140 characters. They are kept in memory, shown
+  in the panel and in `/status`, and written to no file and no log. An agent can
+  put anything there, so read a reason as a claim and not as a fact.
+- **One effect beside sleep.** A request counts as an agent at work. If you turned
+  **Quiet everything else** on, the apps you listed are slowed down on battery while
+  the request lasts, as they are while an agent works. When memory is low, the panel
+  offers you to quit them. No request can add an app, see the list or click. The app
+  that a request names, what it started and what started it are left out of both.
+- A request can name a process, and then it ends when that process does. The one
+  that asks is known too when it is an MCP server, and ends a request that names no
+  other. coffee-bar looks up when that process started, and what belongs to it, for the
+  exception above. It does nothing else with it.
+
+**The MCP server puts text in front of a model, once you add it.** `coffeebar mcp`
+runs only when an agent tool starts it, and it does so because you put its line into
+that tool's settings or installed the plugin below. It offers three tools over the two channels above. With them it
+hands the tool a paragraph that says what coffee-bar is for, when to call each tool,
+and that a refusal is to be accepted. Your agent tool may show that paragraph to the
+model in every session. It is `MCPTool.instructions` in
+`Sources/CoffeeBarClient/MCPTools.swift`, the same for everybody, and it carries
+nothing about you or this Mac. What other programs wrote about their requests is
+quoted and named as theirs in the answer of `power_status`. That makes it harder and
+not impossible for one agent to mislead another through a reason.
+
+**The Claude Code plugin is text and one short script.** You install it with a command
+of Claude Code. Preferences shows you that command, and coffee-bar never runs it. The
+plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
+app in four fixed folders and becomes the `coffeebar` command in it. `/Applications`
+comes first and the `Applications` folder in your home last, because any program you run
+may write to that one. The script downloads nothing, and without the app it does nothing.
+
+The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Claude Code shows
+the model its description in every session and the rest when the model asks for it. It
+says when to call the three tools, what to do when memory or battery is short, and not
+to keep the Mac awake in another way. It is the same for everybody. The plugin asks for
+no permission: Claude Code still asks you before a tool runs, unless you have told it
+otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
+`~/.claude/settings.json`.
+
+Four commitments bound the channels to read and to ask, and each one is a property of
+the code rather than of how it is currently called:
+
+- **The read route changes nothing.** Every verb but `GET` draws a refusal there,
+  and the refusal happens before the state is read. The two control routes take
+  `POST` and nothing else.
+- **The status publishes counts, never sessions.** The payload type has no field for
+  a session identity, a working directory, a transcript path or any message text,
+  and hook health crosses it as a single word per tool rather than as the list of
+  events you have left unwired. The one free text in it is the id, the holder and
+  the reason of each request: whoever reads the status sees what the program that
+  asked chose to write there.
+  `theReadPayloadCarriesASchemaVersionAndNothingUnlisted` pins the whole key set,
+  so a field added later has to be read against the transcript commitment above
+  before it can ship.
+- **They add no access control, and that is deliberate.** There is no token and
   no port. The socket is mode `0600` inside a mode `0700` directory, and the
-  filesystem is the boundary — the same boundary the hook channel has always
-  had. A token would be a second mechanism to leak, and it would not narrow who
-  can already reach the socket: as §4.1 of the design says, any process running
-  as you can post to it, and any process running as you can read from it.
-- **It opens nothing new.** Same socket, same bind, no second endpoint. The
-  commitment above is untouched: this channel is the unix socket, and the one
-  outbound request named there is the update check and nothing else.
+  filesystem is the boundary, the same boundary the hook channel has always had. A
+  token would be a second mechanism to leak, and it would not narrow who can
+  already reach the socket: as §4.1 of the design says, any process running as you
+  can post to it, and any process running as you can read from it. Such a process
+  can also run `caffeinate` and keep the Mac awake without a trace in the panel.
+- **They open nothing new.** Same socket, same bind. The commitment above is
+  untouched: these channels are the unix socket, and the one outbound request
+  named there is the update check and nothing else.
 
-If a future release lets an agent change anything through this socket, that is a
-new commitment and it is written here first.
+If a future release lets an agent change anything else through this socket, that
+is a new commitment and it is written here first.
+
+### It touches other apps only from your list, and quits none without a click
+
+Under **Focus** in Preferences you can list apps that may make room for an agent. The
+list is empty until you add one, and nothing that comes through a socket can read or
+change it. It is a preference of the app, so any program that runs as you can. This is what coffee-bar does with it, and its limits:
+
+- **It asks an app to quit when you click a line that names it**, the way the app's own
+  Quit command does. The app can refuse. There is no force: the code has no call for it
+  and sends no signal, and a test holds that.
+- **With Quiet everything else on, it slows listed apps down on battery** while an agent
+  works. That is a priority that macOS lets every program set on processes of the same
+  user. It ends with the work, and a list on the disk undoes it after a crash.
+- **To do this it reads what runs.** Of each app: its identifier, its name, its process
+  number, where it is, whether it is in the Dock and which one is in front. Of each
+  process: its number, the process that started it and the path of its program, to find
+  what belongs to an app and what is an agent. While something is slowed down, also the
+  name, the owner and the group of every process and whether it is slow already. Of each
+  one that is slow, no matter who did that: when it started, and the number that macOS
+  gives to everything one app started. And which processes keep the Mac or the screen
+  awake.
+  It never reads the arguments of a process, its windows or its memory. macOS asks you
+  for no permission, because each of these is open to every program that runs as you.
+- **What it writes is short.** The identifiers on your list, in the preferences of the
+  app. Of each app that it asked to quit for you: the identifier, the name, the time,
+  where the app is and its process numbers, in
+  `~/Library/Application Support/coffee-bar/state/quit-apps.json`, mode `0600`, until the
+  app runs again, you keep it open or you choose **Leave closed**. Of each process that
+  it slowed down: the number, the name, when it started, when it was slowed down, how it
+  was before, the number of what its app started and the identifier of this start of the
+  Mac, in `demotion-journal.json` beside it, until that is undone. None of it leaves the
+  Mac.
+
+Without an app on the list, coffee-bar follows none of this: a test holds that it does
+not even remember which app was in front. The menu in Preferences from which you add an
+app shows what is open, so it reads that while the window is there.
 
 ### It never elevates its own privilege
 
@@ -413,6 +520,10 @@ the command for you to run — the same posture it already takes with hook
 configuration, where it prints the snippet and refuses to write
 `~/.claude/settings.json` for you.
 
+**Open coffee-bar at login writes one file outside its own folder**, as you and for
+you alone: `~/Library/LaunchAgents/com.coffeebar.loginitem.plist`. It holds the path of
+the app. Turning the switch off removes it. Deleting the app does not.
+
 You can see exactly what it holds, at any time, with:
 
 ```
@@ -439,9 +550,11 @@ policy:
   is not a weaker version of the same promise: the endpoint
   `com.coffeebar.probehelper` accepts a connection only from code that satisfies
   `anchor apple generic`, the Developer ID marker OIDs, team `85FN4Z37V8` **and**
-  bundle identifier `com.coffeebar.app` — and the app demands the same four of
-  the helper before it says a word to it. The next section is the whole of that
-  argument. **The CLI path is unchanged and still ships**; a bundle that is not
+  bundle identifier `com.coffeebar.app`. The app accepts an answer only from a
+  helper that satisfies the first three and has the identifier
+  `com.coffeebar.probehelper`. That is a check of the answer: by then the request,
+  which is a length of time or "end it", has been delivered. The next section is
+  the whole of that argument. **The CLI path is unchanged and still ships**; a bundle that is not
   signed by that team registers nothing and is not offered the button.
 - Its verbs are a fixed list, and **none of them takes an arbitrary string**.
   There is no "run this command" and no user-supplied path to execute.
@@ -487,11 +600,12 @@ policy:
   floor above. That check is guarded by `inputs.onBattery` and sits at rung 5 of
   `WatchdogDecision.decide`, one rung ABOVE the TTL, so it ends a hold whatever
   the TTL says — the hazardous case, a closed machine in a bag, normally runs on
-  battery and is bounded by charge rather than by time. **A charge nobody can
-  read ends the hold too.** When the capacity keys are missing or report a
+  battery and is bounded by charge rather than by time. **A charge that nobody can
+  read for longer than a minute ends the hold too.** When the capacity keys are missing or report a
   maximum of zero, `SystemPowerReader` yields a nil percentage, and a floor
   cannot be enforced against that. The rung above the floor reverts instead, and
-  `unknownBatteryEndsTheHold` pins it. Until 0.4.0 that input kept holding, which
+  `unknownBatteryEndsTheHold` pins it. The minute is `SteadyPowerReader`'s: one lost reading
+  counts as the last good one. Until 0.4.0 that input kept holding, which
   left the TTL as the only bound on a machine whose battery reporting was broken.
   On AC it is the TTL,
   and nothing else in the ordinary course; a thermal abort and a reboot remain.
@@ -500,7 +614,9 @@ policy:
   a privileged process is a bound this document could not state, so the hold
   stays bounded and the bound became yours to choose: the Preferences window
   offers any length up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
-- **The length you choose never reaches this process.** coffee-bar renders it
+- **On the command route, the length you choose never reaches this process.** With
+  the button it does, over the XPC channel and clamped there, as said above. Without
+  a signed build, coffee-bar renders it
   into the `--ttl` of the command it prints and you run that command yourself,
   so the value arrives as an argument you typed rather than as a preferences
   file a root daemon went looking for. That is the same refusal the bullet above
@@ -667,7 +783,12 @@ hold in the shipped code, and they are recorded in `docs/ROADMAP.md` under
 2. The helper refuses a journal whose ownership or mode does not match
    expectation. With a safe transaction lock, it quarantines the journal and
    restores the safe value described below. If the directory or lock is unsafe,
-   it preserves the journal, reports the fault, and requires path repair.
+   it also restores normal sleep, which needs no lock. It then leaves the journal
+   where it is, and refuses to arm again until the path is repaired. A journal
+   that disappears under a hold ends that hold: the watchdog remembers what it
+   read last, and restores sleep when the file is gone and the setting is not.
+   That memory only ever turns sleep on. Where sleep was turned off already before
+   the hold, it does nothing while the path is still safe.
 3. The privileged side creates the directory and the file with explicit modes
    (`0700` and `0600`). Neither is left to whichever process created the path
    first.
@@ -721,13 +842,22 @@ the watchdog go only once sleep is what it was before, and until then the comman
 and the window both say that sleep is still disabled.
 
 If the directory or transaction lock is unsafe, recovery cannot run under the
-same lock as arming. The helper then leaves both the journal and global power
-setting unchanged and reports the fault. Repair is required before further lid
-changes. This can leave a previous lid hold active. A secure `0755` journal
-directory permits locked refusal recovery; a writable `0777` directory does
-not. Coffee Bar still releases its own wake assertions at the battery floor. If
-nobody has used the Mac for 5 minutes it also gives a 60-second warning and then
-asks macOS to sleep, and macOS can refuse that request.
+same lock as arming. The helper then turns sleep on again without the lock,
+because nothing can arm over the same path. It leaves the journal where it is,
+says so once, and reports the fault until somebody repairs the path. It does this
+only for a hold: with no journal, and none that it had read before, a
+`disablesleep` over an unsafe path is yours and stays. A secure `0755` journal
+directory permits locked refusal recovery; a writable `0777` directory does not.
+
+Whatever the helper can do, coffee-bar releases its own wake assertions at the
+battery floor. In Auto and On, if nobody has used the Mac for 5 minutes, it also
+gives a 60-second warning and then asks macOS to sleep, and macOS can refuse that
+request.
+
+A sound journal over a Mac whose `SleepDisabled` is off again keeps nothing, and
+the next `arm` replaces it. That is the state after
+`sudo pmset -a disablesleep 0`. A file that fails the checks is never replaced
+this way.
 
 ## Things that are not vulnerabilities
 
