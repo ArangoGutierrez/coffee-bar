@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import CoffeeBarCore
+import Darwin
 import Foundation
 import Testing
 @testable import CoffeeBarPower
@@ -27,6 +28,21 @@ private struct Scratch {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try? FileManager.default.removeItem(at: folder)
     }
+}
+
+/// A second descriptor for the open file at `path`, as a child process has it for
+/// a moment between its start and its `exec`.
+private func inheritedCopy(of path: String, not own: Int32 = -1) -> Int32? {
+    let wanted = URL(fileURLWithPath: path).pathComponents.suffix(2)
+    for descriptor in 0..<getdtablesize() where descriptor != own {
+        var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(descriptor, F_GETPATH, &name) == 0 else { continue }
+        let bytes = name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
+        if URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).pathComponents.suffix(2) == wanted {
+            return fcntl(descriptor, F_DUPFD_CLOEXEC, 0)
+        }
+    }
+    return nil
 }
 
 private func ledger(_ count: Int) -> TokenLedger {
@@ -154,6 +170,8 @@ private func ledger(_ count: Int) -> TokenLedger {
     let scratch = Scratch()
     defer { scratch.remove() }
     let second = scratch.store
+    var child: Int32 = -1
+    defer { close(child) }
     do {
         let first = scratch.store
         #expect(try first.claim())
@@ -164,8 +182,9 @@ private func ledger(_ count: Int) -> TokenLedger {
         #expect(scratch.mode(scratch.folder) == 0o700)
         try first.save(ledger(7))
         #expect(try !second.claim(), "a save let go of it")
+        child = try #require(inheritedCopy(of: scratch.folder.appending(path: "tokens.lock").path))
     }
-    // The first one has quit.
+    // The first one has quit, and a process that it was starting has not.
     #expect(try second.claim())
 }
 
