@@ -112,6 +112,11 @@ public struct ProcGovernor: Sendable {
     private let setter: any DarwinBackgroundSetting
     private let now: @Sendable () -> Date
 
+    /// How often, and how many seconds apart, `recover` reads again what it gave
+    /// back. Together 25 ms, seven times the longest start that was measured.
+    private static let looks = 5
+    private static let betweenLooks: TimeInterval = 0.005
+
     public init(policy: DemotionPolicy,
                 journal: any DemotionJournalStoring,
                 inspector: any ProcessInspecting,
@@ -280,8 +285,16 @@ public struct ProcGovernor: Sendable {
     ///
     /// One of them can start another while this runs. So the children of what is
     /// back at full speed are looked for until none is found: from then on none
-    /// can be born slow. A program that starts them without an end is given up
-    /// after a few rounds.
+    /// can be born slow. What a program that starts them without an end has left
+    /// at the last look stays in the journal for the next run.
+    ///
+    /// **A restore can be lost.** When a process starts a program, macOS makes a
+    /// new task, copies the state to it, and only then puts it in the place of
+    /// the old one. A restore in between goes to the old task: the call says that
+    /// it worked, and the process is slow again a moment later. On macOS 26 that
+    /// took 1 ms at most for a small program and 3.5 ms for one of 157 MB. So
+    /// each process is watched for `looks` times `betweenLooks`, and no last try
+    /// goes unseen: one that is slow at the last look counts as `failed`.
     ///
     /// - Parameters:
     ///   - table: who started whom, when the caller has just read it.
@@ -337,14 +350,38 @@ public struct ProcGovernor: Sendable {
             }
         }
 
-        for _ in 0..<5 where !fast.isEmpty {
-            // Part of a coalition can stay slow on purpose. Then being in it does
-            // not say from whom a process has its state, and only its parents do.
-            let stillSlow = Set(keep.compactMap(\.coalition))
-            let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
-            let late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
-            if late.isEmpty { break }
-            late.forEach(giveBack)
+        func isSlowAgain(_ entry: DemotionEntry) -> Bool {
+            inspector.identity(of: entry.identity.pid) == entry.identity
+                && inspector.snapshot(of: entry.identity.pid)?.isExternallyBackgrounded == true
+        }
+
+        /// Takes back what `giveBack` said about these.
+        func forget(_ entries: [DemotionEntry]) {
+            let lost = Set(entries.map(\.identity))
+            fast.removeAll { lost.contains($0.identity) }
+            restored.removeAll { pid in lost.contains { $0.pid == pid } }
+        }
+
+        var mayHaveChildren = true
+        for look in 1...Self.looks where !fast.isEmpty {
+            Thread.sleep(forTimeInterval: Self.betweenLooks)
+            let lost = fast.filter(isSlowAgain)
+            var late: [DemotionEntry] = []
+            if mayHaveChildren {
+                // Part of a coalition can stay slow on purpose. Then being in it does
+                // not say from whom a process has its state, and only its parents do.
+                let stillSlow = Set(keep.compactMap(\.coalition))
+                let parents = fast.map { $0.coalition.map(stillSlow.contains) == true ? $0.withoutCoalition : $0 }
+                late = bornSlow(from: parents, known: entries + fast + keep, in: inspector.processTable())
+            }
+            forget(lost)
+            if look == Self.looks {
+                failed += (lost + late).map(\.identity.pid)
+                keep += lost + late
+            } else {
+                (lost + late).forEach(giveBack)
+                mayHaveChildren = !(lost + late).isEmpty
+            }
         }
 
         try journal.replace(with: keep)
