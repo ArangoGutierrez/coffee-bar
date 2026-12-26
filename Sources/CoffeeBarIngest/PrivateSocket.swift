@@ -22,7 +22,7 @@ final class PrivateSocket: @unchecked Sendable {
     private let path: String
     private let maximumConnections: Int
     private let lock = NSLock()
-    private var listener: NWListener?
+    private(set) var listener: NWListener?
     private var activeConnections = 0
 
     /// Keep the lock file in place and retain its lease until cancellation.
@@ -91,8 +91,8 @@ final class PrivateSocket: @unchecked Sendable {
     ///
     /// It replaces a plain `Bool`. Two fields that have to agree would be one
     /// more invariant to keep, and this one carries strictly more than the flag
-    /// did. The three write sites are unchanged: here, the `.ready` state, and
-    /// `stop()`.
+    /// did. The write sites are here, the `.ready` state, `stop()`, and
+    /// `forget(_:)` for a listener that failed.
     private var boundNode: NodeIdentity?
 
     /// Identifies one node on one filesystem.
@@ -260,14 +260,20 @@ final class PrivateSocket: @unchecked Sendable {
 
         let listener = try NWListener(using: parameters)
 
-        listener.stateUpdateHandler = { [weak self, lease] state in
+        listener.stateUpdateHandler = { [weak self, weak listener, lease] state in
             switch state {
             case .cancelled:
                 lease.release()
                 return
-            case .failed:
+            // `.waiting` too. A local socket has nothing to wait for, and nobody
+            // would be told that it never came.
+            case .failed, .waiting:
+                // Before the lock is let go. The node outlives its listener, so
+                // `isReady` would go on answering for a dead one.
+                let wasCurrent = listener.map { self?.forget($0) == true } == true
                 lease.release()
-                onChange()
+                listener?.cancel()
+                if wasCurrent { onChange() }
                 return
             case .ready:
                 lease.recordNode(at: path)
@@ -302,12 +308,23 @@ final class PrivateSocket: @unchecked Sendable {
         // mutation: moving this alone to `.global()` left
         // `deliveryHappensOnTheMainThread` GREEN. The line that carries that
         // invariant is `connection.start(queue: .main)` in `admit`.
-        listener.start(queue: .main)
-
+        //
+        // Kept first, so that a failure on the main queue finds it.
         lock.lock()
         self.listener = listener
         self.activeConnections = 0
         lock.unlock()
+        listener.start(queue: .main)
+    }
+
+    /// Drops a listener that failed by itself, and says whether it was still the
+    /// current one.
+    private func forget(_ failed: NWListener) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard listener === failed else { return false }
+        listener = nil
+        boundNode = nil
+        return true
     }
 
     private func admit(_ connection: NWConnection,
