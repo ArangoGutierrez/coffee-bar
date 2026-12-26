@@ -97,10 +97,10 @@ body:
         git rev-parse --short HEAD
         ```
 
-        No release is tagged yet, so every build from source reports
-        `0.0.0-dev`. That string alone does not identify a build — add the
-        commit after it.
-      placeholder: "0.0.0-dev (commit b886ea2)"
+        A build from source reports the last release, the number of commits
+        since and the commit. If yours reports `0.0.0-dev`, the clone had no
+        tags: add the commit after it.
+      placeholder: "0.3.1-84-g58ad2b7"
     validations:
       required: true
 

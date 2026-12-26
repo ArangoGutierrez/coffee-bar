@@ -216,11 +216,13 @@ public struct ProcGovernor: Sendable {
     ///
     /// A child is below its parent in `table`, or in the same coalition when
     /// something in between has ended. It is left alone when it is older than
-    /// what this app did, since then somebody else slowed it down.
+    /// what this app did, since then somebody else slowed it down. And a process
+    /// that only has the number of a parent now says nothing about its children.
     private func bornSlow(from parents: [DemotionEntry], known: [DemotionEntry],
                           in table: ProcessTable) -> [DemotionEntry] {
         let parents = parents.filter(\.appliedByThisApp), known = Set(known.map(\.identity))
         guard !parents.isEmpty else { return [] }
+        let running = Set(parents.map(\.identity).filter { inspector.identity(of: $0.pid) == $0 })
         return table.pids.sorted().compactMap { pid in
             guard let snapshot = inspector.snapshot(of: pid), snapshot.isExternallyBackgrounded,
                   let identity = inspector.identity(of: pid), !known.contains(identity) else { return nil }
@@ -229,7 +231,8 @@ public struct ProcGovernor: Sendable {
             let above = table.ancestors(of: pid), coalition = inspector.coalition(of: pid)
             return parents.first {
                 started >= $0.demotedAt
-                    && (above.contains($0.identity.pid) || (coalition != nil && $0.coalition == coalition))
+                    && ((running.contains($0.identity) && above.contains($0.identity.pid))
+                        || (coalition != nil && $0.coalition == coalition))
             }.map {
                 DemotionEntry(identity: identity, name: snapshot.name,
                               priorFlags: snapshot.flags & ~ProcSnapshot.externalDarwinBackground,

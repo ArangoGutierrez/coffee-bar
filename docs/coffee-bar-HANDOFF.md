@@ -534,12 +534,12 @@ through `proc_pidinfo`, and never a display name. The two differ: a user who wri
 Studio Code" is naming what `localizedName` answers, while the kernel calls that process
 "Code". The match is exact, so a display-name match would demote nothing and report nothing.
 
-**The tracked-agent deny rule is wired and carries no data yet.** `DemotionPolicy` is given
-`agentPIDs` at the composition root, and that set is empty in every shipped build:
-`HookEvent` has no pid field, so `SessionHub` builds every session with `pid: nil`. The
-rule bites the moment ingest learns a pid. The trigger's second condition is a COUNT of
-working sessions for exactly this reason — a condition that required a non-empty pid set
-would be false on every machine, for ever.
+**An agent is never slowed down, also not inside a listed app.** `DemotionPolicy` is given
+`agentPIDs`: the processes that hooks and requests name, those whose program path is that of
+an agent, and everything above and below them. A hook names its process only when it is
+wired with the `coffeebar` command, so an agent wired with the `curl` line is known by its
+path alone. The trigger's second condition is a COUNT of working sessions and requests, and
+not that set: work can be reported by an agent that no process is known of.
 `everyDocumentAboutTheGovernorMatchesWhetherAnythingCallsIt` stopped requiring the unwired
 sentence here as soon as that production caller existed, and it now REFUSES the sentences
 that caller made false. An earlier version of that guard only lifted itself, and a lifted
@@ -678,7 +678,8 @@ of promoting a process nobody asked to promote:
 
 1. The journal names it, or it was started slow by a process that the journal names: it is
    below that process or in its coalition, it started after the demotion, and it carries the
-   bit. `ProcGovernor.bornSlow` has the rule, and `ACCEPTED-RISKS.md` what it can miss.
+   bit. The process above it has to be the same one still, and the coalition of the same
+   start of the Mac, because both numbers are given out again. `ProcGovernor.bornSlow` has the rule, and `ACCEPTED-RISKS.md` what it can miss.
 2. It is still alive.
 3. It is still the SAME process. A pid is not an identity, because macOS reuses pids, so
    the journal carries the process start time as well.

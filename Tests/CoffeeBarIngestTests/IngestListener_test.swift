@@ -432,7 +432,7 @@ func requireReady(_ listener: UnixSocketIngestListener,
 ///
 /// `stop()` cancels the `NWListener` asynchronously, so the node keeps accepting
 /// for a moment after the call returns.
-private func waitUntilNothingAnswers(at path: String) {
+func waitUntilNothingAnswers(at path: String) {
     pump(until: {
         guard let client = RawClient(path: path) else { return true }
         client.close()

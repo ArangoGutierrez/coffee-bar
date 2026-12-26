@@ -37,11 +37,14 @@ private final class FakeKernel: ProcessInspecting, DarwinBackgroundSetting, @unc
     private var identities: [pid_t: ProcIdentity]
     private var _calls: [(on: Bool, pid: pid_t)] = []
     private var _snapshotQueries = 0
-    private var coalitions: [pid_t: UInt64] = [:]
+    private var coalitions: [pid_t: String] = [:]
     private var forks: [pid_t: ProcSnapshot] = [:]
     private let result: Int32
+    /// Which start of the Mac this is.
+    private let boot: Int
 
-    init(table: [pid_t: ProcSnapshot], identities: [pid_t: ProcIdentity], result: Int32 = 0) {
+    init(table: [pid_t: ProcSnapshot], identities: [pid_t: ProcIdentity], result: Int32 = 0, boot: Int = 1) {
+        self.boot = boot
         self.table = table
         self.identities = identities
         self.result = result
@@ -67,11 +70,11 @@ private final class FakeKernel: ProcessInspecting, DarwinBackgroundSetting, @unc
     func identity(of pid: pid_t) -> ProcIdentity? { lock.withLock { identities[pid] } }
 
     /// Each app that a test starts with is alone in its own.
-    func coalition(of pid: pid_t) -> UInt64? {
+    func coalition(of pid: pid_t) -> String? {
         lock.withLock {
             var app = pid
             while coalitions[app] == nil, let parent = table[app]?.ppid, table[parent] != nil { app = parent }
-            return table[pid] == nil ? nil : coalitions[app] ?? UInt64(app)
+            return table[pid] == nil ? nil : coalitions[app] ?? "\(boot)/\(app)"
         }
     }
 
@@ -852,13 +855,15 @@ private struct NoLid: MachineReading {
 
 @MainActor
 private func makeModel(fixture: Fixture, settings: FakeSettings,
-                       source: PowerSource = .battery) -> ServingModel {
+                       source: PowerSource = .battery,
+                       processes: any ProcessInspecting = SystemProcessInspector()) -> ServingModel {
     ServingModel(holder: NoHold(),
                  reader: FixedPower(reading: PowerReading(source: source, percent: 80)),
                  health: WiredHooks(),
                  settings: settings,
                  listener: NoIngest(),
                  governance: fixture.governance,
+                 processes: processes,
                  machine: NoLid())
 }
 
@@ -1004,6 +1009,22 @@ private func aToolCall(session: String = "s1") -> HookEvent {
         var call = aToolCall()
         call.process = identity(slackPID)
         model.ingest(from: .claudeCode, call)
+        #expect(fixture.kernel.demoted.isEmpty)
+    }
+
+    @MainActor
+    @Test func theProcessThatARequestNamesIsNeverQuieted() throws {
+        // The user listed the app that does the build. The Mac is held for it.
+        let fixture = slackRunning()
+        defer { fixture.removeJournal() }
+        let model = makeModel(
+            fixture: fixture,
+            settings: FakeSettings([SettingsKey.quietEverythingElse: true,
+                                    SettingsKey.demotableProcessNames: ["Slack"]]),
+            processes: fixture.kernel)
+        let request = try LeaseRequest(id: "a", holder: "Codex", reason: "tests", seconds: 600, pid: slackPID)
+        #expect(model.answer(.hold(request))
+                == .granted(id: "a", seconds: 600, pid: slackPID, lidCausesSleep: nil))
         #expect(fixture.kernel.demoted.isEmpty)
     }
 
@@ -1310,6 +1331,57 @@ private extension ProcessGovernance {
         kernel.fork(snapshot(5004, "Worker", ppid: 5003))
         governance.applicationCameToFront(browserPID)
         #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003, 5004])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func everyGenerationThatStartsDuringTheRecoveryIsGivenBack() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        kernel.start(snapshot(5003, "Page", ppid: 5001))
+        for pid in pid_t(5004)...5006 { kernel.fork(snapshot(pid, "Worker", ppid: pid - 1)) }
+        governance.applicationCameToFront(browserPID)
+        #expect(Set(kernel.restored) == [browserPID, 5001, 5002, 5003, 5004, 5005, 5006])
+        #expect(try journal.load() == nil)
+    }
+
+    /// This runs on the main thread, and a program can start others without an end.
+    @Test func aProgramThatStartsOthersWithoutAnEndIsGivenUp() throws {
+        let (governance, kernel, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([music])
+        for pid in pid_t(6_001)...6_050 {
+            kernel.fork(snapshot(pid, "Worker", ppid: pid == 6_001 ? 5_101 : pid - 1))
+        }
+        governance.applicationCameToFront(musicPID)
+        #expect(kernel.restored == [musicPID, 5_101, 6_001, 6_002, 6_003, 6_004])
+        #expect(try pids(in: journal) == [6_005], "the next run goes on from there")
+        governance.restoreEverythingDemoted()
+        #expect(kernel.restored.suffix(5) == [6_005, 6_006, 6_007, 6_008, 6_009])
+    }
+
+    /// Numbers of processes and of coalitions start again with the Mac. Here somebody else
+    /// slowed two processes down that have the numbers of the browser in the journal.
+    @Test func whatTheMacCountedBeforeItsLastStartSaysNothing() throws {
+        let (governance, _, journal) = threeApps()
+        defer { try? journal.clear() }
+        governance.quietListed([browser])
+        #expect(try pids(in: journal) == [browserPID, 5001, 5002])
+
+        let others = [snapshot(browserPID, "Other"), snapshot(5001, "Tool")]
+        let later = FakeKernel(
+            table: Dictionary(uniqueKeysWithValues: others.map { ($0.pid, $0) }),
+            identities: Dictionary(uniqueKeysWithValues: others.map {
+                ($0.pid, ProcIdentity(pid: $0.pid, startedAtSeconds: 4_000_000_000, startedAtMicroseconds: 0))
+            }), boot: 2)
+        later.start(snapshot(8001, "Child", ppid: 5001))
+        later.start(snapshot(8002, "Daemon", ppid: browserPID))
+        later.orphan(8002)
+        for pid in [pid_t(8001), 8002] { _ = later.setBackground(true, for: pid) }
+        ProcessGovernance(applications: FakeApplications(pids: []), inspector: later, journal: journal,
+                          setter: later, selfPID: selfPID, selfUID: getuid(), selfPGID: selfPGID,
+                          report: { _ in }).restoreEverythingDemoted()
+        #expect(later.restored == [])
         #expect(try journal.load() == nil)
     }
 

@@ -38,6 +38,7 @@ private func withoutProcess(_ sessions: [AgentSession]) -> [AgentSession] {
     sessions.map {
         var session = $0
         (session.process, session.otherProcess, session.processIsConfirmed) = (nil, nil, false)
+        session.newestProcess = nil
         return session
     }
 }

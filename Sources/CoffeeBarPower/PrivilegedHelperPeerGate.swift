@@ -195,9 +195,15 @@ public final class PrivilegedHelperEndpoint: NSObject, NSXPCListenerDelegate, @u
 public final class PrivilegedHelperChannel: @unchecked Sendable {
     private let connection: NSXPCConnection
 
-    public init() {
-        connection = NSXPCConnection(machServiceName: PrivilegedHelperIdentity.endpointName,
-                                     options: .privileged)
+    public convenience init() {
+        self.init(over: NSXPCConnection(machServiceName: PrivilegedHelperIdentity.endpointName,
+                                        options: .privileged))
+    }
+
+    /// The seam for a test, and it is deliberately NOT public: the app layer has no
+    /// connection of its own to hand in. The pin is set here for every connection.
+    init(over connection: NSXPCConnection) {
+        self.connection = connection
         // Set before the gate resumes, for the reason the listener sets its
         // exported interface first.
         connection.remoteObjectInterface = NSXPCInterface(with: LidClosedControl.self)
@@ -208,8 +214,13 @@ public final class PrivilegedHelperChannel: @unchecked Sendable {
     ///
     /// `remoteObjectProxyWithErrorHandler` rather than the plain proxy: a peer
     /// that fails the pin surfaces as a connection error on the handler, and
-    /// with the plain proxy that error has nowhere to go — the call simply does
-    /// nothing and the button spins for ever.
+    /// with the plain proxy that error has nowhere to go and the button spins for
+    /// ever.
+    ///
+    /// **The pin on this side is on the ANSWER.** macOS checks a peer when a message
+    /// comes from it, so a peer that fails has been asked by then, and has done what
+    /// it was asked. A failure here says that nothing was heard, not that nothing was
+    /// done.
     public func control(
         onFailure: @escaping @Sendable (any Error) -> Void
     ) -> (any LidClosedControl)? {

@@ -40,6 +40,7 @@ private let mac = ProcessTable([
     #expect(!family.contains(100), "the same browser, started by the user, is not the agent's")
     #expect(!family.contains(205), "a neighbour of the agent is not its family")
     #expect(!family.contains(1), "launchd starts everything, which says nothing")
+    #expect(mac.startedByAgents([]) == [203, 204], "neither the agent nor what it runs in")
 }
 
 @Test func anAgentWhoseProgramSaysNothingIsKnownByItsHook() {
@@ -48,6 +49,8 @@ private let mac = ProcessTable([
     #expect(table.family(ofAgents: []) == [])
     #expect(table.family(ofAgents: [301]) == [300, 301, 302])
     #expect(table.family(ofAgents: [999]) == [999], "one that has just ended costs nothing")
+    #expect(table.startedByAgents([301]) == [302], "the app in which it runs is none of its own")
+    #expect(table.startedByAgents([]) == [])
 }
 
 @Test(arguments: [

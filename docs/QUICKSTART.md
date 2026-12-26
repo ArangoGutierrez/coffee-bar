@@ -3,9 +3,12 @@
 Three steps: install it, wire the hooks, check it is listening.
 
 coffee-bar learns what your agent sessions are doing from agent hooks and from
-nothing else: it never polls them, and it looks at a process only to notice that
-it has ended. It never writes your settings file for you. Until you add the
-hooks, the app runs but no session event reaches it.
+nothing else: it never polls them, and of the process of a session it only notices
+that it has ended. It never writes your settings file for you. Until you add the
+hooks, the app runs but no session event reaches it. It looks at what else runs only
+if you list apps that may [make room for an agent](#optional-make-room-for-the-agents),
+and once at its start if an earlier version left a socket behind, to see whether
+somebody still uses it.
 
 This page wires Claude Code, which is the agent it documents. Codex and Cursor
 have adapters in the code and no documented wiring yet. The `coffeebar hook`
@@ -19,11 +22,16 @@ different shape from Claude Code's and this page documents neither.
   places that assert whether a release exists. Keep it that way: the tag flips
   these two and nothing else.
 -->
-**v0.3.0 is released** as a signed, notarised DMG, and Homebrew builds v0.3.0
+**v0.3.1 is released** as a signed, notarised DMG, and Homebrew builds v0.3.1
 from source. That source build is ad-hoc signed, so the app cannot register the
 privileged helper: lid-closed mode there is armed from the command line rather
 than from the button. To build that source yourself, see
 [Building](BUILDING.md). It takes about a minute.
+
+This page describes `main`, which is on its way to v0.4.0. With v0.3.1, follow
+[the quick start of v0.3.1](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/docs/QUICKSTART.md)
+and paste the hooks by hand. The plugin below does nothing with that version, and
+takes no notice of it: with the plugin alone, Auto would never hold the Mac.
 
 The install through Homebrew is:
 
@@ -241,7 +249,8 @@ all of them except `Interrupt` before it reports the install as complete.
 ### If you wired an earlier version
 
 Versions before 0.4.0 asked for five of these. The panel names what your file
-lacks. Copy the snippet again and add the missing entries:
+lacks, all but `Interrupt`: Claude Code knows that one only from 2.1.335 on, so
+only Preferences mentions it. Copy the snippet again and add the missing entries:
 
 | Entry | What it adds |
 |---|---|
@@ -521,25 +530,44 @@ coffee-bar**, and it takes no credentials from you to do it.
 Settings → General → Login Items & Extensions and turn coffee-bar on there.
 There is no dialog to accept and **no password at any point**. Until you flip
 that switch the helper is installed and will not run, and the button reports a
-refusal that reads like a bug and is not one.
+refusal that reads like a bug and is not one. **Then click the button again.**
+The first click armed nothing, and the switch alone arms nothing either.
 
 The window then tells you the hold is armed and for how long, taken from what
 the helper recorded rather than from the slider you set. **It cannot tell you
-again later** — the journal that records the hold belongs to root and coffee-bar
-runs as you — so ask the probe instead:
+again later** how much time is left, because the record of the hold belongs to
+root. Whether the hold is still there is something you can ask as yourself:
 
-    sudo /Library/PrivilegedHelperTools/coffee-bar-probe report
+    /Applications/CoffeeBar.app/Contents/MacOS/coffeebar status
 
-**To take it away**, use **Remove the helper** in the same window. It ends the
+One line of the answer says whether closing the lid puts the Mac to sleep.
+
+**To end it before its time**, use **End lid-closed mode** in the same window. The
+helper stays for the next time.
+
+**To take it away**, use **Remove the helper** there. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
-with nothing to put it back.
+with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
+itself holds, and this hold belongs to the helper. It also ends when its time is
+up, at the battery floor, and when the Mac gets too hot. The panel says for a day
+that it ended, unless coffee-bar was opened again since you armed it. It gives the
+cause only when coffee-bar ended the hold itself: the helper reports none.
 
 ### On an unsigned build
 
-**The button is disabled**, and a Homebrew install is unsigned by design: the
-formula compiles the source on your machine, so the bundle carries no team
-identifier and macOS has nothing to pin a helper to. The window says as much and
-names the command instead.
+**Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
+refuses the answer of the helper that came with them. Once that helper is approved,
+expect the window to say that it did not work while the Mac stays awake with its lid
+closed all the same, until the time you chose is up. `pmset -g` shows
+`SleepDisabled 1` then, and `sudo pmset -a disablesleep 0` ends it at once.
+
+The button works from v0.4.0 on. The helper of an earlier image goes on running after
+the update: choose **Remove the helper** once, and then **Arm lid-closed mode**.
+
+**The button copies the command instead**, and says so. A Homebrew install is
+unsigned by design: the formula compiles the source on your machine, so the bundle
+carries no team identifier and macOS has nothing to pin a helper to. The window
+says as much.
 
 Lid-closed mode still works there, by the route it has always had, and **that
 route is not deprecated**. It is two commands, because the probe refuses to arm
@@ -550,6 +578,9 @@ every boot, so a binary somebody else could swap is root persistence:
       /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe \
       /Library/PrivilegedHelperTools/coffee-bar-probe
     sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm
+
+With `report` in place of `arm`, the same command says what is held and for how
+long, and `revert` ends it.
 
 A Homebrew install does not land in `/Applications`, so take the source path
 from the Preferences window rather than from this page: it asks the running app
@@ -731,6 +762,7 @@ frontmost.
 | Display | Preferences | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Preferences | How much battery a hold may spend. |
 | The list under Focus | Preferences | Which apps coffee-bar may offer to quit or slow down. Empty until you add one. |
+| Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
 | Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 
@@ -739,16 +771,22 @@ On battery, coffee-bar does not hold at or below 15%. It releases its holds at
 once and asks the helper to restore Coffee Bar's lid setting. This applies in
 Off, Auto, and On.
 
-At the battery floor it also puts the Mac to sleep, but only when nobody is
-there. After 5 minutes without a key press or a pointer move it shows a
+At the battery floor it also puts the Mac to sleep, in Auto and On, but only when
+nobody is there. After 5 minutes without a key press or a pointer move it shows a
 60-second countdown in the top right corner, then asks macOS to sleep, even if
 another app has a wake assertion. Press a key or move the pointer to cancel. The
 button in the window puts it off for 15 minutes and keeps nothing awake. After a
 wake, the 5 minutes start again. coffee-bar learns how long ago the last input
 was and nothing about what it was, so macOS asks you for no permission.
 
+**Put an idle Mac to sleep at the battery floor** in Preferences turns this off.
+The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than
+that, so look at your number when you update: an idle Mac now goes to sleep there.
+
 macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
-again. Missing battery data releases holds without asking for sleep. A failed
+again. When the battery cannot be read, the last good reading counts for up to a
+minute. After that coffee-bar releases its holds, On goes back to Auto or Off, and
+it does not ask for sleep. A failed
 helper call has a bounded wait and does not hold up the countdown. While another
 user is on the screen, coffee-bar cannot tell whether anybody is there, so it
 releases its holds and does not ask for sleep.

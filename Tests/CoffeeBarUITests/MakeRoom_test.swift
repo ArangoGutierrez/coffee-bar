@@ -46,7 +46,7 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
     }
     func snapshot(of pid: pid_t) -> ProcSnapshot? { nil }
     func identity(of pid: pid_t) -> ProcIdentity? { nil }
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
     func processTable() -> ProcessTable {
         tables += 1
         return ProcessTable(table)
@@ -126,6 +126,61 @@ private final class Bench {
         #expect(bench.room.stillOpen == [browser])
         #expect(bench.desk.log.filter { $0.hasPrefix("quit") } == ["quit Music", "quit Browser"])
         #expect(bench.desk.file.map(\.id) == [music.id, browser.id], "Browser can still quit when the user answers")
+    }
+
+    /// An agent runs under Mail and tests a page in a browser of its own. Mail is what the
+    /// agent runs in and not what it started.
+    @Test func whatAnAgentStartsIsNotTheAppOfTheUser() async {
+        let bench = Bench.offering(listed: [browser.id])
+        bench.desk.table = [.init(pid: 4_301, parent: mail.pid, path: "/x/claude"),
+                            .init(pid: 4_202, parent: 4_301, path: "/x/Browser")]
+        await bench.room.quit()?.value
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_202))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.map(\.id) == [browser.id])
+        bench.desk.table = [.init(pid: 4_203, parent: 1, path: "/x/Browser")]
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_203))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.isEmpty, "the user opened this one")
+    }
+
+    /// The user opens the browser again and lets an agent work in it.
+    @Test func anAppInWhichAnAgentRunsIsTheAppOfTheUser() async {
+        let bench = Bench.offering(listed: [browser.id])
+        await bench.room.quit()?.value
+        #expect(bench.desk.file.map(\.id) == [browser.id])
+        bench.desk.table = [.init(pid: 4_203, parent: 1, path: "/x/Browser"),
+                            .init(pid: 4_301, parent: 4_203, path: "/x/claude")]
+        bench.desk.apps.append(RunningApp(id: browser.id, name: "Browser", pid: 4_203))
+        bench.tick(after: 10)
+        #expect(bench.desk.file.isEmpty)
+    }
+
+    /// Which app is in front is nobody's business until an app is listed.
+    @Test func withoutAListNothingIsRememberedAboutWhatIsInFront() {
+        let bench = Bench(listed: [])
+        bench.room.applicationCameToFront(music.pid)
+        bench.room.applicationCameToFront(mail.pid)
+        bench.time += 1_200
+        bench.settings.setStringArray([music.id], forKey: SettingsKey.listedApplications)
+        bench.tick()
+        #expect(bench.room.offer == nil, "it knows since when Music was not used")
+        bench.tick(after: 600)
+        #expect(bench.room.offer == .quit([music]))
+    }
+
+    /// What was used while nothing was listed is not known, so the time before that must
+    /// not count as unused.
+    @Test func anEmptiedListForgetsWhenTheAppsWereUsed() {
+        let bench = Bench(listed: [music.id])
+        bench.tick()
+        bench.settings.setStringArray([], forKey: SettingsKey.listedApplications)
+        bench.time += 1_200
+        bench.room.applicationCameToFront(music.pid)
+        bench.room.applicationCameToFront(mail.pid)
+        bench.settings.setStringArray([music.id], forKey: SettingsKey.listedApplications)
+        bench.tick()
+        #expect(bench.room.offer == nil, "Music was in front a moment ago")
     }
 
     @Test func aClickQuitsNothingThatTheUserWentBackToMeanwhile() async {

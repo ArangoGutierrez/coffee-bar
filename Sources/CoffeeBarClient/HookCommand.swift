@@ -72,7 +72,13 @@ public enum HookCommand {
             FileHandle.standardError.write(Data(usage(for: name).utf8))
             exit(64)
         }
+        discardInput(until: .now() + budget)
         exit(0)
+    }
+
+    /// How long the whole run may take, in seconds.
+    private static var budget: TimeInterval {
+        HookShim.resolvedTotalTimeout(from: ProcessInfo.processInfo.environment)
     }
 
     /// Posts the payload on standard input, and ends the process. `name` is how
@@ -113,8 +119,7 @@ public enum HookCommand {
         // The deadline for the whole run, fixed before the first syscall that can
         // wait. `HookShim.resolvedTotalTimeout(from:)` holds the bounds of the
         // variable, and the reasons why reading one here is safe.
-        let deadline = DispatchTime.now()
-            + HookShim.resolvedTotalTimeout(from: ProcessInfo.processInfo.environment)
+        let deadline = DispatchTime.now() + budget
 
         guard let body = payload(until: deadline, as: name), !body.isEmpty else { exit(0) }
 
@@ -131,7 +136,7 @@ public enum HookCommand {
         // slow tool call would train the user to ignore this channel.
         guard case .answered(let answer) = SocketExchange.send(
             request, to: socketPath, connectWithin: HookShim.connectTimeout,
-            until: deadline, reading: .statusLine)
+            until: deadline, answerWithin: HookShim.answerTimeout(of: budget), reading: .statusLine)
         else { exit(0) }
 
         let code = HookShim.statusCode(inResponse: answer)
@@ -157,6 +162,19 @@ public enum HookCommand {
         return joined
     }
 
+    /// Reads what is left on standard input and keeps none of it.
+    ///
+    /// An event that nobody wants still has to be read to its end. The agent is
+    /// writing it, and its write fails when this process leaves first.
+    private static func discardInput(until deadline: DispatchTime) {
+        let input = FileHandle.standardInput.fileDescriptor
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while SocketExchange.ready(input, Int16(POLLIN), until: deadline) {
+            let count = Darwin.read(input, &buffer, buffer.count)
+            if count == 0 || (count < 0 && errno != EINTR && errno != EAGAIN) { return }
+        }
+    }
+
     /// Reads the whole body within the same budget. An over-cap body is dropped,
     /// never posted in part. Its contents are never included in diagnostics.
     private static func payload(until deadline: DispatchTime, as name: String) -> Data? {
@@ -175,6 +193,7 @@ public enum HookCommand {
             }
             if count > HookShim.maximumRequestBytes - body.count {
                 warn("event exceeds the size limit: 413", as: name)
+                discardInput(until: deadline)
                 return nil
             }
             body.append(contentsOf: buffer[0..<count])

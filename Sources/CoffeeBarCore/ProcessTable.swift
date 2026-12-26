@@ -54,8 +54,17 @@ public struct ProcessTable: Equatable, Sendable {
     /// - Parameter agents: the ones that a hook named. A hook names no process
     ///   when it is the `curl` line, so the table is searched for agents too.
     public func family(ofAgents agents: Set<Int32>) -> Set<Int32> {
-        let known = agents.union(entries.values.filter { Self.isAgent($0.path) }.map(\.pid))
+        let known = all(agents)
         return known.reduce(into: known) { $0.formUnion(descendants(of: $1).union(ancestors(of: $1))) }
+    }
+
+    /// Everything that the agents started, and not the app they run in.
+    public func startedByAgents(_ agents: Set<Int32>) -> Set<Int32> {
+        all(agents).reduce(into: []) { $0.formUnion(descendants(of: $1)) }
+    }
+
+    private func all(_ agents: Set<Int32>) -> Set<Int32> {
+        agents.union(entries.values.filter { Self.isAgent($0.path) }.map(\.pid))
     }
 
     /// Whether a program is an agent, by the name of its file or by the folders

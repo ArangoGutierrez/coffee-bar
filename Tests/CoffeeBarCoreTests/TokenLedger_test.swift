@@ -132,6 +132,44 @@ func aBatteryAmountThatCannotBeRightIsDropped(_ percent: Double) {
     #expect(abs(today.batteryPercent - 5) < 0.0001)
 }
 
+@Test func theLimitOfADayHoldsAfterItIsReadBackAndPruned() throws {
+    // The rows of a day are counted beside the rows, so the two must not part.
+    var full = ledger {
+        for index in 0..<TokenLedger.mostRows {
+            $0.add(sample(.output, 1, model: "m\(index)"), repository: "a", on: day)
+            $0.add(sample(.output, 1, model: "m\(index)"), repository: "a", on: day.adding(-89))
+        }
+    }
+    #expect(full.rows.count == 2 * TokenLedger.mostRows)
+    full.prune(today: day.adding(1))
+    var back = try JSONDecoder().decode(TokenLedger.self, from: JSONEncoder().encode(full))
+    #expect(back == full)
+    back.add(sample(.output, 1, model: "new"), repository: "a", on: day)
+    #expect(back.rows.count == TokenLedger.mostRows + 1)
+    #expect(back.rows.contains { $0.model == "other" && $0.repository == nil })
+    // The day that was forgotten starts from nothing.
+    back.add(sample(.output, 1, model: "new"), repository: "a", on: day.adding(-89))
+    #expect(back.rows.contains { $0.model == "new" && $0.repository == "a" })
+}
+
+@Test func anInventedNameCostsNoLookAtEveryRow() {
+    // Named bug this catches: each new name past the limit of the day counted all
+    // the rows of 90 days again, on the main thread, which also enforces the
+    // battery floor. 20,000 names took 5.4 s that way and take 0.06 s now.
+    var out = ledger {
+        for back in 0..<90 {
+            for index in 0..<(back == 0 ? TokenLedger.mostRows : 100) {
+                $0.add(sample(.output, 1, model: "m\(index)"), repository: "a", on: day.adding(-back))
+            }
+        }
+    }
+    let took = ContinuousClock().measure {
+        for index in 0..<20_000 { out.add(sample(.output, 1, model: "x\(index)"), repository: "a", on: day) }
+    }
+    #expect(took < .seconds(2), "\(took)")
+    #expect(out.rows.count == TokenLedger.mostRows + 89 * 100 + 1)
+}
+
 @Test func aFullCounterStaysFull() {
     let out = ledger {
         $0.add(sample(.output, .max), repository: "a", on: day)

@@ -37,7 +37,7 @@ struct ListedAppsView: View {
                 }
                 if choices.isEmpty {
                     Text("No other open app can be listed")
-                    Text("Terminals, editors and agents never make room")
+                    Text("Terminals, editors and agents that coffee-bar knows never make room")
                 }
             }
             .fixedSize()

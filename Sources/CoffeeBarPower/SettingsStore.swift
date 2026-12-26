@@ -31,6 +31,12 @@ public enum SettingsKey {
     /// string itself.
     public static let batteryFloorPercent = "batteryFloorPercent"
 
+    /// Whether the battery floor also puts an idle Mac to sleep.
+    ///
+    /// Absent by default, and the default is `true`: a laptop that was left alone
+    /// is the one that drains.
+    public static let sleepsAtFloor = "sleepsAtFloor"
+
     /// The process names the user opted in to E-core demotion (issue #14).
     ///
     /// Absent by default, and the default is EMPTY. Absent is not "everything"
@@ -433,10 +439,14 @@ public struct UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     ///
     /// `bool(forKey:)` maps a missing key to `false`, which is the one answer
     /// this seam exists to keep apart from a stored `false`. `object(forKey:)`
-    /// returns `nil` for a key that was never written, and the cast then
-    /// reports the stored type honestly.
+    /// returns `nil` for a key that was never written.
+    ///
+    /// `defaults write` without `-bool` stores text, and somebody who wrote `NO`
+    /// there has decided. So what is not a Bool is read the way macOS reads it, and
+    /// what macOS cannot read either is off.
     public func bool(forKey key: String) -> Bool? {
-        defaults.object(forKey: key) as? Bool
+        guard let stored = defaults.object(forKey: key) else { return nil }
+        return stored as? Bool ?? defaults.bool(forKey: key)
     }
 
     public func setBool(_ value: Bool, forKey key: String) {

@@ -39,7 +39,7 @@ private struct StubInspector: ProcessInspecting {
     /// What it did shows in the next snapshot, as on a Mac. Without it the table
     /// shows a process slow for ever.
     var after: (any RememberingSetter)?
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard let was = table[pid], after?.gaveBack(pid) == true else { return table[pid] }
         return ProcSnapshot(pid: was.pid, uid: was.uid, ppid: was.ppid, pgid: was.pgid, name: was.name,

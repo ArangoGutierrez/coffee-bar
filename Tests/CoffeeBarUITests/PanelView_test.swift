@@ -3,6 +3,9 @@
 
 import Foundation
 import Testing
+import CoffeeBarCore
+import CoffeeBarPower
+@testable import CoffeeBarUI
 import CoffeeBarTestSupport
 
 /// How the panel reaches the Preferences window — issue #63.
@@ -409,4 +412,29 @@ func thePanelComposesNoUpdateSentenceOfItsOwn() throws {
             does and nothing would see it.
             """)
     }
+}
+
+// MARK: - What the panel says about power
+
+@Test func theBatteryLineNamesOnlyWhatWasRead() {
+    // Named bug this catches: "no battery · battery" on a laptop whose battery
+    // could not be read.
+    #expect(PanelView.batteryLine(for: PowerReading(source: .ac, percent: 80)) == "80% · AC power")
+    #expect(PanelView.batteryLine(for: PowerReading(source: .ac, percent: nil)) == "no battery · AC power")
+    #expect(PanelView.batteryLine(for: PowerReading(source: .battery, percent: 80)) == "80% · battery")
+    for reading in [PowerReading(source: .unknown, percent: nil), PowerReading(source: .unknown, percent: 80),
+                    PowerReading(source: .battery, percent: nil)] {
+        #expect(PanelView.batteryLine(for: reading) == "The battery cannot be read")
+    }
+}
+
+@Test func thePanelSaysThatCoffeeBarEndedLidClosedMode() throws {
+    #expect(try panelSource().contains("if let line = model.lidHoldEnded {"),
+            "the news of an ended hold is published and nobody shows it")
+}
+
+@Test func theTimedHoldIsOfferedOnlyWhenTheModelOffersIt() throws {
+    let code = try panelSource()
+    let gated = try #require(braceBlock(after: "} else if model.offersManualHold", in: code))
+    #expect(gated.block.contains("model.startManualHold()"))
 }

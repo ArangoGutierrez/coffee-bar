@@ -20,6 +20,7 @@ private final class SmallApp {
         // daemon of a program does. The child then has no parent but launchd.
         process.arguments = ["-c", """
             all=""
+            echo running
             while read how; do
               if [ "$how" = alone ]; then pid=$(sh -c 'sleep 60 >/dev/null & echo $!')
               else sleep 60 >/dev/null & pid=$!; fi
@@ -29,6 +30,9 @@ private final class SmallApp {
             """]
         (process.standardInput, process.standardOutput) = (input, output)
         try process.run()
+        // `/bin/sh` starts another shell in its own place. A change of its speed in
+        // that moment is lost: 6 of 300 were, although macOS said that they worked.
+        #expect(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) == "running\n")
     }
 
     func startChild(alone: Bool = false) throws -> pid_t {
@@ -106,6 +110,8 @@ func aChildThatIsBornSlowIsGivenBackWithItsApp(looksAgain: Bool) throws {
     #expect(kernel.coalition(of: child) == coalition)
     #expect(kernel.coalition(of: 1) != coalition)
     #expect(kernel.coalition(of: -1) == nil)
+    let start = try #require(SystemBootTime.currentSessionID())
+    #expect(coalition.hasPrefix(start + "/"), "the number starts again with the Mac")
 }
 
 /// Git starts a daemon like this for a repository that it watches.
@@ -121,6 +127,7 @@ func aChildThatIsBornSlowIsGivenBackWithItsApp(looksAgain: Bool) throws {
                      journal: journal, inspector: KernelOfOneTest(pids: pids), setter: SystemDarwinBackground())
     }
     #expect(try governor([app.pid]).demote(all: [app.pid]).isEmpty)
+    #expect(try isSlow(app.pid))
     let daemon = try app.startChild(alone: true)
     #expect(try isSlow(daemon) && kernel.snapshot(of: daemon)?.ppid == 1)
 
@@ -218,7 +225,7 @@ private final class ComesBack: ProcessInspecting, DarwinBackgroundSetting, @unch
         guard takenOver, !given.isEmpty else { return Self.subject }
         return ProcIdentity(pid: 5000, startedAtSeconds: 1_785_999_999, startedAtMicroseconds: 0)
     }
-    func coalition(of pid: pid_t) -> UInt64? { nil }
+    func coalition(of pid: pid_t) -> String? { nil }
     func processTable() -> ProcessTable { ProcessTable([ProcessTable.Entry(pid: 5000, parent: 1, path: "")]) }
     func snapshot(of pid: pid_t) -> ProcSnapshot? {
         guard pid == 5000 else { return nil }

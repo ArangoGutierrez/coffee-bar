@@ -32,7 +32,7 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
     public let demotedAt: Date
     /// The group of the app, by which a process that outlived its parent is
     /// known. `nil` in a journal of an older version.
-    public let coalition: UInt64?
+    public let coalition: String?
 
     /// Whether the external background bit was this app's doing.
     ///
@@ -52,7 +52,7 @@ public struct DemotionEntry: Codable, Equatable, Sendable {
     }
 
     public init(identity: ProcIdentity, name: String, priorFlags: UInt32, demotedAt: Date,
-                coalition: UInt64? = nil) {
+                coalition: String? = nil) {
         self.identity = identity
         self.name = name
         self.priorFlags = priorFlags

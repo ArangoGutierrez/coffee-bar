@@ -14,8 +14,8 @@
 # defaults are the release values.
 #
 #   SIGN_IDENTITY  codesign identity          (default: the Developer ID)
-#   NOTARIZE       1 = notarise/staple/assess (default: 1)
-#   APP_SRC        prebuilt .app to package   (default: unset, build one)
+#   NOTARIZE       1 = notarise/staple/assess, and only from the tag of VERSION (default: 1)
+#   APP_SRC        prebuilt .app to package   (default: unset, build one; NOTARIZE=0 only)
 #   OUT_DIR        where the .dmg lands       (default: build/dist)
 #   VERSION        version string             (default: git describe, no leading v)
 
@@ -36,6 +36,16 @@ KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-coffeebar-app}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Every check below asks for exactly 1, so another way to say yes would skip them all.
+case "${NOTARIZE}" in
+    0|1) ;;
+    *) die "NOTARIZE is 1 for a release or 0 for a candidate, not \"${NOTARIZE}\"" ;;
+esac
+
+# Git sets these for its hooks, and they win over `git -C`: every question below would be
+# answered about the repository of the hook.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
 # A timestamp needs a real certificate, so an ad-hoc identity cannot carry one.
 # Releases always sign with the Developer ID and therefore always timestamp.
 TS_FLAG="--timestamp"
@@ -44,6 +54,49 @@ TS_FLAG="--timestamp"
 VERSION="${VERSION:-$(git -C "${REPO_ROOT}" describe --tags 2>/dev/null || true)}"
 VERSION="${VERSION#v}"
 [ -n "${VERSION}" ] || die "no version: not at a tag and VERSION is unset"
+
+# --- 0. a release is the commit its tag names -------------------------------
+#
+# The image is offered to everyone as this version, so what is in it has to be what the
+# tag shows. Everything below reads the working tree, so the tree has to be the tag's.
+# Asked before anything is built, signed or sent, and again after the build, which takes
+# minutes and may have read what was saved meanwhile. A candidate for acceptance uses
+# NOTARIZE=0 and needs none of this.
+TAG="v${VERSION}"
+require_tagged_tree() {
+    TAGGED="$(git -C "${REPO_ROOT}" rev-parse --quiet --verify "refs/tags/${TAG}^{commit}" || true)"
+    [ -n "${TAGGED}" ] || die "there is no tag ${TAG}; a release is built from its own tag"
+    [ "${TAGGED}" = "$(git -C "${REPO_ROOT}" rev-parse HEAD)" ] \
+        || die "${TAG} names another commit than the one checked out"
+
+    # Every change of a tracked file, and new files only where the build reads them: the
+    # compiler takes each file in Sources, and each manifest at the top. It does not ask
+    # .gitignore, so an ignored file counts, except for what the Finder leaves.
+    #
+    # Each answer on its own: a git that fails prints nothing, as for a clean tree.
+    TRACKED="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=no)" \
+        || die "git cannot tell what differs from ${TAG}"
+    ADDED="$(git -C "${REPO_ROOT}" status --porcelain --untracked-files=all --ignored \
+        -- Sources assets scripts 'Package*.swift')" \
+        || die "git cannot tell what is new since ${TAG}"
+    CHANGED="$(printf '%s\n' "${TRACKED}"
+        printf '%s\n' "${ADDED}" | grep -E '^(\?\?|!!)' | grep -vE '^!! (.*/)?\.DS_Store$' || true)"
+    if [ -n "${CHANGED//[[:space:]]/}" ]; then
+        echo "error: these files are not in ${TAG}, and the image would contain them:" >&2
+        echo "${CHANGED}" | grep . >&2
+        exit 1
+    fi
+}
+if [ "${NOTARIZE}" = "1" ]; then
+    [ -z "${APP_SRC:-}" ] || die "APP_SRC names an app built earlier; a release builds its own"
+    require_tagged_tree
+    echo "==> ${TAG}, commit ${TAGGED}"
+fi
+
+# A candidate has the file name of the release. A run that stops halfway leaves no image
+# of an earlier one behind to be taken for its own.
+DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
+rm -f "${DMG}"
 
 # --- staging, and a trap that cannot leave a volume mounted ------------------
 #
@@ -97,6 +150,7 @@ if [ -n "${APP_SRC:-}" ]; then
 else
     echo "==> building the bundle"
     COFFEE_BAR_VERSION="${VERSION}" "${SCRIPT_DIR}/build-app.sh" || die "build-app.sh failed"
+    [ "${NOTARIZE}" != "1" ] || require_tagged_tree
     APP="${REPO_ROOT}/build/${APP_NAME}.app"
 fi
 [ -d "${APP}" ] || die "no bundle at ${APP}"
@@ -205,8 +259,6 @@ attach "${RW}" || die "cannot attach ${RW}"
 detach || die "cannot detach ${MNT}"
 
 mkdir -p "${OUT_DIR}"
-DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
-rm -f "${DMG}"
 hdiutil convert "${RW}" -format UDZO -o "${DMG}" >/dev/null || die "hdiutil convert failed"
 
 # The flag surviving `convert` is the whole point of the dance above. Verify it
