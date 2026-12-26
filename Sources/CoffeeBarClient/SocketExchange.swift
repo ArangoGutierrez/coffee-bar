@@ -41,8 +41,12 @@ public enum SocketExchange {
     }
 
     /// Sends `request` to the socket at `path` and waits for the answer.
+    ///
+    /// `answerWithin` starts once the request is written, for a caller that has
+    /// done its work by then.
     public static func send(_ request: Data, to path: String, connectWithin: TimeInterval,
-                            until deadline: DispatchTime, reading: Answer = .whole) -> Outcome {
+                            until deadline: DispatchTime, answerWithin: TimeInterval? = nil,
+                            reading: Answer = .whole) -> Outcome {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         if descriptor < 0 { return .nobodyThere }
         defer { Darwin.close(descriptor) }
@@ -74,7 +78,8 @@ public enum SocketExchange {
         // this process is still here to read the answer.
         shutdown(descriptor, SHUT_WR)
 
-        let answer = read(reading, from: descriptor, until: deadline)
+        let limit = answerWithin.map { min(deadline, .now() + $0) } ?? deadline
+        let answer = read(reading, from: descriptor, until: limit)
         return answer.isEmpty ? .noAnswer : .answered(answer)
     }
 
