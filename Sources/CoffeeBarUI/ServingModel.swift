@@ -2367,7 +2367,10 @@ public final class ServingModel {
     /// app does not replace a helper that runs. So the way out is to take it off first,
     /// which ends the hold as well: that helper does what `revert` asks, too.
     public func afterReadingTheMac(_ outcome: HelperArmOutcome) async -> HelperArmOutcome {
-        if case .armed = outcome { lidHoldEnded = nil }
+        if case .armed(let seconds) = outcome {
+            lidHoldEnded = nil
+            lidHoldDeadline = monotonicNow() + TimeInterval(seconds)
+        }
         guard case .unanswered(let given) = outcome else { return outcome }
         let reason = Self.sentence(given)
         let earlier = "If an earlier version of coffee-bar installed "
@@ -2405,23 +2408,72 @@ public final class ServingModel {
     /// mode starts again, or for a day: whoever shut the lid reads it much later.
     public private(set) var lidHoldEnded: String?
     private var lidHoldEndedAt: TimeInterval?
+    /// When a hold that this app armed is over, while nothing says that it is.
+    private var lidHoldDeadline: TimeInterval?
+    private var isConfirmingLidHold = false
 
     /// The label of the control that ends lid-closed mode and keeps the helper.
     nonisolated static let endLidHoldLabel = "End lid-closed mode"
 
     /// Ends lid-closed mode, and answers with the line the window shows.
+    ///
+    /// The Mac has the last word and not the answer: a helper that refuses can have
+    /// turned sleep on, and one that agrees can leave a setting that is not its own.
     public func endLidHold() async -> String {
-        switch await removal.revert() {
-        case .refused(let reason), .unanswered(let reason):
-            return "Lid-closed mode did not end: \(Self.sentence(reason))"
-        case .reverted(wasArmed: false):
-            return "Lid-closed mode was not on."
-        case .reverted(wasArmed: true):
-            guard (try? await sleepHold.sleepIsDisabled()) == true else {
-                return "Lid-closed mode has ended. The Mac sleeps when you close the lid."
+        let outcome = await endingLidHold { await removal.revert() }
+        let sleepIsOff = try? await sleepHold.sleepIsDisabled()
+        let unread = "coffee-bar could not read whether sleep is still turned off."
+        switch outcome {
+        case .reverted(let wasArmed):
+            let line = wasArmed ? "Lid-closed mode has ended" : "Lid-closed mode was not on"
+            switch sleepIsOff {
+            case false?: return line + (wasArmed ? ". The Mac sleeps when you close the lid." : ".")
+            case true?:
+                return line + ", but sleep is still turned off on this Mac. Something else did that. "
+                    + Self.turnSleepOn
+            case nil: return line + ", but " + unread
             }
-            return "Lid-closed mode has ended, but sleep is still turned off on this Mac. "
-                + "Something else did that. \(Self.turnSleepOn)"
+        case .refused(let given), .unanswered(let given):
+            let reason = Self.sentence(given)
+            switch sleepIsOff {
+            case false?:
+                lidHoldDeadline = nil
+                return "The Mac sleeps when you close the lid. But the helper did not confirm it: \(reason)"
+            case true?: return "Lid-closed mode did not end: \(reason) Try again. \(Self.turnSleepOn)"
+            case nil: return "Lid-closed mode did not end: \(reason) \(unread)"
+            }
+        }
+    }
+
+    /// `revert`, asked by the user. What they end is no news to them, also while the
+    /// answer is on its way.
+    private func endingLidHold(_ revert: () async -> HelperRevertOutcome) async -> HelperRevertOutcome {
+        let deadline = lidHoldDeadline
+        lidHoldDeadline = nil
+        let outcome = await revert()
+        if case .reverted = outcome { return outcome }
+        lidHoldDeadline = deadline
+        return outcome
+    }
+
+    /// Notices a lid hold that ended without this app: its time was up, or the helper
+    /// ended it. The lid is a cheap question and `pmset` runs as a child, so the first
+    /// decides whether to ask the second.
+    private func noticeEndOfLidHold() {
+        guard let deadline = lidHoldDeadline else { return }
+        guard monotonicNow() < deadline else {
+            return announce("Lid-closed mode has ended, because its time was up.")
+        }
+        // At the floor, or without a battery to read, the helper is asked anyway.
+        guard safetyCondition == .normal, !isConfirmingLidHold, machine.lidCausesSleep() == true else { return }
+        isConfirmingLidHold = true
+        Task { [weak self, sleepHold] in
+            let isOff = try? await sleepHold.sleepIsDisabled()
+            guard let self else { return }
+            isConfirmingLidHold = false
+            guard isOff == false, lidHoldDeadline == deadline else { return }
+            announce("Lid-closed mode ended before its time was up. coffee-bar ends it when the Mac gets too "
+                     + "hot, when the battery runs low, and when it cannot read the battery.")
         }
     }
 
@@ -2549,7 +2601,7 @@ public final class ServingModel {
         }
 
         var noAnswer: String?
-        switch await removal.revert() {
+        switch await endingLidHold({ await removal.revert() }) {
         case .refused(let reason): return .refused(Self.revertRefusedRefusal(reason))
         case .unanswered(let reason): noAnswer = reason
         case .reverted: break
@@ -2948,6 +3000,7 @@ public final class ServingModel {
             hideFloorWarning()
             sleepError = nil
         }
+        noticeEndOfLidHold()
         guard condition != .normal else {
             releaseError = nil
             sleepIsOffWithoutHelper = false
@@ -2985,6 +3038,7 @@ public final class ServingModel {
             }
             return
         }
+        sleepIsOffWithoutHelper = false
         let ended = "coffee-bar ended lid-closed mode" + (safetyCondition == .floor
             ? " at \(reading.percent ?? 0)%." : ", because it cannot read the battery.")
         // Only the first answer is worth waiting for. A retry falls due as the
@@ -2992,8 +3046,12 @@ public final class ServingModel {
         safetyRevertWaiting = safetyCondition == .floor && isFirst
         Task { [weak self, removal] in
             let outcome = await removal.revert()
-            // Whatever became of this attempt meanwhile: the hold is gone.
-            if case .reverted(wasArmed: true) = outcome { self?.announce(ended) }
+            // Whatever became of this attempt meanwhile: the hold is gone. The helper
+            // has a floor of its own and looks more often, so it is mostly the one that
+            // ended it, and has nothing left to end when it is asked.
+            if case .reverted(let wasArmed) = outcome, wasArmed || self?.lidHoldDeadline != nil {
+                self?.announce(ended)
+            }
             self?.finishSafetyRevert(outcome, attempt: attempt)
             // A refresh, so what follows the answer uses the power there is now
             // and not the power there was when the question was asked.
@@ -3013,6 +3071,7 @@ public final class ServingModel {
     private func announce(_ ended: String) {
         lidHoldEnded = ended
         lidHoldEndedAt = monotonicNow()
+        lidHoldDeadline = nil
     }
 
     private func finishSafetyRevert(_ outcome: HelperRevertOutcome, attempt: UUID, timedOut: Bool = false) {
@@ -3041,14 +3100,20 @@ public final class ServingModel {
     /// Only `reconcileSafety` calls it, straight after a power reading.
     private func considerFloorSleep() {
         guard let floorSleep, safetyCondition == .floor, !safetyRevertWaiting else { return }
-        // Off leaves the Mac alone. But an On click that the floor ended can land
-        // on Off, and nobody chose that for a Mac kept awake until now.
-        guard sleepsAtFloorStorage, controller.intent != .stop || controller.cancelledServe != nil else {
+        // Off leaves the Mac alone. But an On that the floor ENDED can land on Off,
+        // and nobody chose that for a Mac kept awake until now. One that the floor
+        // refused kept nothing awake.
+        var wasServing = false
+        if case .released = controller.cancelledServe { wasServing = true }
+        guard sleepsAtFloorStorage, controller.intent != .stop || wasServing else {
             floorGate.end()
             hideFloorWarning()
             sleepError = nil
             return
         }
+        // The countdown is there to be stopped by a charger, and this reading would
+        // not show one. The next real one goes on with it.
+        guard !reading.isRemembered else { return }
         switch floorGate.evaluate(now: monotonicNow(), inputAge: floorSleep.input.secondsSinceInput()) {
         case .wait:
             hideFloorWarning()

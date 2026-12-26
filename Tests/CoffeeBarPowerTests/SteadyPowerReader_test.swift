@@ -25,7 +25,7 @@ func aLostReadingIsBridgedForAMinuteAndNotLonger(unreadable: PowerReading) {
     #expect(reader.read() == good)
     mac.reading = unreadable
     mac.time += 60
-    #expect(reader.read() == good)
+    #expect(reader.read() == PowerReading(source: .battery, percent: 80, isRemembered: true))
     // The minute runs from the last GOOD reading, not from the last question.
     mac.time += 1
     #expect(reader.read() == unreadable)
@@ -43,7 +43,7 @@ func aLostReadingIsBridgedForAMinuteAndNotLonger(unreadable: PowerReading) {
         #expect(reader.read() == next)
     }
     mac.reading = lost
-    #expect(reader.read() == PowerReading(source: .ac, percent: nil))
+    #expect(reader.read() == PowerReading(source: .ac, percent: nil, isRemembered: true))
 }
 
 @Test func withoutAnyGoodReadingThereIsNothingToBridge() {
