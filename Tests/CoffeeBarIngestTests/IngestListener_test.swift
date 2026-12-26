@@ -428,15 +428,22 @@ func requireReady(_ listener: UnixSocketIngestListener,
                  sourceLocation: sourceLocation)
 }
 
-/// Waits for the node at `path` to stop answering.
+/// Waits for the node at `path` to stop answering, and for its lock to be free.
 ///
 /// `stop()` cancels the `NWListener` asynchronously, so the node keeps accepting
-/// for a moment after the call returns.
+/// for a moment after the call returns. The lock follows later, on the main queue,
+/// and until then the next `start()` finds the path taken.
 func waitUntilNothingAnswers(at path: String) {
     pump(until: {
-        guard let client = RawClient(path: path) else { return true }
-        client.close()
-        return false
+        if let client = RawClient(path: path) {
+            client.close()
+            return false
+        }
+        let lock = Darwin.open(path + ".lock", O_RDWR | O_CLOEXEC)
+        guard lock >= 0 else { return true }
+        defer { Darwin.close(lock) }
+        guard ownershipTestFlock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        return ownershipTestFlock(lock, LOCK_UN) == 0
     })
 }
 

@@ -7,7 +7,7 @@ import Testing
 @testable import CoffeeBarIngest
 
 @_silgen_name("flock")
-private func ownershipTestFlock(_ descriptor: Int32, _ operation: Int32) -> Int32
+func ownershipTestFlock(_ descriptor: Int32, _ operation: Int32) -> Int32
 
 /// A second descriptor for the open file at `path`, as a child process has it for
 /// a moment between its start and its `exec`.
