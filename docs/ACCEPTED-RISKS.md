@@ -137,6 +137,9 @@ the other direction, and there a limit on silence is what ends it:
   larger than the 1 MiB that coffee-bar reads. Neither reports an end here, so
   the call counts as running until the turn ends. If the agent dies in that turn,
   the limit for a silent call applies: 4 hours, or 1 hour without `Interrupt`.
+- A tool call that began after a turn ended with Esc or in an error, without a new
+  prompt, and whose end was not reported. It can be the call of a subagent that still
+  works, so the next idle prompt does not end it, and the same limit applies.
 
 **Guard.** `Tests/CoffeeBarCoreTests/SessionCalls_test.swift`,
 `anInterruptAndAnAPIErrorEndTheTurn`, and
