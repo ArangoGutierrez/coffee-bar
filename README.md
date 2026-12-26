@@ -145,8 +145,8 @@ your password because `sudo` does.
 
 coffee-bar tells you the mode is armed at the moment you arm it from the
 Preferences window. Later, `coffeebar status` says whether closing the lid puts
-the Mac to sleep. Off does not end the mode: **Remove the helper** does, or the
-probe's `revert`.
+the Mac to sleep. Off does not end the mode:
+**End lid-closed mode** in the same window does, or the probe's `revert`.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
 

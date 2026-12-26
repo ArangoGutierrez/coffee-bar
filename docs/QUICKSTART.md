@@ -542,7 +542,10 @@ root. Whether the hold is still there is something you can ask as yourself:
 
 One line of the answer says whether closing the lid puts the Mac to sleep.
 
-**To take it away**, use **Remove the helper** in the same window. It ends the
+**To end it before its time**, use **End lid-closed mode** in the same window. The
+helper stays for the next time.
+
+**To take it away**, use **Remove the helper** there. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
 with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
 itself holds, and this hold belongs to the helper. It also ends when its time is
