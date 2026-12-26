@@ -155,7 +155,7 @@ time is over. The name and the reason in the panel are what that program wrote.
 It can also end the request of another program, or change its time and its reason. A
 request is known by its id alone, and `coffeebar status` lists the ids. Two scripts
 that both ask under the id `build` share one request, and the first that releases it
-ends it for both. Leave the id out, and coffee-bar makes one that nobody else has.
+ends it for both. Leave the id out, and coffee-bar makes up a new one.
 
 **Why accepted.** Such a program needs no coffee-bar for this: `caffeinate` comes
 with macOS and asks nobody. Whoever can release another's request can also quit
