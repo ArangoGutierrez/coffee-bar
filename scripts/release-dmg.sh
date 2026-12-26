@@ -36,6 +36,12 @@ KEYCHAIN_PROFILE="${KEYCHAIN_PROFILE:-coffeebar-app}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Every check below asks for exactly 1, so another way to say yes would skip them all.
+case "${NOTARIZE}" in
+    0|1) ;;
+    *) die "NOTARIZE is 1 for a release or 0 for a candidate, not \"${NOTARIZE}\"" ;;
+esac
+
 # Git sets these for its hooks, and they win over `git -C`: every question below would be
 # answered about the repository of the hook.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -86,6 +92,11 @@ if [ "${NOTARIZE}" = "1" ]; then
     require_tagged_tree
     echo "==> ${TAG}, commit ${TAGGED}"
 fi
+
+# A candidate has the file name of the release. A run that stops halfway leaves no image
+# of an earlier one behind to be taken for its own.
+DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
+rm -f "${DMG}"
 
 # --- staging, and a trap that cannot leave a volume mounted ------------------
 #
@@ -248,8 +259,6 @@ attach "${RW}" || die "cannot attach ${RW}"
 detach || die "cannot detach ${MNT}"
 
 mkdir -p "${OUT_DIR}"
-DMG="${OUT_DIR}/coffee-bar-${VERSION}.dmg"
-rm -f "${DMG}"
 hdiutil convert "${RW}" -format UDZO -o "${DMG}" >/dev/null || die "hdiutil convert failed"
 
 # The flag surviving `convert` is the whole point of the dance above. Verify it

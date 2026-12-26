@@ -536,6 +536,31 @@ struct ReleaseFromItsTagTests {
         #expect(made.rc == 1)
     }
 
+    /// Anything but 1 would skip the tag, the notarisation and the staple.
+    @Test(arguments: ["true", "yes", "2", " 1"])
+    func aSwitchThatIsNeitherOnNorOffIsRefused(_ value: String) throws {
+        let made = try release(notarise: value)
+        #expect(refusals(made.out) == ["error: NOTARIZE is 1 for a release or 0 for a candidate, not \"\(value)\""],
+                "\(made.out)")
+        #expect(!made.out.contains(Self.reached))
+        #expect(made.rc == 1)
+    }
+
+    /// A candidate has the file name of the release. A release that stops halfway must
+    /// not leave it there to be uploaded.
+    @Test func theImageOfAnEarlierRunIsGoneBeforeTheBuild() throws {
+        var image: URL?
+        let made = try release(build: "ls \"$(dirname \"$0\")/../build/dist\"; exit 1") { root in
+            let folder = root.appending(path: "build/dist")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "coffee-bar-9.9.9.dmg")
+            try "a candidate".write(to: file, atomically: true, encoding: .utf8)
+            image = file
+        }
+        #expect(image != nil && made.out.contains(Self.reached), "\(made.out)")
+        #expect(!made.out.contains("coffee-bar-9.9.9.dmg"), "\(made.out)")
+    }
+
     /// Acceptance runs on an image like this, before there is a tag.
     @Test func aCandidateNeedsNoTag() throws {
         let made = try release(notarise: "0") {

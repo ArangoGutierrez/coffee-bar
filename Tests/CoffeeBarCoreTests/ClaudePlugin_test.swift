@@ -70,7 +70,12 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
     let log = try String(contentsOf: repository.appending(path: "CHANGELOG.md"), encoding: .utf8)
     let newest = try #require(log.split(separator: "\n").first { $0.hasPrefix("## [") }?.dropFirst(4).prefix { $0 != "]" })
     let version = try #require(try object("plugin/.claude-plugin/plugin.json")["version"] as? String)
-    #expect(version.compare(newest, options: .numeric) != .orderedAscending, "\(version) is older than \(newest)")
+    // Between two releases `main` can hold what no released app understands. A version
+    // of its own keeps such a copy from passing for the release, and makes the release
+    // an update for whoever took it.
+    let parts = version.split(separator: "-", maxSplits: 1)
+    #expect(version == newest || (parts.count == 2 && parts[0].compare(newest, options: .numeric) == .orderedDescending),
+            "\(version) is neither \(newest) nor a pre-release of the version after it")
     let checklist = try String(contentsOf: repository.appending(path: ".github/ISSUE_TEMPLATE/release.yml"),
                                encoding: .utf8)
     #expect(checklist.contains("grep '\"version\"' plugin/.claude-plugin/plugin.json"))
