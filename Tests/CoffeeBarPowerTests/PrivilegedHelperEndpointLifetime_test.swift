@@ -47,6 +47,8 @@ private final class RecordingListener: ResumableListener, @unchecked Sendable {
 /// Something for the endpoint to export. Its lifetime is the subject here; what
 /// it carries is `PrivilegedHelperService_test.swift`'s.
 private final class SilentControl: NSObject, LidClosedControl, @unchecked Sendable {
+    func hello(reply: @escaping @Sendable () -> Void) { reply() }
+
     func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
         reply(0, nil)
     }

@@ -154,6 +154,23 @@ private func armAndWait(_ service: LidClosedHelperService,
     return box.value
 }
 
+// The app asks this of a helper it does not know yet, so it must not change a thing.
+@Test func theHelperAnswersAGreetingAndHoldsWhatItHeldBefore() throws {
+    let power = ScratchPower()
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), power: power, notifier: CapturingNotifier())
+    let (greeted, ended) = (ReplyBox(), ReplyBox())
+    service.hello { greeted.record(1, nil) }
+    #expect(greeted.value == (1, nil))
+    #expect(try !power.isEnabled())
+
+    #expect(armAndWait(service, seconds: 60) == (60, nil))
+    service.hello { greeted.record(2, nil) }
+    #expect(greeted.value == (2, nil))
+    #expect(try power.isEnabled())
+    service.revert { ended.record($0 ? 1 : 0, $1) }
+    #expect(ended.value == (1, nil), "the greeting ended the hold, or hid it")
+}
+
 @Test func theHelperAnswersWithTheHoldItRecordedAndNotTheOneAskedFor() throws {
     // Named bug, and it is the same one `.arm` fixed for the terminal: the
     // caller asks for 999999 seconds, `JournalRecord` clamps it, and a helper

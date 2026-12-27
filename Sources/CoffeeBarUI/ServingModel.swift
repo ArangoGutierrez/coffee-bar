@@ -2381,8 +2381,8 @@ public final class ServingModel {
         switch try? await sleepHold.sleepIsDisabled() {
         case true?:
             return .refused("\(reason) But sleep is turned off on this Mac now, so it stays awake with its lid "
-                            + "closed. \(earlier)the helper, choose \(Self.removeHelperLabel), which ends that too, "
-                            + "and arm again.")
+                            + "closed. \(earlier)the helper, choose \(Self.removeHelperLabel), which ends that too "
+                            + "or says how, and arm again.")
         case false?:
             return .refused("\(reason) \(earlier)it, choose \(Self.removeHelperLabel) and arm again.")
         case nil:
@@ -2523,12 +2523,13 @@ public final class ServingModel {
     /// What the user is told when the helper gave no answer and sleep is still off.
     ///
     /// It does not say who turned sleep off, because nobody knows: an answer that was
-    /// not heard says nothing about a hold, and the user can have done it by hand.
+    /// not heard says nothing about a hold, and the user can have done it by hand. It does
+    /// not say that waiting helps either. A helper of 0.3.x that was armed twice restores
+    /// "off", and then nothing on this Mac turns sleep on again.
     static func unansweredWhileHeldRefusal(_ reason: String) -> String {
-        "coffee-bar did not remove the helper, because sleep is still turned off on this "
-        + "Mac. If the helper did that, only the helper puts it back, when its time is up. "
-        + "If you did, turn sleep on again with `sudo pmset -a disablesleep 0`, and remove "
-        + "the helper then. \(reason)"
+        "coffee-bar asked the helper to end lid-closed mode, but sleep is still turned off "
+        + "on this Mac, so it did not remove the helper. Turn sleep on again with "
+        + "`sudo pmset -a disablesleep 0`, and remove the helper then. \(reason)"
     }
 
     /// What the user is told when the machine is still held.
