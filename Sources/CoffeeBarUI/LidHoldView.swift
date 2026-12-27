@@ -36,39 +36,37 @@ struct LidHoldBar: View {
 struct LidHoldSection: View {
     let model: ServingModel
     let left: LidHoldLeft
-    /// Takes the line that a click came to. The panel shows it, because this section is
-    /// gone once the mode is.
-    let said: (String) -> Void
-
-    @State private var isEnding = false
+    /// A button here was clicked, so the panel shows the answer. It does that itself,
+    /// because this section is gone once the mode is.
+    let clicked: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Lid-closed mode").font(.caption).bold()
                 Spacer()
-                if model.lidHoldIsRestarting || isEnding { ProgressView().controlSize(.mini) }
+                if model.helperIsBusy { ProgressView().controlSize(.mini) }
             }
             LidHoldBar(left: left)
             HStack(spacing: 8) {
                 Button(model.restartLidHoldLabel) {
+                    clicked()
                     Task {
-                        said(await model.restartLidHold {
-                            await PrivilegedHelperClient().arm(seconds: model.holdInForce)
-                        })
+                        await model.askHelper {
+                            await model.restartLidHold {
+                                await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                            }
+                        }
                     }
                 }
                 Button("End") {
-                    isEnding = true
-                    Task {
-                        said(await model.endLidHold())
-                        isEnding = false
-                    }
+                    clicked()
+                    Task { await model.askHelper { await model.endLidHold() } }
                 }
                 .accessibilityLabel(ServingModel.endLidHoldLabel)
             }
             .controlSize(.small)
-            .disabled(model.lidHoldIsRestarting || isEnding)
+            .disabled(model.helperIsBusy)
         }
     }
 }

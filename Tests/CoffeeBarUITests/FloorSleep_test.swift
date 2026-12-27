@@ -1357,49 +1357,168 @@ func aHoldFromBeforeIsShownOnlyWhileItCanBeTrue(_ boot: String?, _ sleepIsOff: B
     #expect(SettingsKey.lidHold == "lidHold")
 }
 
-// MARK: - Start again
+// MARK: - Asking the helper from two surfaces
 
 @MainActor
 private final class Count { var value = 0 }
 
+private let oldHoldIsOver = " The old hold is over, and the Mac sleeps when you close the lid."
+
+/// A Mac on the charger with a lid hold of an hour.
+@MainActor
+private func armedRig(removal: any HelperRemovalControlling = PromptRevert(),
+                      sleepIsDisabled: Bool? = false) async -> FloorRig {
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal,
+                       sleepIsDisabled: sleepIsDisabled)
+    rig.mac.set(sleepDisabled: true)
+    await rig.model.askHelper { await rig.model.startLidHold { .armed(seconds: 3_600) } }
+    return rig
+}
+
+@MainActor
+@Test func theLastAnswerOfTheHelperIsTheSameOnBothSurfaces() async {
+    // Named bug this catches: End in the panel, and an open window went on saying that
+    // the mode is armed.
+    let rig = await armedRig()
+    #expect(rig.model.helperLine == HelperArmOutcome.armed(seconds: 3_600).statusLine)
+    await rig.model.askHelper { await rig.model.endLidHold() }
+    #expect(rig.model.helperLine == "Lid-closed mode has ended. The Mac sleeps when you close the lid.")
+}
+
+@MainActor
+@Test func newsOfTheLidHoldReplacesTheLastAnswer() async {
+    // After the answer. "Armed for 1 hour" is not true any more.
+    let rig = await armedRig()
+    rig.mac.set(sleepDisabled: false)
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded != nil })
+    #expect(rig.model.helperLine == nil)
+
+    // While the answer is on its way.
+    let other = await armedRig()
+    await other.model.askHelper {
+        other.mac.set(sleepDisabled: false)
+        other.clock.advance(30)
+        other.model.refresh()
+        #expect(await waitFor { other.model.lidHoldEnded != nil })
+        return "An answer about the hold that is over"
+    }
+    #expect(other.model.helperLine == nil)
+}
+
+@MainActor
+@Test func theHelperIsAskedOneThingAtATime() async throws {
+    // Named bugs this catches: the window takes the helper off while the panel starts the
+    // mode again, and a second click asks a second time. And the bar went away at the
+    // click on End, before the helper had said anything.
+    let removal = SuspendedRevert()
+    let rig = await armedRig(removal: removal)
+    #expect(!rig.model.helperIsBusy)
+    let ending = Task { await rig.model.askHelper { await rig.model.endLidHold() } }
+    try #require(await waitFor { await removal.calls == 1 })
+    #expect(rig.model.helperIsBusy)
+    await rig.model.askHelper { Issue.record("it asked twice"); return "second" }
+    #expect(rig.model.helperIsBusy, "the second click ended the wait of the first")
+    rig.clock.advance(600)
+    rig.model.refresh()
+    #expect(rig.model.lidHoldLeft != nil, "the hold is on until the helper says that it is over")
+    await removal.answerFirst(.reverted(wasArmed: true))
+    await ending.value
+    #expect(!rig.model.helperIsBusy)
+    #expect(rig.model.lidHoldLeft == nil)
+    #expect(rig.model.helperLine?.hasPrefix("Lid-closed mode has ended.") == true)
+}
+
+@MainActor
+@Test func theStoredHoldStaysUntilTheHelperAnswered() async throws {
+    // Named bug this catches: the app is closed while it asks, and the next launch knows
+    // nothing of a hold that is still on.
+    let removal = SuspendedRevert()
+    let rig = await armedRig(removal: removal, sleepIsDisabled: true)
+    let ending = Task { await rig.model.askHelper { await rig.model.endLidHold() } }
+    try #require(await waitFor { await removal.calls == 1 })
+    let later = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true, after: rig)
+    later.model.refresh()
+    #expect(later.model.lidHoldLeft != nil)
+    rig.flag.set(false)
+    await removal.answerFirst(.reverted(wasArmed: true))
+    await ending.value
+    let last = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true, after: rig)
+    last.model.refresh()
+    #expect(last.model.lidHoldLeft == nil)
+}
+
+@MainActor
+@Test func aStoredHoldThatWasFoundToBeOverDoesNotComeBack() async {
+    // Named bug this catches: the hold ended while the app was closed, somebody armed one
+    // with the command later, and the next launch gave that one the time of the old one.
+    let rig = await armedRig(sleepIsDisabled: true)
+    rig.mac.set(sleepDisabled: false)
+    let later = FloorRig(source: .ac, percent: 80, helperIsActive: true, after: rig)
+    later.model.refresh()
+    rig.mac.set(sleepDisabled: true)
+    let last = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true, after: rig)
+    last.model.refresh()
+    #expect(last.model.lidHoldLeft == nil)
+}
+
+@MainActor
+@Test func aLidHoldThatCouldNotLastIsNotStarted() async {
+    let rig = FloorRig(source: .battery, percent: 10, helperIsActive: true, removal: PromptRevert())
+    let line = await rig.model.startLidHold { Issue.record("it armed"); return .refused("") }
+    #expect(line == """
+        Lid-closed mode did not start: the charge is 10%, and coffee-bar ends it at or below 15%. \
+        Connect the charger first.
+        """)
+}
+
+// MARK: - Start again
+
+@MainActor
+@Test(arguments: [(14_400, "Start again (4 h)"), (27_000, "Start again (7 h 30 min)"), (1_800, "Start again (30 min)")])
+func startAgainNamesItsTimeInShort(seconds: Int, label: String) {
+    // The panel is 260 points wide, and End stands beside it.
+    let rig = FloorRig()
+    rig.model.lidClosedHoldSeconds = seconds
+    #expect(rig.model.restartLidHoldLabel == label)
+}
+
 @MainActor
 @Test func startAgainEndsTheHoldAndArmsItForTheTimeThatIsSet() async throws {
     let removal = SuspendedRevert()
-    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
-    rig.mac.set(sleepDisabled: true)
-    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    let rig = await armedRig(removal: removal, sleepIsDisabled: true)
     rig.clock.advance(3_000)
     rig.model.refresh()
-    #expect(rig.model.restartLidHoldLabel == "Start again (\(rig.model.holdReadout))")
 
     let armed = Count()
-    let line = Task {
-        await rig.model.restartLidHold { armed.value += 1; rig.flag.set(true); return .armed(seconds: 14_400) }
+    let asking = Task {
+        await rig.model.askHelper {
+            await rig.model.restartLidHold { armed.value += 1; rig.flag.set(true); return .armed(seconds: 14_400) }
+        }
     }
     try #require(await waitFor { await removal.calls == 1 })
-    // The old time stays on the screen meanwhile, and nobody can click twice.
-    #expect(rig.model.lidHoldIsRestarting)
+    // The old time stays on the screen meanwhile.
     #expect(rig.model.lidHoldLeft?.text.hasPrefix("10 minutes left") == true)
     #expect(armed.value == 0, "it armed before the old hold was over, which the helper refuses")
     rig.flag.set(false)
     await removal.answerFirst(.reverted(wasArmed: true))
-    #expect(await line.value == HelperArmOutcome.armed(seconds: 14_400).statusLine)
+    await asking.value
+    #expect(rig.model.helperLine == HelperArmOutcome.armed(seconds: 14_400).statusLine)
     #expect(armed.value == 1)
-    #expect(!rig.model.lidHoldIsRestarting)
     #expect(rig.model.lidHoldLeft?.text.hasPrefix("4 hours left") == true)
+    #expect(rig.model.lidHoldEnded == nil)
 }
 
 @MainActor
 @Test func startAgainDoesNotEndAHoldThatCouldNotStartAgain() async {
     let removal = PromptRevert()
-    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
-    rig.mac.set(sleepDisabled: true)
-    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    let rig = await armedRig(removal: removal, sleepIsDisabled: true)
     // The helper ends a hold at 15% on battery. The app's own floor is lower here.
     rig.model.batteryFloorPercent = 10
     rig.reader.set(source: .battery, percent: 15)
-    let line = await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
-    #expect(line == """
+    await rig.model.askHelper { await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") } }
+    #expect(rig.model.helperLine == """
         Lid-closed mode did not start again: the charge is 15%, and coffee-bar ends it at or below 15%. \
         Connect the charger first.
         """)
@@ -1413,28 +1532,64 @@ private final class Count { var value = 0 }
     // sleep is off already, it would leave sleep off for good.
     for stillOff in [true, nil] as [Bool?] {
         let removal = SuspendedRevert()
-        let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: stillOff)
-        _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
-        let line = Task {
-            await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
+        let rig = await armedRig(removal: removal, sleepIsDisabled: stillOff)
+        let asking = Task {
+            await rig.model.askHelper {
+                await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
+            }
         }
         try #require(await waitFor { await removal.calls == 1 })
         await removal.answerFirst(.unanswered("Nobody answered"))
-        #expect(await line.value.hasPrefix("Lid-closed mode did not end: Nobody answered."))
+        await asking.value
+        #expect(rig.model.helperLine?.hasPrefix("Lid-closed mode did not end: Nobody answered.") == true)
         // It is still on as far as anybody knows, so its time is still shown.
         #expect(rig.model.lidHoldLeft != nil)
-        #expect(!rig.model.lidHoldIsRestarting)
     }
 }
 
 @MainActor
-@Test func aHoldThatEndedAndDidNotStartAgainShowsNoTime() async throws {
-    let removal = SuspendedRevert()
-    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal)
-    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
-    let line = Task { await rig.model.restartLidHold { .refused("The display stayed on.") } }
-    try #require(await waitFor { await removal.calls == 1 })
-    await removal.answerFirst(.reverted(wasArmed: true))
-    #expect(await line.value == "The display stayed on.")
+@Test func aHoldThatDoesNotStartAgainIsReportedLikeOneThatEnded() async throws {
+    // Named bug this catches: the old hold is over, the new one did not start, and the
+    // only line about it was gone with the panel. The Mac then sleeps in the bag.
+    let rig = await armedRig()
+    await rig.model.askHelper { await rig.model.restartLidHold { .refused("The display stayed on") } }
+    #expect(rig.model.lidHoldEnded == "Lid-closed mode did not start again: The display stayed on." + oldHoldIsOver)
+    #expect(rig.model.helperLine == nil, "the same is said twice")
     #expect(rig.model.lidHoldLeft == nil)
+
+    // Sleep was turned off, but nobody said so. Then the old hold is not the news.
+    let other = await armedRig()
+    await other.model.askHelper {
+        await other.model.restartLidHold { other.flag.set(true); return .unanswered("Nobody answered") }
+    }
+    let line = try #require(other.model.lidHoldEnded)
+    #expect(line.hasPrefix("Lid-closed mode did not start again: Nobody answered. But sleep is turned off"))
+    #expect(!line.contains(oldHoldIsOver))
+}
+
+@MainActor
+@Test func startAgainReadsTheBatteryAgainBeforeItArms() async throws {
+    // The end of the old hold takes its time, and the charger can be gone by then.
+    let removal = SuspendedRevert()
+    let rig = await armedRig(removal: removal)
+    let asking = Task {
+        await rig.model.askHelper { await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") } }
+    }
+    try #require(await waitFor { await removal.calls == 1 })
+    rig.reader.set(source: .battery, percent: 10)
+    await removal.answerFirst(.reverted(wasArmed: true))
+    await asking.value
+    #expect(rig.model.lidHoldEnded == """
+        Lid-closed mode did not start again: the charge is 10%, and coffee-bar ends it at or below 15%. \
+        Connect the charger first.
+        """ + oldHoldIsOver)
+}
+
+@MainActor
+@Test func startAgainNeedsABatteryThatCanBeRead() async {
+    let rig = await armedRig()
+    rig.reader.set(source: .unknown, percent: nil)
+    let line = await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
+    #expect(line == "Lid-closed mode did not start again: coffee-bar cannot read the battery now, "
+        + "and it does not keep a Mac awake then.")
 }

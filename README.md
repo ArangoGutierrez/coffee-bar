@@ -144,7 +144,8 @@ your password because `sudo` does.
   always had. That route is **not deprecated**.
 
 While a hold that you armed with the button is on, the panel and the Preferences
-window show how much time is left, and **Start again** gives it its full time.
+window show how much time is left. **Start again** ends the hold and starts a new one
+for the time that is set in Preferences.
 `coffeebar status` says whether closing the lid puts the Mac to sleep, however the
 mode was armed. Off does not end the mode:
 **End lid-closed mode** in the same window does, or the probe's `revert`.

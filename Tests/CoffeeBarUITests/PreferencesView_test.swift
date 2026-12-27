@@ -1062,9 +1062,9 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
 
     // ANTI-VACUITY, and the in-flight gate in its own right. An empty or
     // unrelated argument would satisfy the assertion above while proving
-    // nothing, and dropping `armingInFlight` queues a second root request behind
-    // an approval the user has not answered yet.
-    #expect(parts.disabled.contains("armingInFlight"), """
+    // nothing, and dropping `helperIsBusy` lets a click on a request that is waiting
+    // for an approval do nothing at all.
+    #expect(parts.disabled == "model.helperIsBusy", """
         the .disabled clause read as "\(parts.disabled)", which does not gate on \
         a click already in flight. Either this guard is reading the wrong \
         modifier, or a second press can queue a second registration request \
@@ -1106,18 +1106,16 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
         the button's closure has no arm branch, so the signed build's button \
         does not arm anything.
         """)
-    #expect(parts.closure.contains("helperStatus=outcome.statusLine"), """
-        the arm branch does not show the helper's own reply, so the sentence \
-        after a click is composed somewhere no check reads, or not at all.
+    // `startLidHold` asks first whether the hold could last, asks the Mac when nobody
+    // answers, and registers a helper again that macOS does not start. A call to the
+    // helper itself would leave all of that out.
+    #expect(parts.closure.contains("awaitmodel.askHelper{awaitmodel.startLidHold{"), """
+        the arm branch does not go through the model, so below the floor the window \
+        promises hours that end within minutes, and a helper of 0.3.x arms and is \
+        not heard.
         """)
-    #expect(parts.closure.contains("letoutcome=awaitmodel.armLidHold{"), """
-        the arm branch shows the reply without asking the Mac. A helper of 0.3.x \
-        arms and is not heard, and the window then says that nothing happened. One \
-        that macOS does not start after an update stays that way, too.
-        """)
-    #expect(parts.closure.contains("ifletrefusal=model.lidHoldRefusal(){helperStatus=refusalreturn}"), """
-        the arm branch does not ask whether the hold could last, so below the \
-        floor the window promises hours that end within minutes.
+    #expect(parts.closure.contains("awaitmodel.askHelper{ServingModel.commandCopiedNote}"), """
+        a copy says nothing, and the window looks the same before and after it.
         """)
     #expect(parts.closure.contains("case.copyCommand(letcommand):"), """
         the button's closure does not bind the command out of the action, so \
