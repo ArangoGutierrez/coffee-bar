@@ -66,6 +66,9 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
 
     public func hello(reply: @escaping @Sendable () -> Void) { reply() }
 
+    /// How every refusal to arm begins.
+    public static let didNotStart = "Lid-closed mode did not start: "
+
     /// Answers with the hold the journal RECORDED, never the one asked for.
     ///
     /// The same rule `.arm` follows when it prints to a terminal, and for the
@@ -84,7 +87,7 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
             // 0 rather than the requested value: a caller that read the seconds
             // without checking the message must not be handed a number that
             // reads like a granted hold.
-            reply(0, "Lid-closed mode did not start: \(error).")
+            reply(0, Self.didNotStart + "\(error).")
         }
     }
 
