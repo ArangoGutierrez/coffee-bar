@@ -810,12 +810,12 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// answers. The first changes nothing, so a helper that this build does not trust never
     /// gets the second. One of 0.3.x that holds sleep already would arm again, and then
     /// "restore" the setting it found: sleep turned off.
-    static func arm(seconds: Int, over open: Opening) async -> HelperArmOutcome {
-        let silence: String? = await ask(open, unanswered: { $0 }) { control, answer in
+    static func arm(seconds: Int, within limit: Duration = answerLimit, over open: Opening) async -> HelperArmOutcome {
+        let silence: String? = await ask(open, within: limit, unanswered: { $0 }) { control, answer in
             control.hello { answer.finish(nil) }
         }
         if let silence { return .unanswered(silence) }
-        return await ask(open, unanswered: { .unanswered($0) }) { control, answer in
+        return await ask(open, within: limit, unanswered: { .unanswered($0) }) { control, answer in
             control.arm(ttlSeconds: seconds) { granted, message in
                 answer.finish(message.map { .refused($0) } ?? .armed(seconds: granted))
             }
@@ -825,13 +825,17 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// The control of an open channel, or `nil`. It takes what to do when there is no answer.
     typealias Opening = (@escaping @Sendable (any Error) -> Void) -> (any LidClosedControl)?
 
+    /// How long one question may take. launchd starts a helper that failed again after ten
+    /// seconds, so it is a little more than that.
+    static let answerLimit: Duration = .seconds(15)
+
     /// Puts one question and waits for the answer.
     ///
     /// The pin lands in the failure handler. A peer that fails `helperPeerRequirement` never
     /// answers here, so this is also what a user reads when the helper on disk is not the one
     /// this app was built to trust.
     private static func ask<Answer: Sendable>(
-        _ open: Opening, unanswered: @escaping @Sendable (String) -> Answer,
+        _ open: Opening, within limit: Duration, unanswered: @escaping @Sendable (String) -> Answer,
         _ question: (any LidClosedControl, OneShot<Answer>) -> Void
     ) async -> Answer {
         await withCheckedContinuation { continuation in
@@ -843,6 +847,12 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
                 return answer.finish(unanswered("The helper is not reachable."))
             }
             question(control, answer)
+            // A helper that macOS lists and cannot start gives neither an answer nor a
+            // failure. After an answer this finds nothing left to finish.
+            Task {
+                try? await Task.sleep(for: limit)
+                answer.finish(unanswered("macOS did not start the helper in time, or the helper is busy."))
+            }
         }
     }
 
@@ -884,7 +894,11 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
 
     static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
-        return await ask({ channel.control(onFailure: $0) }, unanswered: { .unanswered($0) }) { control, answer in
+        return await revert { channel.control(onFailure: $0) }
+    }
+
+    static func revert(within limit: Duration = answerLimit, over open: Opening) async -> HelperRevertOutcome {
+        await ask(open, within: limit, unanswered: { .unanswered($0) }) { control, answer in
             control.revert { wasArmed, message in
                 answer.finish(message.map { .refused($0) } ?? .reverted(wasArmed: wasArmed))
             }

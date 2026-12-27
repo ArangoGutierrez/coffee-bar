@@ -448,6 +448,54 @@ func aHelperThatThisBuildDoesNotTrustEndsItsHoldAndIsNotHeard(of03: Bool) async 
     #expect(helper.did == ["hello", "arm 60"])
 }
 
+/// A helper that macOS lists and does not start: the question waits for it, and nobody
+/// answers or fails.
+///
+/// Seen on a Mac after an update from 0.3.1: macOS had kept the launch rule of the old
+/// helper and refused the new one, and the button waited for as long as the app ran.
+private final class HelperThatNeverStarts: NSObject, LidClosedControl, @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked: [String] = []
+    var heard: [String] { lock.withLock { asked } }
+
+    func hello(reply: @escaping @Sendable () -> Void) { lock.withLock { asked.append("hello") } }
+    func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
+        lock.withLock { asked.append("arm") }
+    }
+    func revert(reply: @escaping @Sendable (Bool, String?) -> Void) { lock.withLock { asked.append("revert") } }
+}
+
+/// What `work` comes to, or `nil` when it takes longer than it may. It does not wait for
+/// work that never ends, so a defect here fails a test and does not stop the suite.
+private func soon<Value: Sendable>(_ work: @escaping @Sendable () async -> Value) async -> Value? {
+    let (values, sink) = AsyncStream.makeStream(of: Value?.self)
+    Task { sink.yield(await work()) }
+    Task { try? await Task.sleep(for: .seconds(5)); sink.yield(nil) }
+    for await value in values { return value }
+    return nil
+}
+
+private let nobodyAnswered = "macOS did not start the helper in time, or the helper is busy."
+
+@Test func aHelperThatNeverStartsGivesTheArmButtonBack() async {
+    let helper = HelperThatNeverStarts()
+    let armed = await soon { await PrivilegedHelperClient.arm(seconds: 60, within: .milliseconds(20)) { _ in helper } }
+    #expect(armed == .unanswered(nobodyAnswered))
+    #expect(helper.heard == ["hello"])
+}
+
+@Test func aHelperThatNeverStartsGivesTheOtherButtonsBack() async {
+    let helper = HelperThatNeverStarts()
+    let reverted = await soon { await PrivilegedHelperClient.revert(within: .milliseconds(20)) { _ in helper } }
+    #expect(reverted == .unanswered(nobodyAnswered))
+    #expect(helper.heard == ["revert"])
+}
+
+/// launchd waits ten seconds before it starts a helper again.
+@Test func aHelperThatStartsAtTheSecondAttemptIsStillHeard() {
+    #expect(PrivilegedHelperClient.answerLimit > .seconds(10))
+}
+
 @MainActor
 @Test(arguments: [
     (true, "But sleep is turned off on this Mac now, so it stays awake with its lid closed. If an earlier version of "
