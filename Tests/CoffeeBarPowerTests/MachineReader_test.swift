@@ -54,7 +54,7 @@ func theLidDoesNotPutAMacToSleepWhoseSleepIsOff(_ registry: [String: Bool], _ an
     #expect(SystemMachine.lidCausesSleep { registry[$0] } == answer)
 }
 
-@Test func theLidAnswerComesFromTheRegistry() throws {
+@Test func theLidAndTheSleepAnswerComeFromTheRegistry() throws {
     // `ioreg` reads the same place from another program. A Mac without a lid has
     // no line about it, and then there is no answer.
     let shown = try SystemCommandRunner().run("/usr/sbin/ioreg", ["-r", "-c", "IOPMrootDomain", "-d", "1"]).stdout
@@ -65,4 +65,5 @@ func theLidDoesNotPutAMacToSleepWhoseSleepIsOff(_ registry: [String: Bool], _ an
     #expect(SystemMachine().lidCausesSleep() == says("AppleClamshellCausesSleep").map {
         $0 && says("SleepDisabled") != true
     })
+    #expect(SystemMachine().sleepDisabled() == says("SleepDisabled"))
 }

@@ -1495,7 +1495,7 @@ public final class ServingModel {
             power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
             memoryPressure: pressure,
             heavyWork: HeavyWork(memory: pressure, loadPerCore: machine.loadPerCore(), heat: machine.heat()),
-            lidCausesSleep: machine.lidCausesSleep(),
+            lidCausesSleep: machine.lidCausesSleep(), sleepDisabled: machine.sleepDisabled(),
             leases: requests.leases.map {
                 .init(id: $0.id, holder: $0.holder, reason: $0.reason, secondsLeft: secondsLeft(until: $0.ends))
             },
