@@ -255,7 +255,7 @@ public struct PreferencesView: View {
                 if let lidClosed = model.lidClosedSummary(
                     probeAt: ServingModel.probePath(
                         besideExecutable: Bundle.main.executableURL),
-                    holdingFor: model.holdInForce) {
+                    holdingFor: model.holdInForce, availability: helperAvailability) {
                     Text(lidClosed)
                         .font(.caption)
                         .foregroundStyle(.secondary)
