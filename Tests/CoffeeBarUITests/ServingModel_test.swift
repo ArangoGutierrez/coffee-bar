@@ -2963,13 +2963,29 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
             "precondition: the model asked whether the registered helper is active")
 
     #expect(model.lidClosedSummary(probeAt: installedElsewhere,
-                                   holdingFor: 4 * 60 * 60) == nil, """
+                                   holdingFor: 4 * 60 * 60, availability: .unavailable) == nil, """
         the window told a user whose hold the REGISTERED helper is holding to \
         install a root probe by hand and to arm it themselves, with the button \
         that had already armed it directly below — and the install it names puts \
         back the manual root binary issue #71 exists to delete:
-          \(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60) ?? "")
+          \(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60, availability: .unavailable) ?? "")
         """)
+}
+
+/// Seen on a Mac: the window of the signed build said how to install a file by hand and
+/// that nobody can tell whether the mode is on, above a button that needs neither. The
+/// reader took the paragraph for the answer to the click.
+@MainActor
+@Test func aBuildWhoseButtonArmsDoesNotPrintTheCommandsAboveIt() {
+    let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
+                             health: fixtureHealth(), registration: StubRegisteredHelper(active: false),
+                             settings: FakeSettings())
+    model.refresh()
+    func shown(_ build: HelperAvailability) -> String? {
+        model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60, availability: build)
+    }
+    #expect(shown(.registrable) == nil)
+    #expect(shown(.unavailable) != nil)
 }
 
 @MainActor
@@ -3000,7 +3016,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
             "precondition: no registered helper on this machine")
 
     let summary = try #require(model.lidClosedSummary(probeAt: installedElsewhere,
-                                                      holdingFor: 4 * 60 * 60), """
+                                                      holdingFor: 4 * 60 * 60, availability: .unavailable), """
         the fix silenced the paragraph on a machine that has no registered \
         helper, so the only route this build has to lid-closed mode is now \
         documented nowhere the user will look
@@ -3036,7 +3052,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
                              registration: machine,
                              settings: FakeSettings())
     model.refresh()
-    #expect(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60) != nil,
+    #expect(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60, availability: .unavailable) != nil,
             "precondition: the CLI route is documented on a machine that has only that route")
 
     // The user clicks "Arm lid-closed mode" and macOS registers the daemon.
@@ -3045,11 +3061,11 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     model.refresh()
 
     #expect(model.lidClosedSummary(probeAt: installedElsewhere,
-                                   holdingFor: 4 * 60 * 60) == nil, """
+                                   holdingFor: 4 * 60 * 60, availability: .unavailable) == nil, """
         the paragraph outlived the click that made it false, so a user who armed \
         through the button goes on being told to install a root probe by hand \
         until coffee-bar is relaunched:
-          \(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60) ?? "")
+          \(model.lidClosedSummary(probeAt: installedElsewhere, holdingFor: 4 * 60 * 60, availability: .unavailable) ?? "")
         """)
 }
 
@@ -3083,7 +3099,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     // registered helper the paragraph this note pointed at is not rendered at
     // all, so "below" names nothing the reader can see.
     #expect(armed.lidClosedSummary(probeAt: installedElsewhere,
-                                   holdingFor: 4 * 60 * 60) == nil,
+                                   holdingFor: 4 * 60 * 60, availability: .unavailable) == nil,
             "precondition: the lid-closed paragraph is silent while the helper is registered")
 
     // LOWERCASED, so a mechanism that opens a sentence is caught too.

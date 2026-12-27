@@ -1090,15 +1090,17 @@ public final class ServingModel {
     /// instead, and it reports the hold this app actually obtained.
     ///
     /// **Nothing else about it changes**, which is the half that keeps this from
-    /// being a deletion. An unsigned build cannot register a helper at all, and
-    /// a signed one whose owner has never clicked the button has not registered
-    /// one; on both, the `sudo` route is the only route there is and every word
-    /// of the paragraph is what it was.
+    /// being a deletion. An unsigned build cannot register a helper at all, so the
+    /// `sudo` route is the only route there is and every word of the paragraph is
+    /// what it was.
     /// `withoutARegisteredHelperTheLidClosedSummaryIsWordForWordWhatItWas` holds
     /// the whole string against a literal.
-    public func lidClosedSummary(probeAt path: String,
-                                 holdingFor seconds: Int) -> String? {
-        guard !registeredHelperIsActive else { return nil }
+    ///
+    /// A build whose button arms does not show it before the first click either: the
+    /// button needs no command, and `HelperAvailability.explanation` says what it does.
+    public func lidClosedSummary(probeAt path: String, holdingFor seconds: Int,
+                                 availability: HelperAvailability) -> String? {
+        guard availability == .unavailable, !registeredHelperIsActive else { return nil }
         return Self.lidClosedSummary(probeAt: path, holdingFor: seconds)
     }
 
