@@ -348,8 +348,9 @@ public struct PreferencesView: View {
                             }
                             armingInFlight = true
                             Task {
-                                let outcome = await model.afterReadingTheMac(
-                                    PrivilegedHelperClient().arm(seconds: model.holdInForce))
+                                let outcome = await model.armLidHold {
+                                    await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                                }
                                 helperStatus = outcome.statusLine
                                 armingInFlight = false
                             }

@@ -1110,9 +1110,10 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
         the arm branch does not show the helper's own reply, so the sentence \
         after a click is composed somewhere no check reads, or not at all.
         """)
-    #expect(parts.closure.contains("letoutcome=awaitmodel.afterReadingTheMac("), """
+    #expect(parts.closure.contains("letoutcome=awaitmodel.armLidHold{"), """
         the arm branch shows the reply without asking the Mac. A helper of 0.3.x \
-        arms and is not heard, and the window then says that nothing happened.
+        arms and is not heard, and the window then says that nothing happened. One \
+        that macOS does not start after an update stays that way, too.
         """)
     #expect(parts.closure.contains("ifletrefusal=model.lidHoldRefusal(){helperStatus=refusalreturn}"), """
         the arm branch does not ask whether the hold could last, so below the \

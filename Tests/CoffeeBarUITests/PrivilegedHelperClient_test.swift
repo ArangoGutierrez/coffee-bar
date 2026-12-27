@@ -300,7 +300,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     /// the two. Registering a daemon the user did not ask for is a nag they can
     /// undo; taking one off on a 30-second timer removes the process that is
     /// holding lid-closed mode, mid-hold, on a Mac with the lid shut.
-    func unregister() throws {
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void) {
         Issue.record("""
             a read on the refresh timer unregistered the daemon: whatever hold \
             it was supervising is now held by nothing
