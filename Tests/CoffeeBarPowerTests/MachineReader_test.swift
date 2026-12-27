@@ -41,17 +41,25 @@ func eachThermalStateHasItsOwnWord(_ state: ProcessInfo.ThermalState, _ word: Ma
             "ours is \(ours), between \(before) and \(after)")
 }
 
-// Read on a Mac in lid-closed mode: `SleepDisabled` was Yes, and
-// `AppleClamshellCausesSleep` was Yes too. The lid did not put that Mac to sleep.
+// Two of these were read on a Mac. In lid-closed mode `SleepDisabled` was Yes, and
+// `AppleClamshellCausesSleep` was Yes too. After a wake by opening the lid the second
+// one was No, on battery and with no display connected, and the lid had put that Mac
+// to sleep seven minutes before.
 @Test(arguments: [
-    (["AppleClamshellCausesSleep": true, "SleepDisabled": true], Bool?.some(false)),
-    (["AppleClamshellCausesSleep": true, "SleepDisabled": false], true),
-    (["AppleClamshellCausesSleep": false, "SleepDisabled": false], false),
-    (["AppleClamshellCausesSleep": true], true),
-    (["SleepDisabled": true], nil),
+    (["AppleClamshellCausesSleep": true, "SleepDisabled": true], false, Bool?.some(false)),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": true], false, false),
+    (["AppleClamshellCausesSleep": true, "SleepDisabled": false, "DesktopMode": false], false, true),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": false, "DesktopMode": false], false, true),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": false, "DesktopMode": false], true, true),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": false, "DesktopMode": true], false, true),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": false, "DesktopMode": true], true, false),
+    (["AppleClamshellCausesSleep": false], true, true),
+    (["SleepDisabled": true, "DesktopMode": true], true, nil),
 ])
-func theLidDoesNotPutAMacToSleepWhoseSleepIsOff(_ registry: [String: Bool], _ answer: Bool?) {
-    #expect(SystemMachine.lidCausesSleep { registry[$0] } == answer)
+func theLidDoesNotPutTheMacToSleepOnlyForAReasonThatHolds(
+    _ registry: [String: Bool], _ onExternalPower: Bool, _ answer: Bool?
+) {
+    #expect(SystemMachine.lidCausesSleep(onExternalPower: onExternalPower) { registry[$0] } == answer)
 }
 
 @Test func theLidAndTheSleepAnswerComeFromTheRegistry() throws {
@@ -62,8 +70,13 @@ func theLidDoesNotPutAMacToSleepWhoseSleepIsOff(_ registry: [String: Bool], _ an
     func says(_ name: String) -> Bool? {
         shown.split(separator: "\n").first { $0.contains("\"\(name)\"") }.map { $0.hasSuffix("Yes") }
     }
-    #expect(SystemMachine().lidCausesSleep() == says("AppleClamshellCausesSleep").map {
-        $0 && says("SleepDisabled") != true
-    })
+    let lid = SystemMachine().lidCausesSleep()
+    switch (says("AppleClamshellCausesSleep"), says("SleepDisabled")) {
+    case (nil, _): #expect(lid == nil)
+    case (_, true?): #expect(lid == false)
+    case (true?, _): #expect(lid == true)
+    // `ioreg` does not list whether a display is in use. On battery it does not matter.
+    case (false?, _): #expect(lid == true || SystemPowerReader().read().source == .ac)
+    }
     #expect(SystemMachine().sleepDisabled() == says("SleepDisabled"))
 }

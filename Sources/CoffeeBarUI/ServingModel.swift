@@ -2495,12 +2495,12 @@ public final class ServingModel {
     }
 
     /// Notices a lid hold that ended without this app. The Mac says that it did, and
-    /// nothing says why. The lid is a cheap question, so before the time is up it
-    /// decides whether to ask the other one.
+    /// nothing says why. The registry is a cheap question, so before the time is up it
+    /// decides whether to ask `pmset`.
     private func noticeEndOfLidHold() {
         let now = monotonicNow()
         guard let deadline = lidHoldDeadline, now >= nextLidHoldCheck,
-              now >= deadline || machine.lidCausesSleep() == true else { return }
+              now >= deadline || machine.sleepDisabled() == false else { return }
         nextLidHoldCheck = now + 30
         Task { [weak self, sleepHold] in
             let isOff = try? await sleepHold.sleepIsDisabled()
