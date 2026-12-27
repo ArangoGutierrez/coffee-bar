@@ -62,6 +62,9 @@ want that.
   while an agent works, the panel offers to quit those that you have not used for
   10 minutes, and to open them again afterwards. A dot on the cup says that an
   offer waits. Nothing quits without a click, and nothing is forced.
+- **The time left of lid-closed mode.** While a hold that you armed with the button is
+  on, the panel and Preferences show a bar with the time that is left. **Start again**
+  gives the hold its full time, and the panel can end it as well.
 - **`coffeebar hook`** is a short alternative to the long `curl` line in the hooks.
   A session wired with it ends when its agent is killed, and not hours later.
   Hooks that run the `curl` line go on as before.
