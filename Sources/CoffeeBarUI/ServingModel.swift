@@ -1070,20 +1070,15 @@ public final class ServingModel {
     /// a click armed ("Lid-closed mode is armed for N, and the display was put
     /// to sleep so you can close the lid. coffee-bar's helper is supervising it
     /// and will put the setting back."), so "coffee-bar cannot
-    /// show you whether it is armed" is untrue at that moment. It is true again
-    /// a moment later: that line is `helperLine` below, `nil` until a
-    /// click and gone on the next launch, and `LidClosedControl` carries exactly
-    /// two verbs, `arm` and `revert`, with no status verb to ask. This app still
-    /// cannot read the root-owned journal, so `lidClosedReportCommand` remains
-    /// the way to ask at an arbitrary moment. The LIMITATION survives; the
-    /// blanket phrasing does not.
+    /// show you whether it is armed" is untrue for a hold that this app armed:
+    /// `helperLine` reports it, and `lidHoldLeft` counts its time. It is true for
+    /// one that was armed with the command. `LidClosedControl` has no verb that
+    /// asks for the status, and this app cannot read the root-owned journal, so
+    /// `lidClosedReportCommand` remains the way to ask. The LIMITATION survives;
+    /// the blanket phrasing does not.
     ///
-    /// Nothing in the Serving panel bears on this either way. Issue #56 took
-    /// lid-closed mode out of that surface entirely, and the boundary guard in
-    /// `AppLayerBoundary_test.swift` keeps it out, so no argument here may rest
-    /// on what the panel shows. (Named in prose rather than cited as a symbol
-    /// deliberately: `everyLongIdentifierACommentCitesExistsSomewhereInTheTree`
-    /// cannot resolve that test's name — see the note on its own declaration.)
+    /// The panel shows the mode only while such a hold is on, and explains
+    /// nothing (issue #56), so no argument here may rest on what the panel shows.
     ///
     /// **`nil` and not a shortened sentence.** The install and the arming are
     /// the paragraph's spine and both have to go; what is left is a caveat with
@@ -2430,7 +2425,7 @@ public final class ServingModel {
     ///
     /// Asked before the helper is. The floor ends every hold, so one that starts
     /// below it is hours promised and minutes kept, with the lid shut over it.
-    public func lidHoldRefusal(start: String = "Lid-closed mode did not start: ") -> String? {
+    public func lidHoldRefusal(start: String = LidClosedHelperService.didNotStart) -> String? {
         refresh(forceAdvisory: false)
         // The helper ends a hold at a floor of its own, which no setting moves.
         let floor = max(controller.floorInForce, WatchdogPolicy.default.batteryFloorPercent)
@@ -2469,6 +2464,11 @@ public final class ServingModel {
     /// because the panel and the window both ask, and an open window went on saying
     /// "armed" after the panel had ended the mode. `nil` once there is newer news.
     public private(set) var helperLine: String?
+    /// Whether sleep was off when `helperLine` and `lidHoldEnded` were written. They speak
+    /// of the present ("the Mac sleeps when you close the lid"), so each is gone once the
+    /// Mac says otherwise. `nil` for a line about the past, which stays true.
+    @ObservationIgnored private var helperLineSleepIsOff: Bool?
+    @ObservationIgnored private var newsSleepIsOff: Bool?
     /// While the helper is asked. Every control that asks it is disabled then.
     public private(set) var helperIsBusy = false
 
@@ -2481,11 +2481,26 @@ public final class ServingModel {
     public func askHelper(_ work: () async -> String) async {
         guard !helperIsBusy else { return }
         helperIsBusy = true
-        let news = lidHoldEnded
         let line = await work()
-        helperLine = lidHoldEnded == nil || lidHoldEnded == news ? line : nil
+        helperLineSleepIsOff = try? await sleepHold.sleepIsDisabled()
+        // The panel shows the news as well, and once is enough.
+        helperLine = line == lidHoldEnded ? nil : line
         helperIsBusy = false
         lidHoldDeadlineChanged()
+    }
+
+    private func dropLinesThatAreNoLongerTrue() {
+        guard !helperIsBusy, let isOff = machine.sleepDisabled() else { return }
+        if helperLine != nil, helperLineSleepIsOff == !isOff { helperLine = nil }
+        if lidHoldEnded != nil, newsSleepIsOff == !isOff { lidHoldEnded = nil }
+    }
+
+    /// Stores the end of a hold that the helper is about to arm. When the app is closed
+    /// before the answer, the next launch knows that hold and not the one before it. What
+    /// is true then `askHelper` stores at its end.
+    private func storeTheHoldToCome() {
+        let seconds = holdInForce
+        settings.setLidHold((monotonicNow() + TimeInterval(seconds), seconds), inBoot: bootSession())
     }
 
     private func lidHoldDeadlineChanged() {
@@ -2520,6 +2535,7 @@ public final class ServingModel {
     /// Starts lid-closed mode when it can last, and answers with the line to show.
     public func startLidHold(_ arm: () async -> HelperArmOutcome) async -> String {
         if let refusal = lidHoldRefusal() { return refusal }
+        storeTheHoldToCome()
         return await armLidHold(arm).statusLine
     }
 
@@ -2532,22 +2548,32 @@ public final class ServingModel {
     /// When the second step fails, the Mac sleeps with its lid closed, and nobody asked
     /// for that. So it is news like a hold that ended by itself, and stays on both surfaces.
     public func restartLidHold(_ arm: () async -> HelperArmOutcome) async -> String {
-        let start = "Lid-closed mode did not start again: "
-        if let refusal = lidHoldRefusal(start: start) { return refusal }
+        let start = "Lid-closed mode did not start again"
+        if let refusal = lidHoldRefusal(start: start + ": ") { return refusal }
         let ended = await endLidHold()
-        guard (try? await sleepHold.sleepIsDisabled()) == false else { return ended }
+        let stillOff = try? await sleepHold.sleepIsDisabled()
+        guard stillOff == false else {
+            // Still on, as far as anybody knows.
+            guard lidHoldDeadline == nil else { return ended }
+            let news = start + ". " + ended
+            announce(news, whileSleepIsOff: stillOff)
+            return news
+        }
         // Read again: the end took its time, and the charger can be gone by now.
-        var line = lidHoldRefusal(start: start)
-        if line == nil {
+        var news = lidHoldRefusal(start: start + ": ") ?? ""
+        if news.isEmpty {
+            storeTheHoldToCome()
             let outcome = await armLidHold(arm)
             if case .armed = outcome { return outcome.statusLine }
-            line = start + Self.sentence(outcome.statusLine)
+            var reason = Self.sentence(outcome.statusLine)
+            if reason.hasPrefix(LidClosedHelperService.didNotStart) {
+                reason.removeFirst(LidClosedHelperService.didNotStart.count)
+            }
+            news = start + ": " + reason
         }
-        var news = line ?? start
-        if (try? await sleepHold.sleepIsDisabled()) == false {
-            news += " The old hold is over, and the Mac sleeps when you close the lid."
-        }
-        announce(news)
+        let isOff = try? await sleepHold.sleepIsDisabled()
+        if isOff == false { news += " The old hold is over, and the Mac sleeps when you close the lid." }
+        announce(news, whileSleepIsOff: isOff)
         return news
     }
 
@@ -2624,6 +2650,7 @@ public final class ServingModel {
             if lidHoldEnded == nil { lidHoldEndedAt = monotonicNow() }
             if lidHoldEnded != line { helperLine = nil }
             lidHoldEnded = line
+            newsSleepIsOff = nil
         }
     }
 
@@ -2988,6 +3015,7 @@ public final class ServingModel {
             lidHoldDeadlineChanged()
         }
         showLidHoldLeft()
+        dropLinesThatAreNoLongerTrue()
         reading = reader.read()
         let moment = Moment(date: now(), awake: awakeNow())
         let conditions = HoldConditions(
@@ -3236,8 +3264,9 @@ public final class ServingModel {
         }
     }
 
-    private func announce(_ ended: String) {
+    private func announce(_ ended: String, whileSleepIsOff: Bool? = nil) {
         lidHoldEnded = ended
+        newsSleepIsOff = whileSleepIsOff
         lidHoldEndedAt = monotonicNow()
         lidHoldDeadline = nil
         helperLine = nil

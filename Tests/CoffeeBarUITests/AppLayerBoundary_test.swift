@@ -1643,6 +1643,11 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
     }
     #expect(window.components(separatedBy: ".disabled(model.helperIsBusy)").count == 5)
     #expect(window.contains("Text(model.helperLine??model.lidHoldEnded??helperAvailability.explanation)"))
+    // The panel shows the answer only after a click that it knows of.
+    #expect(panel.contains("LidHoldSection(model:model,left:left){helperWasAskedHere=true}"))
+    for button in ["Button(model.restartLidHoldLabel){", "Button(\"End\"){"] {
+        #expect(section.contains(button + "clicked()Task{awaitmodel.askHelper{"))
+    }
     #expect(panel.contains("ifhelperWasAskedHere,!model.helperIsBusy,letline=model.helperLine{"))
     #expect(panel.contains(".onDisappear{helperWasAskedHere=false}"))
 }
