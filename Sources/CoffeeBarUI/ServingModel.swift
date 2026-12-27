@@ -2377,8 +2377,11 @@ public final class ServingModel {
             lidHoldEnded = nil
             lidHoldDeadline = monotonicNow() + TimeInterval(seconds)
         }
-        guard case .unanswered(let given) = outcome else { return outcome }
-        let reason = Self.sentence(given)
+        let reason: String
+        switch outcome {
+        case .armed, .refused: return outcome
+        case .unanswered, .notStarted: reason = Self.sentence(outcome.statusLine)
+        }
         let earlier = "If an earlier version of coffee-bar installed "
         switch try? await sleepHold.sleepIsDisabled() {
         case true?:
@@ -2391,6 +2394,22 @@ public final class ServingModel {
             return .refused("\(reason) coffee-bar could not read whether sleep is turned off now. "
                             + "\(earlier)the helper, choose \(Self.removeHelperLabel) and arm again.")
         }
+    }
+
+    /// Arms, and registers a helper again that macOS does not start.
+    ///
+    /// macOS keeps the rule by which it starts a helper. The one it keeps from 0.3.x does
+    /// not fit the helper of this version, so macOS refuses that. Ten seconds later it mends
+    /// the rule, and uses it from the next registration on. Apple asks for a registration
+    /// after every update of a helper, too.
+    ///
+    /// Once, because a second refusal is for the user to read. And never while sleep may be
+    /// off: this helper could be the one that turns it on again.
+    public func armLidHold(_ arm: () async -> HelperArmOutcome) async -> HelperArmOutcome {
+        let first = await arm()
+        guard first == .notStarted, (try? await sleepHold.sleepIsDisabled()) == false,
+              (try? await removal.unregisterHelper()) != nil else { return await afterReadingTheMac(first) }
+        return await afterReadingTheMac(await arm())
     }
 
     /// Why lid-closed mode could not last now, or `nil`.
@@ -2650,7 +2669,7 @@ public final class ServingModel {
         forgetLidHold()
 
         do {
-            try removal.unregisterHelper()
+            try await removal.unregisterHelper()
         } catch {
             // VERBATIM, for the reason `HelperArmOutcome.statusLine` passes a
             // refusal through: macOS answers `kSMErrorJobNotFound` for a job

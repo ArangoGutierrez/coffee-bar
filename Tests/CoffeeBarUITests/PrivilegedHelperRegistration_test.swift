@@ -71,7 +71,7 @@ private final class StubRegistration: HelperRegistering, @unchecked Sendable {
     /// Deciding what a REGISTRATION says to the user is this double's whole
     /// job, and none of that path may take a registration off. Recorded rather
     /// than left empty so the failure names the route it came in by.
-    func unregister() throws {
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void) {
         Issue.record("""
             composing the message for a registration attempt unregistered the \
             daemon instead

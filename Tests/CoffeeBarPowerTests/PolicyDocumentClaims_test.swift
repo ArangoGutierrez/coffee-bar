@@ -1239,7 +1239,7 @@ private let shippedHelperCapabilities = [
     ShippedHelperCapability(
         what: "takes the helper back off",
         file: "Sources/CoffeeBarUI/PrivilegedHelperClient.swift",
-        declaration: "public func unregisterHelper() throws"),
+        declaration: "public func unregisterHelper() async throws"),
 ]
 
 /// The sentences `SECURITY.md` may no longer ASSERT, byte for byte.

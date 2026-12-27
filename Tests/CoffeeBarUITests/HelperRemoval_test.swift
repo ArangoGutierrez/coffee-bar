@@ -199,10 +199,11 @@ private final class RecordingService: HelperRegistering, @unchecked Sendable {
         asks.append("register")
     }
 
-    func unregister() throws {
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void) {
         lock.lock()
         defer { lock.unlock() }
         asks.append("unregister")
+        done(nil)
     }
 
     var asked: [String] {
@@ -457,8 +458,13 @@ private final class HelperThatNeverStarts: NSObject, LidClosedControl, @unchecke
     private let lock = NSLock()
     private var asked: [String] = []
     var heard: [String] { lock.withLock { asked } }
+    private let saysHello: Bool
+    init(saysHello: Bool = false) { self.saysHello = saysHello }
 
-    func hello(reply: @escaping @Sendable () -> Void) { lock.withLock { asked.append("hello") } }
+    func hello(reply: @escaping @Sendable () -> Void) {
+        lock.withLock { asked.append("hello") }
+        if saysHello { reply() }
+    }
     func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
         lock.withLock { asked.append("arm") }
     }
@@ -480,8 +486,17 @@ private let nobodyAnswered = "macOS did not start the helper in time, or the hel
 @Test func aHelperThatNeverStartsGivesTheArmButtonBack() async {
     let helper = HelperThatNeverStarts()
     let armed = await soon { await PrivilegedHelperClient.arm(seconds: 60, within: .milliseconds(20)) { _ in helper } }
-    #expect(armed == .unanswered(nobodyAnswered))
+    #expect(armed == .notStarted)
+    #expect(armed?.statusLine == nobodyAnswered)
     #expect(helper.heard == ["hello"])
+}
+
+/// It runs, and it may have armed. That is no helper to take off.
+@Test func aHelperThatStopsAnsweringIsNotOneThatNeverStarted() async {
+    let helper = HelperThatNeverStarts(saysHello: true)
+    let armed = await soon { await PrivilegedHelperClient.arm(seconds: 60, within: .milliseconds(20)) { _ in helper } }
+    #expect(armed == .unanswered(nobodyAnswered))
+    #expect(helper.heard == ["hello", "arm"])
 }
 
 @Test func aHelperThatNeverStartsGivesTheOtherButtonsBack() async {
@@ -494,6 +509,117 @@ private let nobodyAnswered = "macOS did not start the helper in time, or the hel
 /// launchd waits ten seconds before it starts a helper again.
 @Test func aHelperThatStartsAtTheSecondAttemptIsStillHeard() {
     #expect(PrivilegedHelperClient.answerLimit > .seconds(10))
+}
+
+// Seen on a Mac: after an update macOS refuses the new helper by the rule it kept for the
+// old one. It mends the rule after ten seconds, and takes it when the helper is
+// registered again.
+
+/// Arms with `answers`, one after the other, and tells what happened in which order.
+@MainActor
+private func arming(_ answers: [HelperArmOutcome], sleepDisabled: Bool?, unregisterFails: Bool = false)
+    async -> (outcome: HelperArmOutcome, steps: [String]) {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, unregisterFails: unregisterFails)
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: sleepDisabled)
+    var left = answers
+    let outcome = await model.armLidHold {
+        log.record("arm")
+        return left.isEmpty ? .refused("asked too often") : left.removeFirst()
+    }
+    return (outcome, log.recorded)
+}
+
+private let takeItOff = nobodyAnswered
+    + " If an earlier version of coffee-bar installed it, choose Remove the helper and arm again."
+
+@MainActor
+@Test func aHelperThatMacOSDoesNotStartIsRegisteredAgain() async {
+    let armed = await arming([.notStarted, .armed(seconds: 60)], sleepDisabled: false)
+    #expect(armed.outcome == .armed(seconds: 60))
+    #expect(armed.steps == ["arm", "read SleepDisabled", "unregister", "arm"])
+}
+
+@MainActor
+@Test func aHelperIsRegisteredAgainOnlyOnce() async {
+    let armed = await arming([.notStarted, .notStarted], sleepDisabled: false)
+    #expect(armed.outcome == .refused(takeItOff))
+    #expect(armed.steps == ["arm", "read SleepDisabled", "unregister", "arm", "read SleepDisabled"])
+}
+
+/// It may be the one that turned sleep off, and then nothing else turns it on again.
+@MainActor
+@Test(arguments: [true, nil])
+func aHelperIsNotTakenOffWhileSleepMayBeOff(sleepDisabled: Bool?) async {
+    let armed = await arming([.notStarted], sleepDisabled: sleepDisabled)
+    #expect(armed.outcome.statusLine.hasPrefix(nobodyAnswered))
+    #expect(armed.steps == ["arm", "read SleepDisabled", "read SleepDisabled"])
+}
+
+@MainActor
+@Test func aHelperThatMacOSDoesNotTakeOffIsNotAskedAgain() async {
+    let armed = await arming([.notStarted], sleepDisabled: false, unregisterFails: true)
+    #expect(armed.outcome == .refused(takeItOff))
+    #expect(armed.steps == ["arm", "read SleepDisabled", "unregister", "read SleepDisabled"])
+}
+
+/// Whoever answers, or is not trusted, runs. An answer is not a reason to take it off.
+@MainActor
+@Test(arguments: [HelperArmOutcome.armed(seconds: 60), .refused("no"), .unanswered("Not the one")])
+func aHelperThatRunsIsNotRegisteredAgain(_ answer: HelperArmOutcome) async {
+    let armed = await arming([answer], sleepDisabled: false)
+    #expect(armed.steps.filter { $0 != "read SleepDisabled" } == ["arm"])
+}
+
+/// macOS answers about a removal when the helper has ended, and not at once.
+private final class SlowService: HelperRegistering, @unchecked Sendable {
+    private let lock = NSLock()
+    private var done: (@Sendable ((any Error)?) -> Void)?
+    let registrationState: HelperRegistrationState
+    init(_ state: HelperRegistrationState) { registrationState = state }
+
+    func register() throws { Issue.record("a removal registered the helper") }
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void) {
+        lock.withLock { self.done = done }
+    }
+    /// Waits for the request, so the answer cannot come before it.
+    func answer(_ error: (any Error)?) async {
+        while true {
+            if let done = lock.withLock({ done }) { return done(error) }
+            await Task.yield()
+        }
+    }
+}
+
+@Test func aRemovalIsOverWhenMacOSHasEndedTheHelper() async throws {
+    let service = SlowService(.enabled)
+    let over = AsyncStream.makeStream(of: Bool.self)
+    let removal = Task {
+        try await PrivilegedHelperClient.takeOff(service, within: .seconds(60))
+        over.continuation.yield(true)
+    }
+    try await Task.sleep(for: .milliseconds(100))
+    over.continuation.yield(false)
+    await service.answer(nil)
+    try await removal.value
+    var order = over.stream.makeAsyncIterator()
+    #expect(await order.next() == false)
+}
+
+@Test func aRemovalThatMacOSRefusesThrowsItsWords() async {
+    let service = SlowService(.enabled)
+    Task { await service.answer(UnregisterFailed.macOSDeclined) }
+    await #expect(throws: UnregisterFailed.macOSDeclined) {
+        try await PrivilegedHelperClient.takeOff(service, within: .seconds(5))
+    }
+}
+
+/// Then its list decides.
+@Test func aRemovalThatMacOSNeverFinishesDoesNotWaitForEver() async throws {
+    await #expect(throws: HelperRemovalRefusal.macOSDidNotFinish) {
+        try await PrivilegedHelperClient.takeOff(SlowService(.enabled), within: .milliseconds(20))
+    }
+    try await PrivilegedHelperClient.takeOff(SlowService(.other), within: .milliseconds(20))
 }
 
 @MainActor
@@ -700,7 +826,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
 
 // MARK: - The gates on the client itself
 
-@Test func anUnsignableBuildNeverAsksMacOSToUnregisterAnything() {
+@Test func anUnsignableBuildNeverAsksMacOSToUnregisterAnything() async {
     // The mirror of `register()`'s opening `guard`, and it is not decoration.
     // A `brew install` bundle names no team, so it could never have registered
     // this daemon — and asking macOS about that job on such a build asks about
@@ -715,8 +841,8 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
     let client = PrivilegedHelperClient(signature: RunningSignature { nil },
                                         daemon: { service })
 
-    #expect(throws: (any Error).self) {
-        try client.unregisterHelper()
+    await #expect(throws: (any Error).self) {
+        try await client.unregisterHelper()
     }
 
     #expect(service.asked == [], """
