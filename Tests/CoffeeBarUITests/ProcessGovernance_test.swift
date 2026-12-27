@@ -851,6 +851,7 @@ private struct NoLid: MachineReading {
     func loadPerCore() -> Double? { nil }
     func heat() -> MachineHeat { .nominal }
     func lidCausesSleep() -> Bool? { nil }
+    func sleepDisabled() -> Bool? { nil }
 }
 
 @MainActor

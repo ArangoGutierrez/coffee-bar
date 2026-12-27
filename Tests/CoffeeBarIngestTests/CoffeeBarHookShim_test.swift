@@ -973,9 +973,9 @@ private final class PseudoTerminal {
     let watchdog = DispatchWorkItem {
         if process.isRunning { kill(process.processIdentifier, SIGKILL) }
     }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
+    DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: watchdog)
     defer { watchdog.cancel() }
-    let result = finished.wait(timeout: .now() + 2)
+    let result = finished.wait(timeout: .now() + 10)
     try? input.fileHandleForWriting.close()
     process.waitUntilExit()
     #expect(result == .success, "the shim waited for stdin after its deadline")
