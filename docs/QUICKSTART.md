@@ -559,7 +559,9 @@ cause only when coffee-bar ended the hold itself: the helper reports none.
 refuses the answer of the helper that came with them. Once that helper is approved,
 expect the window to say that it did not work while the Mac stays awake with its lid
 closed all the same, until the time you chose is up. `pmset -g` shows
-`SleepDisabled 1` then, and `sudo pmset -a disablesleep 0` ends it at once.
+`SleepDisabled 1` then, and `sudo pmset -a disablesleep 0` ends it at once. **If you
+clicked the button twice, only that command ends it.** At the second click sleep was off
+already, and that is the setting this helper puts back at the end.
 
 The button works from v0.4.0 on. The helper of an earlier image goes on running after
 the update: choose **Remove the helper** once, and then **Arm lid-closed mode**.

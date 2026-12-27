@@ -359,9 +359,9 @@ private func modelForRemoval(log: RemovalLog,
     let helper = FakeHelper(log: log, active: true, noAnswer: "not the one this build trusts")
     let model = modelForRemoval(log: log, helper: helper, sleepDisabled: true)
     #expect(await model.removeRegisteredHelper() == .refused(
-        "coffee-bar did not remove the helper, because sleep is still turned off on this Mac. If the helper did "
-        + "that, only the helper puts it back, when its time is up. If you did, turn sleep on again with "
-        + "`sudo pmset -a disablesleep 0`, and remove the helper then. not the one this build trusts"))
+        "coffee-bar asked the helper to end lid-closed mode, but sleep is still turned off on this Mac, so it did "
+        + "not remove the helper. Turn sleep on again with `sudo pmset -a disablesleep 0`, and remove the helper "
+        + "then. not the one this build trusts"))
     #expect(log.recorded == ["revert", "read SleepDisabled"])
 }
 
@@ -374,17 +374,30 @@ private func modelForRemoval(log: RemovalLog,
     #expect(log.recorded == ["revert", "read SleepDisabled"])
 }
 
+/// What the helpers of the 0.3.x images can be asked.
+@objc private protocol LidClosedControlOf03 {
+    func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void)
+    func revert(reply: @escaping @Sendable (Bool, String?) -> Void)
+}
+
 /// A helper that does what it is asked, at the other end of a real connection.
-private final class HelperOfAnotherBuild: NSObject, LidClosedControl, NSXPCListenerDelegate, @unchecked Sendable {
+private final class HelperOfAnotherBuild: NSObject, LidClosedControl, LidClosedControlOf03, NSXPCListenerDelegate,
+                                          @unchecked Sendable {
     let listener = NSXPCListener.anonymous()
+    private let control: Protocol
     private let lock = NSLock()
     private var asked: [String] = []
     var did: [String] { lock.withLock { asked } }
 
-    override init() {
+    init(of03 old: Bool = false) {
+        control = old ? LidClosedControlOf03.self : LidClosedControl.self
         super.init()
         listener.delegate = self
         listener.resume()
+    }
+    func hello(reply: @escaping @Sendable () -> Void) {
+        lock.withLock { asked.append("hello") }
+        reply()
     }
     func arm(ttlSeconds: Int, reply: @escaping @Sendable (Int, String?) -> Void) {
         lock.withLock { asked.append("arm \(ttlSeconds)") }
@@ -395,7 +408,7 @@ private final class HelperOfAnotherBuild: NSObject, LidClosedControl, NSXPCListe
         reply(true, nil)
     }
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
-        connection.exportedInterface = NSXPCInterface(with: LidClosedControl.self)
+        connection.exportedInterface = NSXPCInterface(with: control)
         connection.exportedObject = self
         connection.resume()
         return true
@@ -407,23 +420,38 @@ private final class HelperOfAnotherBuild: NSObject, LidClosedControl, NSXPCListe
 
 /// macOS checks who ANSWERS. The question has arrived by then, and the helper has done
 /// what it says. The process that runs this test is not signed as the helper is.
-@Test func aHelperThatThisBuildDoesNotTrustDoesWhatItIsAskedAndIsNotHeard() async {
-    let helper = HelperOfAnotherBuild()
+///
+/// Seen on a Mac: 0.3.1 had armed, and the button of the next version made the same helper
+/// arm again. It noted that sleep was off already, and "put back" exactly that at the end.
+@Test(arguments: [(true, []), (false, ["hello"])])
+func aHelperThatThisBuildDoesNotTrustIsNotAskedToArm(of03: Bool, heard: [String]) async {
+    let helper = HelperOfAnotherBuild(of03: of03)
     let armed = await PrivilegedHelperClient.arm(over: helper.channel(), seconds: 60)
     guard case .unanswered(let reason) = armed else { Issue.record("arming came to \(armed)"); return }
     #expect(reason.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
-    #expect(helper.did == ["arm 60"])
+    #expect(helper.did == heard)
+}
 
+/// It can still end what it began.
+@Test(arguments: [true, false])
+func aHelperThatThisBuildDoesNotTrustEndsItsHoldAndIsNotHeard(of03: Bool) async {
+    let helper = HelperOfAnotherBuild(of03: of03)
     let reverted = await PrivilegedHelperClient.revert(over: helper.channel())
     guard case .unanswered(let why) = reverted else { Issue.record("reverting came to \(reverted)"); return }
     #expect(why.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
-    #expect(helper.did == ["arm 60", "revert"])
+    #expect(helper.did == ["revert"])
+}
+
+@Test func aHelperThatAnswersIsAskedToArm() async {
+    let helper = HelperOfAnotherBuild()
+    #expect(await PrivilegedHelperClient.arm(seconds: 60) { _ in helper } == .armed(seconds: 60))
+    #expect(helper.did == ["hello", "arm 60"])
 }
 
 @MainActor
 @Test(arguments: [
     (true, "But sleep is turned off on this Mac now, so it stays awake with its lid closed. If an earlier version of "
-        + "coffee-bar installed the helper, choose Remove the helper, which ends that too, and arm again."),
+        + "coffee-bar installed the helper, choose Remove the helper, which ends that too or says how, and arm again."),
     (false, "If an earlier version of coffee-bar installed it, choose Remove the helper and arm again."),
     (nil, "coffee-bar could not read whether sleep is turned off now. If an earlier version of coffee-bar "
         + "installed the helper, choose Remove the helper and arm again."),

@@ -803,33 +803,47 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
 
     static func arm(over channel: PrivilegedHelperChannel, seconds: Int) async -> HelperArmOutcome {
         defer { channel.invalidate() }
+        return await arm(seconds: seconds) { channel.control(onFailure: $0) }
+    }
 
-        return await withCheckedContinuation { continuation in
-            let resume = OneShot(continuation)
-            guard let control = channel.control(onFailure: { error in
-                // The pin lands here. A peer that fails
-                // `helperPeerRequirement` never becomes a proxy, and the
-                // connection reports it as an invalidation — so this is also
-                // the message a user sees if the helper on disk is not the one
-                // this app was built to trust.
-                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
-            }) else {
-                resume.finish(.unanswered("The helper is not reachable."))
-                return
-            }
-
+    /// Two questions, because a helper does what it is asked before macOS looks at who
+    /// answers. The first changes nothing, so a helper that this build does not trust never
+    /// gets the second. One of 0.3.x that holds sleep already would arm again, and then
+    /// "restore" the setting it found: sleep turned off.
+    static func arm(seconds: Int, over open: Opening) async -> HelperArmOutcome {
+        let silence: String? = await ask(open, unanswered: { $0 }) { control, answer in
+            control.hello { answer.finish(nil) }
+        }
+        if let silence { return .unanswered(silence) }
+        return await ask(open, unanswered: { .unanswered($0) }) { control, answer in
             control.arm(ttlSeconds: seconds) { granted, message in
-                if let message {
-                    resume.finish(.refused(message))
-                } else {
-                    resume.finish(.armed(seconds: granted))
-                }
+                answer.finish(message.map { .refused($0) } ?? .armed(seconds: granted))
             }
         }
     }
 
-    private static func unanswered(_ reason: String) -> String {
-        "The helper did not answer, or is not the one this build trusts: \(reason)"
+    /// The control of an open channel, or `nil`. It takes what to do when there is no answer.
+    typealias Opening = (@escaping @Sendable (any Error) -> Void) -> (any LidClosedControl)?
+
+    /// Puts one question and waits for the answer.
+    ///
+    /// The pin lands in the failure handler. A peer that fails `helperPeerRequirement` never
+    /// answers here, so this is also what a user reads when the helper on disk is not the one
+    /// this app was built to trust.
+    private static func ask<Answer: Sendable>(
+        _ open: Opening, unanswered: @escaping @Sendable (String) -> Answer,
+        _ question: (any LidClosedControl, OneShot<Answer>) -> Void
+    ) async -> Answer {
+        await withCheckedContinuation { continuation in
+            let answer = OneShot(continuation)
+            guard let control = open({ error in
+                answer.finish(unanswered("The helper did not answer, or is not the one this build trusts: "
+                                         + error.localizedDescription))
+            }) else {
+                return answer.finish(unanswered("The helper is not reachable."))
+            }
+            question(control, answer)
+        }
     }
 
     /// Asks the helper to put the sleep setting back.
@@ -870,23 +884,9 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
 
     static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
-
-        return await withCheckedContinuation { continuation in
-            let resume = OneShot(continuation)
-            guard let control = channel.control(onFailure: { error in
-                // The pin lands here, exactly as it does for `arm`.
-                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
-            }) else {
-                resume.finish(.unanswered("The helper is not reachable."))
-                return
-            }
-
+        return await ask({ channel.control(onFailure: $0) }, unanswered: { .unanswered($0) }) { control, answer in
             control.revert { wasArmed, message in
-                if let message {
-                    resume.finish(.refused(message))
-                } else {
-                    resume.finish(.reverted(wasArmed: wasArmed))
-                }
+                answer.finish(message.map { .refused($0) } ?? .reverted(wasArmed: wasArmed))
             }
         }
     }

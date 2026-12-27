@@ -64,6 +64,8 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
         self.notifier = notifier
     }
 
+    public func hello(reply: @escaping @Sendable () -> Void) { reply() }
+
     /// Answers with the hold the journal RECORDED, never the one asked for.
     ///
     /// The same rule `.arm` follows when it prints to a terminal, and for the
