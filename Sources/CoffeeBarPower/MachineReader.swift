@@ -49,14 +49,19 @@ public struct SystemMachine: MachineReading {
 
     public func heat() -> MachineHeat { Self.heat(for: ProcessInfo.processInfo.thermalState) }
 
-    /// macOS keeps this answer up to date itself. It is `false` while sleep is
-    /// disabled, and also while an external display is in use.
+    /// macOS keeps both values up to date itself. The first is `false` while an
+    /// external display is in use, and stays `true` while sleep is disabled.
     public func lidCausesSleep() -> Bool? {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return nil }
         defer { IOObjectRelease(root) }
-        return IORegistryEntryCreateCFProperty(root, "AppleClamshellCausesSleep" as CFString,
-                                               kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        return Self.lidCausesSleep {
+            IORegistryEntryCreateCFProperty(root, $0 as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        }
+    }
+
+    static func lidCausesSleep(_ registry: (String) -> Bool?) -> Bool? {
+        registry("AppleClamshellCausesSleep").map { $0 && registry("SleepDisabled") != true }
     }
 
     static func heat(for state: ProcessInfo.ThermalState) -> MachineHeat {

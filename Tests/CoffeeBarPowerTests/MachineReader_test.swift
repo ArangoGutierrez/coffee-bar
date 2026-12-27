@@ -41,11 +41,28 @@ func eachThermalStateHasItsOwnWord(_ state: ProcessInfo.ThermalState, _ word: Ma
             "ours is \(ours), between \(before) and \(after)")
 }
 
-@Test func theLidAnswerIsTheOneInTheRegistry() throws {
+// Read on a Mac in lid-closed mode: `SleepDisabled` was Yes, and
+// `AppleClamshellCausesSleep` was Yes too. The lid did not put that Mac to sleep.
+@Test(arguments: [
+    (["AppleClamshellCausesSleep": true, "SleepDisabled": true], Bool?.some(false)),
+    (["AppleClamshellCausesSleep": true, "SleepDisabled": false], true),
+    (["AppleClamshellCausesSleep": false, "SleepDisabled": false], false),
+    (["AppleClamshellCausesSleep": true], true),
+    (["SleepDisabled": true], nil),
+])
+func theLidDoesNotPutAMacToSleepWhoseSleepIsOff(_ registry: [String: Bool], _ answer: Bool?) {
+    #expect(SystemMachine.lidCausesSleep { registry[$0] } == answer)
+}
+
+@Test func theLidAnswerComesFromTheRegistry() throws {
     // `ioreg` reads the same place from another program. A Mac without a lid has
-    // no such line, and then there is no answer.
+    // no line about it, and then there is no answer.
     let shown = try SystemCommandRunner().run("/usr/sbin/ioreg", ["-r", "-c", "IOPMrootDomain", "-d", "1"]).stdout
     try #require(shown.contains("IOPMrootDomain"))
-    let line = shown.split(separator: "\n").first { $0.contains("\"AppleClamshellCausesSleep\"") }
-    #expect(SystemMachine().lidCausesSleep() == line.map { $0.hasSuffix("Yes") })
+    func says(_ name: String) -> Bool? {
+        shown.split(separator: "\n").first { $0.contains("\"\(name)\"") }.map { $0.hasSuffix("Yes") }
+    }
+    #expect(SystemMachine().lidCausesSleep() == says("AppleClamshellCausesSleep").map {
+        $0 && says("SleepDisabled") != true
+    })
 }
