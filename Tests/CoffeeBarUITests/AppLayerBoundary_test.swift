@@ -1599,16 +1599,19 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         """)
 }
 
+/// The code of one file of the app layer, without comments and spaces.
+private func codeWithoutSpaces(_ name: String) throws -> String {
+    let file = try #require(try appLayerSources().first { $0.lastPathComponent == name })
+    return swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8)).filter { !$0.isWhitespace }
+}
+
 @Test func thePanelHasLidClosedModeOnlyWhileItIsOn() throws {
     // Three named bugs: the panel offers the mode while it is off, which issue #56 took
     // out of it; a surface draws no bar, so the time left is known and nobody sees it;
     // and a button that arms another time than its label says.
-    func code(_ name: String) throws -> String {
-        let file = try #require(try appLayerSources().first { $0.lastPathComponent == name })
-        return swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8)).filter { !$0.isWhitespace }
-    }
-    let (panel, window, section) = try (code("PanelView.swift"), code("PreferencesView.swift"),
-                                        code("LidHoldView.swift"))
+    let (panel, window, section) = try (codeWithoutSpaces("PanelView.swift"),
+                                        codeWithoutSpaces("PreferencesView.swift"),
+                                        codeWithoutSpaces("LidHoldView.swift"))
     #expect(panel.components(separatedBy: "LidHoldSection(").count == 2)
     #expect(panel.contains("ifletleft=model.lidHoldLeft{LidHoldSection(model:model,left:left)"))
     #expect(section.contains("LidHoldBar(left:left)"))
@@ -1618,6 +1621,30 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         let click = try #require(surface.components(separatedBy: "awaitmodel.restartLidHold{").dropFirst().first)
         #expect(click.prefix { $0 != "}" }.hasSuffix("(seconds:model.holdInForce)"))
     }
+}
+
+@Test func bothSurfacesAskTheHelperThroughTheModel() throws {
+    // Named bugs: the window takes the helper off while the panel starts the mode again;
+    // End in the panel, and the window goes on saying "armed"; an answer that comes after
+    // the panel was closed waits there until it is opened again.
+    let (panel, window, section) = try (codeWithoutSpaces("PanelView.swift"),
+                                        codeWithoutSpaces("PreferencesView.swift"),
+                                        codeWithoutSpaces("LidHoldView.swift"))
+    let verbs = [(window, ["startLidHold", "restartLidHold", "endLidHold", "removeRegisteredHelper"]),
+                 (section, ["restartLidHold", "endLidHold"])]
+    for (surface, asked) in verbs {
+        for verb in asked {
+            let calls = surface.components(separatedBy: "awaitmodel.\(verb)").count - 1
+            let throughTheModel = surface.components(separatedBy: "model.askHelper{awaitmodel.\(verb)").count - 1
+            #expect(calls == 1 && throughTheModel == 1, "\(verb): \(throughTheModel) of \(calls)")
+        }
+        #expect(surface.contains(".disabled(model.helperIsBusy)"))
+        #expect(!surface.contains("InFlight") && !surface.contains("isEnding"))
+    }
+    #expect(window.components(separatedBy: ".disabled(model.helperIsBusy)").count == 5)
+    #expect(window.contains("Text(model.helperLine??model.lidHoldEnded??helperAvailability.explanation)"))
+    #expect(panel.contains("ifhelperWasAskedHere,!model.helperIsBusy,letline=model.helperLine{"))
+    #expect(panel.contains(".onDisappear{helperWasAskedHere=false}"))
 }
 
 @Test func theEntitledChannelFilePinsEveryPeerItOpens() throws {

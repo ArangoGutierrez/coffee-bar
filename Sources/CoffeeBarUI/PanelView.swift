@@ -51,8 +51,9 @@ public struct PanelView: View {
     // where two window-level spellings were built and rejected.
     @Environment(\.dismiss) private var dismiss
 
-    /// What a click on lid-closed mode came to, until the mode changes or the panel closes.
-    @State private var lidHoldLine: String?
+    /// Whether a button for lid-closed mode was clicked since the panel opened. The answer
+    /// to a click in the window is not for this surface.
+    @State private var helperWasAskedHere = false
 
     private func brand(_ role: ColorRole) -> Color {
         BrandPalette.color(role, scheme: colorScheme, contrast: colorSchemeContrast)
@@ -240,17 +241,13 @@ public struct PanelView: View {
                 AdvisoryRow(line: line)
             }
             if let left = model.lidHoldLeft {
-                LidHoldSection(model: model, left: left) { lidHoldLine = $0 }
+                LidHoldSection(model: model, left: left) { helperWasAskedHere = true }
             }
-            if let line = lidHoldLine {
+            if helperWasAskedHere, !model.helperIsBusy, let line = model.helperLine {
                 Text(verbatim: line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .onDisappear { lidHoldLine = nil }
-                    .onChange(of: model.lidHoldEnded) { _, ended in
-                        if ended != nil { lidHoldLine = nil }
-                    }
             }
             if let error = model.sleepRequestError {
                 AdvisoryRow(line: "Sleep safety: \(error)")
@@ -552,5 +549,6 @@ public struct PanelView: View {
         // view only while the panel is open, so a ticker owned by the view
         // would stop the moment the user closed it.
         .onAppear { model.refresh() }
+        .onDisappear { helperWasAskedHere = false }
     }
 }

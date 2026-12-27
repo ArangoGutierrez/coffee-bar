@@ -324,6 +324,11 @@ slider showed, so what you are told is what was actually taken.</p>
 
 <p>While a hold that you armed from the app is on, the panel and the Preferences window show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time.</p>
 
+<p>Two buttons stand beside the time. <strong>Start again</strong> ends the hold and
+starts a new one for the time that is set in Preferences. <strong>End</strong>, which
+the Preferences window calls <strong>End lid-closed mode</strong>, ends it and keeps
+the helper.</p>
+
 <p>That it cannot read the journal is measured rather than assumed. The journal is a root-owned
 file inside a root-owned directory this app has no execute permission on, so it
 cannot read the file, read its permissions, or learn whether it exists at all.
@@ -336,8 +341,8 @@ rather than an oversight. The channel between the app and the helper is
 deliberately tiny: it carries three messages. <code>hello</code> only shows who
 answers, <code>arm</code> and <code>revert</code> start and end a hold, and there is
 none that asks whether a hold is still in force. So even a signed build with its own helper running cannot poll it. The
-app is told the hold at the moment it is granted, and nothing after that reports
-a change.</p>
+app is told the hold at the moment it is granted. After that it looks at whether
+sleep is turned off on this Mac, and so it notices a hold that ended early.</p>
 
 <p>What coffee-bar can read is the effect. <code>coffeebar status</code> and the tool
 <code>power_status</code> say whether closing the lid would put the Mac to sleep right

@@ -768,7 +768,7 @@ frontmost.
 | Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
 | Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
-| Start again, End | The panel, while lid-closed mode is on | Whether the mode gets its full time again, or ends now. |
+| Start again, End | The panel, while lid-closed mode is on | Whether the mode starts again for the time that is set in Preferences, or ends now. |
 
 The Battery floor control ships at 15%.
 On battery, coffee-bar does not hold at or below 15%. It releases its holds at

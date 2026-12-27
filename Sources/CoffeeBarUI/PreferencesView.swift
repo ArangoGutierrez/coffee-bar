@@ -40,22 +40,6 @@ public struct PreferencesView: View {
     /// reason.
     private let helperAvailability = PrivilegedHelperClient().availability()
 
-    /// The result of the last click, or nil before there has been one.
-    @State private var helperStatus: String?
-
-    /// Whether a removal is waiting on the helper (issue #71).
-    ///
-    /// Separate from `armingInFlight` for the reason stated at the control: the
-    /// two report different things, and one flag would put the spinner beside
-    /// whichever button was not pressed.
-    @State private var removalInFlight = false
-
-    /// A click in flight. The button is disabled meanwhile: `register()` is a
-    /// round trip to macOS that can end waiting on an approval, and a second
-    /// press behind it queues a second root request against a decision the user
-    /// has not made yet.
-    @State private var armingInFlight = false
-
     public init(model: ServingModel) { self.model = model }
 
     public var body: some View {
@@ -302,15 +286,15 @@ public struct PreferencesView: View {
                     // this is the button that gives it its full time again.
                     if model.lidHoldLeft != nil {
                         Button(model.restartLidHoldLabel) {
-                            armingInFlight = true
                             Task {
-                                helperStatus = await model.restartLidHold {
-                                    await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                                await model.askHelper {
+                                    await model.restartLidHold {
+                                        await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                                    }
                                 }
-                                armingInFlight = false
                             }
                         }
-                        .disabled(armingInFlight || removalInFlight || model.lidHoldIsRestarting)
+                        .disabled(model.helperIsBusy)
                     } else {
                         Button(helperAvailability.buttonTitle) {
                             // WHAT the press does is decided on the model side and
@@ -349,7 +333,7 @@ public struct PreferencesView: View {
                                 // copy, so a press with no sentence is a press the
                                 // user cannot tell from a dead control. The line is
                                 // the model's, like every other line here.
-                                helperStatus = ServingModel.commandCopiedNote
+                                Task { await model.askHelper { ServingModel.commandCopiedNote } }
                             case .arm:
                                 // The availability gate is re-read inside `arm`, so
                                 // a build that cannot register never reaches the OS.
@@ -357,28 +341,19 @@ public struct PreferencesView: View {
                                 // enabling this control safe: the branch above ends
                                 // at the pasteboard, and this branch is closed to
                                 // an unavailable build twice over.
-                                if let refusal = model.lidHoldRefusal() {
-                                    helperStatus = refusal
-                                    return
-                                }
-                                armingInFlight = true
                                 Task {
-                                    let outcome = await model.armLidHold {
-                                        await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                                    await model.askHelper {
+                                        await model.startLidHold {
+                                            await PrivilegedHelperClient().arm(seconds: model.holdInForce)
+                                        }
                                     }
-                                    helperStatus = outcome.statusLine
-                                    armingInFlight = false
                                 }
                             }
                         }
                         // NO availability term, and its absence is issue #142's fix.
                         // What the press does depends on the build; whether it can
                         // be pressed does not. A copy is always possible.
-                        .disabled(armingInFlight || removalInFlight)
-                    }
-
-                    if armingInFlight {
-                        ProgressView().controlSize(.small)
+                        .disabled(model.helperIsBusy)
                     }
 
                     // THE REMOVAL CONTROL, and issue #71's last acceptance line.
@@ -409,49 +384,36 @@ public struct PreferencesView: View {
                     // machine's power setting, and a window is not where a
                     // safety property belongs.
                     //
-                    // ASYNCHRONOUS, and with an in-flight flag of its own,
-                    // exactly like the arm button above. The first step of a
-                    // removal asks the helper to end its hold over XPC, so this
-                    // click waits on a root daemon the same way arming does. A
-                    // second flag rather than reusing `armingInFlight`, because
-                    // the two report different things to the user and a shared
-                    // one would show a spinner beside the wrong control.
+                    // ASYNCHRONOUS, exactly like the arm button above. The first
+                    // step of a removal asks the helper to end its hold over XPC,
+                    // so this click waits on a root daemon the same way arming
+                    // does.
                     //
-                    // Each disables the other. Arming and removing are opposite
-                    // requests to the same daemon, and letting a click on one
-                    // land while the other is in flight is how a helper gets
-                    // unregistered between the register and the arm.
+                    // `model.helperIsBusy` disables all of them, and the panel's
+                    // two as well. Arming and removing are opposite requests to
+                    // the same daemon, and letting a click on one land while the
+                    // other is in flight is how a helper gets unregistered
+                    // between the register and the arm. The one spinner stands
+                    // after the last button, so it is beside no wrong control.
                     if model.registeredHelperIsActive {
                         Button(ServingModel.endLidHoldLabel) {
-                            removalInFlight = true
-                            Task {
-                                helperStatus = await model.endLidHold()
-                                removalInFlight = false
-                            }
+                            Task { await model.askHelper { await model.endLidHold() } }
                         }
-                        .disabled(armingInFlight || removalInFlight)
+                        .disabled(model.helperIsBusy)
 
                         Button(ServingModel.removeHelperLabel) {
-                            removalInFlight = true
-                            Task {
-                                helperStatus =
-                                    await model.removeRegisteredHelper().statusLine
-                                removalInFlight = false
-                            }
+                            Task { await model.askHelper { await model.removeRegisteredHelper().statusLine } }
                         }
-                        .disabled(armingInFlight || removalInFlight)
+                        .disabled(model.helperIsBusy)
                     }
+
+                    if model.helperIsBusy { ProgressView().controlSize(.small) }
                 }
 
                 // The availability sentence always, the outcome only once there
                 // has been one. An empty line would read as "nothing happened",
                 // which is a claim this window cannot make about a root daemon.
-                Text(helperStatus ?? model.lidHoldEnded ?? helperAvailability.explanation)
-                    // "Armed for 4 hours" is the answer to a click, and not true
-                    // any more once coffee-bar ended the hold.
-                    .onChange(of: model.lidHoldEnded) { _, ended in
-                        if ended != nil { helperStatus = nil }
-                    }
+                Text(model.helperLine ?? model.lidHoldEnded ?? helperAvailability.explanation)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
