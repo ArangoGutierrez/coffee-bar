@@ -333,9 +333,9 @@ hand to a root process, and they outrank a nicer window.</p>
 
 <p>Nor is there a second route to the answer, and that is a design decision
 rather than an oversight. The channel between the app and the helper is
-deliberately tiny: it carries two messages, <code>arm</code> and
-<code>revert</code>, and there is no third that asks whether a hold is still in
-force. So even a signed build with its own helper running cannot poll it. The
+deliberately tiny: it carries three messages. <code>hello</code> only shows who
+answers, <code>arm</code> and <code>revert</code> start and end a hold, and there is
+none that asks whether a hold is still in force. So even a signed build with its own helper running cannot poll it. The
 app is told the hold at the moment it is granted, and nothing after that reports
 a change.</p>
 
