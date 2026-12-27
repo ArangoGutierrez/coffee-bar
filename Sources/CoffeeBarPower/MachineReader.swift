@@ -51,9 +51,9 @@ public struct SystemMachine: MachineReading {
 
     public func heat() -> MachineHeat { Self.heat(for: ProcessInfo.processInfo.thermalState) }
 
-    /// macOS keeps both values up to date itself. The first is `false` while an
-    /// external display is in use, and stays `true` while sleep is disabled.
-    public func lidCausesSleep() -> Bool? { Self.lidCausesSleep(Self.powerSetting) }
+    public func lidCausesSleep() -> Bool? {
+        Self.lidCausesSleep(onExternalPower: SystemPowerReader().read().source == .ac, Self.powerSetting)
+    }
 
     public func sleepDisabled() -> Bool? { Self.powerSetting("SleepDisabled") }
 
@@ -65,8 +65,15 @@ public struct SystemMachine: MachineReading {
             .takeRetainedValue() as? Bool
     }
 
-    static func lidCausesSleep(_ registry: (String) -> Bool?) -> Bool? {
-        registry("AppleClamshellCausesSleep").map { $0 && registry("SleepDisabled") != true }
+    /// The No of macOS counts only while a reason for it holds, which is a display in use
+    /// on external power. macOS says No during a wake by opening the lid, allows that
+    /// sleep again a second later, and leaves the value as it is. An answer that is wrong
+    /// the other way costs nobody their work.
+    static func lidCausesSleep(onExternalPower: Bool, _ registry: (String) -> Bool?) -> Bool? {
+        guard let causes = registry("AppleClamshellCausesSleep") else { return nil }
+        // macOS keeps the value above at Yes while sleep is off.
+        if registry("SleepDisabled") == true { return false }
+        return causes || !(onExternalPower && registry("DesktopMode") == true)
     }
 
     static func heat(for state: ProcessInfo.ThermalState) -> MachineHeat {

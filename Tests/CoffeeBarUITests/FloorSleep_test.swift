@@ -104,13 +104,14 @@ private final class StubRegistration: RegisteredHelperReporting, @unchecked Send
     func registeredHelperIsActive() -> Bool { lock.withLock { active } }
 }
 
-/// Whether closing the lid puts this Mac to sleep. `nil` is a Mac without a lid.
-private final class FakeLid: MachineReading, @unchecked Sendable {
+/// Whether sleep is turned off on this Mac, as the registry says it. The lid says no all
+/// the time, as it does with a display in use.
+private final class FakeMac: MachineReading, @unchecked Sendable {
     private let lock = NSLock()
-    private var answer: Bool?
-    func set(_ value: Bool?) { lock.withLock { answer = value } }
-    func lidCausesSleep() -> Bool? { lock.withLock { answer } }
-    func sleepDisabled() -> Bool? { nil }
+    private var isOff: Bool?
+    func set(sleepDisabled value: Bool?) { lock.withLock { isOff = value } }
+    func sleepDisabled() -> Bool? { lock.withLock { isOff } }
+    func lidCausesSleep() -> Bool? { false }
     func pressure() -> MemoryPressure { .normal }
     func loadPerCore() -> Double? { nil }
     func heat() -> MachineHeat { .nominal }
@@ -180,7 +181,7 @@ private final class FloorRig {
     let flag: FakeSleepFlag
     let reader: FakeReader
     let registration: StubRegistration
-    let lid = FakeLid()
+    let mac = FakeMac()
     let model: ServingModel
     private var elapsed = 0
 
@@ -204,7 +205,7 @@ private final class FloorRig {
             health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
             registration: registration, removal: removal,
             sleepHold: flag, settings: settings, monotonicNow: { clock.read() }, awakeNow: { clock.read() },
-            safetyTimeout: safetyTimeout, machine: lid)
+            safetyTimeout: safetyTimeout, machine: mac)
     }
 
     /// Time passes the way the app sees it: the 30 s refresh always, and the
@@ -755,14 +756,14 @@ func aLidHoldThatTheUserEndsAfterItsTimeIsNoLongerReported(answer: HelperRevertO
 @Test func aLidHoldThatEndsEarlyIsAnnouncedOnceTheMacSaysSo() async {
     let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
     _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
-    // `pmset` runs as a child, so nobody asks it while the lid does nothing.
-    for lid in [false, nil] as [Bool?] {
-        rig.lid.set(lid)
+    // `pmset` runs as a child, so nobody asks it while the registry says that sleep is off.
+    for isOff in [true, nil] as [Bool?] {
+        rig.mac.set(sleepDisabled: isOff)
         rig.model.refresh()
     }
     #expect(rig.flag.reads == 0)
     // The two readings disagree, so nothing is known to have ended.
-    rig.lid.set(true)
+    rig.mac.set(sleepDisabled: false)
     rig.model.refresh()
     #expect(await waitFor { rig.flag.reads == 1 })
     #expect(rig.model.lidHoldEnded == nil)
@@ -782,7 +783,7 @@ func aLidHoldThatTheUserEndsAfterItsTimeIsNoLongerReported(answer: HelperRevertO
     let line = Task { await rig.model.endLidHold() }
     try #require(await waitFor { await removal.calls == 1 })
     // The helper has turned sleep on again, and its answer is still on its way.
-    rig.lid.set(true)
+    rig.mac.set(sleepDisabled: false)
     rig.model.refresh()
     await removal.answerFirst(.reverted(wasArmed: true))
     _ = await line.value
