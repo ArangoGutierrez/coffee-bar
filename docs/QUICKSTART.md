@@ -559,7 +559,9 @@ clicked the button twice, only that command ends it.** At the second click sleep
 already, and that is the setting this helper puts back at the end.
 
 The button works from v0.4.0 on. The helper of an earlier image goes on running after
-the update: choose **Remove the helper** once, and then **Arm lid-closed mode**.
+the update: choose **Remove the helper** once, and then **Arm lid-closed mode**. That
+click can take half a minute. macOS may refuse the new helper at first, by a rule it
+kept for the old one, and coffee-bar then registers it once more.
 
 **The button copies the command instead**, and says so. A Homebrew install is
 unsigned by design: the formula compiles the source on your machine, so the bundle

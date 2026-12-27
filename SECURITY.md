@@ -503,7 +503,9 @@ authorization prompt, and still no password, ever. A registration gets no modal:
 macOS refuses the first attempt outright and files the request under
 coffee-bar's name in System Settings › General › Login Items & Extensions, where
 *you* have to find the switch and turn it on. Until you do, nothing of
-coffee-bar's runs as root. The menu bar app itself still holds only the
+coffee-bar's runs as root. When macOS lists the helper and does not start it, a click
+on **Arm lid-closed mode** takes it off and registers it again, once, and never while
+sleep is turned off. Your switch decides about that registration too. The menu bar app itself still holds only the
 unprivileged assertion, on every build: changing `SleepDisabled` is the root
 job's doing, and the two are separate processes. The app still has no route to
 becoming root itself — `AuthorizationExecuteWithPrivileges` and `NSAppleScript

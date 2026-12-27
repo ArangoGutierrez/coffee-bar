@@ -99,8 +99,11 @@ want that.
   Expect **Arm lid-closed mode** to say there that it did not work while the Mac stays
   awake with its lid closed all the same. `sudo pmset -a disablesleep 0` ends that. If
   you approved that helper, it goes on running after the update: choose **Remove the
-  helper** once, and then arm again. The window now asks the Mac when it hears no
-  answer, and the build of an image stops when that identifier is wrong.
+  helper** once, and then arm again. That click can take half a minute, because macOS
+  may refuse the new helper at first and coffee-bar then registers it once more. The
+  window now asks the Mac when it hears no answer, no button waits for ever for a
+  helper that does not start, and the build of an image stops when that identifier is
+  wrong.
 - A second copy of coffee-bar can no longer take the socket from one that is only
   busy. A socket that stops while the app runs is opened again.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record
