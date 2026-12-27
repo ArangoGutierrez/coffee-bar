@@ -152,10 +152,11 @@ private func seconds(_ date: Date) -> String { "+\(Int(date.timeIntervalSince(no
 private func status(holding: Bool = true, because: IngestStatus.Cause = .sessions, working: Int = 2,
                     power: IngestStatus.Power = .init(source: .battery, charge: 64, floor: 15),
                     work: HeavyWork = HeavyWork(memory: .normal, loadPerCore: 0.41, heat: .nominal),
-                    lid: Bool? = true, leases: [IngestStatus.Request] = [], paused: Int? = nil,
+                    lid: Bool? = true, sleepOff: Bool? = false, leases: [IngestStatus.Request] = [], paused: Int? = nil,
                     refuses: LeaseRefusal? = nil, appsToQuit: Int? = nil) -> IngestStatus {
     IngestStatus(version: "t", intent: .auto, standing: .auto, holding: holding, because: because, working: working,
                  attention: 1, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
+                 sleepDisabled: sleepOff,
                  leases: leases, requestsPausedFor: paused, refuses: refuses, appsToQuit: appsToQuit,
                  hookHealth: .wired, hooks: [:], listening: true)
 }
@@ -182,6 +183,19 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Agents: 0 working, 1 waiting for the user.
         A new request would be refused: the user revoked one, and that counts for 30 min more.
         """)
+}
+
+/// Seen on a Mac in lid-closed mode: "The Mac may sleep when idle", and it could not.
+@Test func aMacWhoseSleepIsOffIsNotSaidToSleepWhenIdle() {
+    func first(holding: Bool, _ because: IngestStatus.Cause, sleepOff: Bool?) -> Substring {
+        Words.of(status(holding: holding, because: because, lid: false, sleepOff: sleepOff)).prefix { $0 != "\n" }
+    }
+    #expect(first(holding: false, .nothingToDo, sleepOff: true)
+            == "The Mac stays awake, because sleep is turned off on it, as lid-closed mode does. coffee-bar itself does "
+            + "not hold it: no agent is working and no request is in force.")
+    #expect(first(holding: false, .nothingToDo, sleepOff: nil)
+            == "The Mac may sleep when idle: no agent is working and no request is in force.")
+    #expect(first(holding: true, .on, sleepOff: true) == "The Mac is held awake: the user set coffee-bar to On.")
 }
 
 @Test func anAgentHearsThatTheUserCanMakeRoom() {

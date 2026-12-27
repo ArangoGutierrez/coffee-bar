@@ -110,6 +110,7 @@ private final class FakeLid: MachineReading, @unchecked Sendable {
     private var answer: Bool?
     func set(_ value: Bool?) { lock.withLock { answer = value } }
     func lidCausesSleep() -> Bool? { lock.withLock { answer } }
+    func sleepDisabled() -> Bool? { nil }
     func pressure() -> MemoryPressure { .normal }
     func loadPerCore() -> Double? { nil }
     func heat() -> MachineHeat { .nominal }

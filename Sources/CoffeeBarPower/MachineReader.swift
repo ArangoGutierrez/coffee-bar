@@ -14,6 +14,8 @@ public protocol MachineReading: Sendable {
     func heat() -> MachineHeat
     /// `nil` on a Mac without a lid.
     func lidCausesSleep() -> Bool?
+    /// Whether sleep is turned off for the whole Mac. `nil` when macOS does not say.
+    func sleepDisabled() -> Bool?
 }
 
 public struct SystemMachine: MachineReading {
@@ -51,13 +53,16 @@ public struct SystemMachine: MachineReading {
 
     /// macOS keeps both values up to date itself. The first is `false` while an
     /// external display is in use, and stays `true` while sleep is disabled.
-    public func lidCausesSleep() -> Bool? {
+    public func lidCausesSleep() -> Bool? { Self.lidCausesSleep(Self.powerSetting) }
+
+    public func sleepDisabled() -> Bool? { Self.powerSetting("SleepDisabled") }
+
+    private static func powerSetting(_ name: String) -> Bool? {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return nil }
         defer { IOObjectRelease(root) }
-        return Self.lidCausesSleep {
-            IORegistryEntryCreateCFProperty(root, $0 as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
-        }
+        return IORegistryEntryCreateCFProperty(root, name as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
     }
 
     static func lidCausesSleep(_ registry: (String) -> Bool?) -> Bool? {

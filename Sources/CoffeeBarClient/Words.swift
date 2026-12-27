@@ -98,7 +98,7 @@ enum Words {
     // MARK: - The status
 
     static func of(_ status: IngestStatus) -> String {
-        var lines = [(status.holding ? "The Mac is held awake: " : "The Mac may sleep when idle: ") + why(status) + "."]
+        var lines = [start(status) + why(status) + "."]
         if let sleeps = status.lidCausesSleep {
             lines.append(sleeps ? "Closing the lid puts it to sleep." : "Closing the lid does not put it to sleep.")
         }
@@ -120,6 +120,13 @@ enum Words {
             lines.append("A new request would be refused: \(why(refusal, pausedFor: status.requestsPausedFor)).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func start(_ status: IngestStatus) -> String {
+        if status.holding { return "The Mac is held awake: " }
+        guard status.sleepDisabled == true else { return "The Mac may sleep when idle: " }
+        return "The Mac stays awake, because sleep is turned off on it, as lid-closed mode does. coffee-bar itself "
+            + "does not hold it: "
     }
 
     /// In quotes that the text cannot end by itself.
