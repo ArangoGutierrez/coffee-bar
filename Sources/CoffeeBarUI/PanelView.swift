@@ -51,6 +51,9 @@ public struct PanelView: View {
     // where two window-level spellings were built and rejected.
     @Environment(\.dismiss) private var dismiss
 
+    /// What a click on lid-closed mode came to, until the mode changes or the panel closes.
+    @State private var lidHoldLine: String?
+
     private func brand(_ role: ColorRole) -> Color {
         BrandPalette.color(role, scheme: colorScheme, contrast: colorSchemeContrast)
     }
@@ -236,6 +239,19 @@ public struct PanelView: View {
             if let line = model.lidHoldEnded {
                 AdvisoryRow(line: line)
             }
+            if let left = model.lidHoldLeft {
+                LidHoldSection(model: model, left: left) { lidHoldLine = $0 }
+            }
+            if let line = lidHoldLine {
+                Text(verbatim: line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onDisappear { lidHoldLine = nil }
+                    .onChange(of: model.lidHoldEnded) { _, ended in
+                        if ended != nil { lidHoldLine = nil }
+                    }
+            }
             if let error = model.sleepRequestError {
                 AdvisoryRow(line: "Sleep safety: \(error)")
             }
@@ -322,11 +338,12 @@ public struct PanelView: View {
 
             Divider()
 
-            // NOTHING ABOUT LID-CLOSED MODE LIVES HERE, and this note is the
+            // NOTHING THAT EXPLAINS LID-CLOSED MODE LIVES HERE, and this note is the
             // whole of what replaced it. Issue #56: this panel rendered roughly
             // 80 words explaining the mode, unconditionally, in a 260pt column.
+            // `LidHoldSection` above is there only while the mode is on.
             //
-            // It is neither live state nor a control, so it belongs to neither
+            // An explanation is neither live state nor a control, so it belongs to neither
             // half of the split #50 established — this surface says what
             // coffee-bar is doing NOW, and Preferences holds what the user
             // configures. The short version moved to Preferences → Power beside

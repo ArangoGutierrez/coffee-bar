@@ -88,12 +88,13 @@ private final class SpyHolder: AssertionHolding, @unchecked Sendable {
 private final class NoSettings: SettingsStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var switches: [String: Bool] = [:]
+    private var lists: [String: [String]] = [:]
     func bool(forKey key: String) -> Bool? { lock.withLock { switches[key] } }
     func setBool(_ value: Bool, forKey key: String) { lock.withLock { switches[key] = value } }
     func integer(forKey key: String) -> Int? { nil }
     func setInteger(_ value: Int, forKey key: String) {}
-    func stringArray(forKey key: String) -> [String]? { nil }
-    func setStringArray(_ value: [String], forKey key: String) {}
+    func stringArray(forKey key: String) -> [String]? { lock.withLock { lists[key] } }
+    func setStringArray(_ value: [String], forKey key: String) { lock.withLock { lists[key] = value } }
 }
 
 private final class StubRegistration: RegisteredHelperReporting, @unchecked Sendable {
@@ -127,6 +128,16 @@ private actor SuspendedRevert: HelperRemovalControlling {
     var calls: Int { pending.count }
     func completeFirst() { pending.removeFirst().resume(returning: .reverted(wasArmed: true)) }
     func answerFirst(_ outcome: HelperRevertOutcome) { pending.removeFirst().resume(returning: outcome) }
+}
+
+/// A helper that ends the hold at once.
+private actor PromptRevert: HelperRemovalControlling {
+    private(set) var calls = 0
+    func revert() async -> HelperRevertOutcome {
+        calls += 1
+        return .reverted(wasArmed: true)
+    }
+    nonisolated func unregisterHelper() throws {}
 }
 
 private actor TimeoutGate {
@@ -172,16 +183,16 @@ private final class FakeSleepFlag: SleepHoldReporting, @unchecked Sendable {
 /// A Mac at 10% on battery, under the shipped 15% floor.
 @MainActor
 private final class FloorRig {
-    let clock = FloorClock()
+    let clock: FloorClock
     let input: FakeInput
     let sleep = SleepRequestSpy()
     let window = RecordingWarning()
-    let settings = NoSettings()
+    let settings: NoSettings
     let holder = SpyHolder()
     let flag: FakeSleepFlag
     let reader: FakeReader
     let registration: StubRegistration
-    let mac = FakeMac()
+    let mac: FakeMac
     let model: ServingModel
     private var elapsed = 0
 
@@ -192,8 +203,13 @@ private final class FloorRig {
          readsSteadily: Bool = false,
          // Real time, and a busy runner was slower than the 30 s of the app. The tests
          // about the timeout set their own.
-         safetyTimeout: TimeInterval = 86_400) {
-        let clock = self.clock
+         safetyTimeout: TimeInterval = 86_400,
+         // What a second launch finds: the same clock, the same Mac and the same store.
+         after earlier: FloorRig? = nil, boot: String? = "boot-1") {
+        let clock = earlier?.clock ?? FloorClock()
+        self.clock = clock
+        mac = earlier?.mac ?? FakeMac()
+        settings = earlier?.settings ?? NoSettings()
         input = FakeInput(clock: clock, idleFor: idle)
         reader = FakeReader(source: source, percent: percent)
         flag = FakeSleepFlag(disabled: sleepIsDisabled)
@@ -204,8 +220,10 @@ private final class FloorRig {
             floorSleep: FloorSleep(sleep: sleep, input: input, warning: window),
             health: HookHealthReader(settingsURL: URL(fileURLWithPath: "/nonexistent")),
             registration: registration, removal: removal,
-            sleepHold: flag, settings: settings, monotonicNow: { clock.read() }, awakeNow: { clock.read() },
-            safetyTimeout: safetyTimeout, machine: mac)
+            sleepHold: flag, settings: settings,
+            now: { Date(timeIntervalSince1970: 1_800_000_000 + clock.read()) },
+            monotonicNow: { clock.read() }, awakeNow: { clock.read() },
+            safetyTimeout: safetyTimeout, machine: mac, bootSession: { boot })
     }
 
     /// Time passes the way the app sees it: the 30 s refresh always, and the
@@ -1227,4 +1245,196 @@ func inputAfterAPermissionPromptIsWhatLetsTheCallHoldOn(someoneIsThere: Bool) {
     if someoneIsThere { rig.input.touch() }
     rig.run(1800)
     #expect(rig.model.isServing == someoneIsThere)
+}
+
+// MARK: - The time left of a lid-closed hold
+
+/// The clock time that the rig shows in this many seconds.
+@MainActor
+private func clockTime(_ rig: FloorRig, in seconds: TimeInterval) -> String {
+    ClockTime.text(Date(timeIntervalSince1970: 1_800_000_000 + rig.clock.read() + seconds))
+}
+
+@MainActor
+@Test func aLidHoldShowsHowMuchTimeIsLeft() async {
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
+    rig.mac.set(sleepDisabled: true)
+    #expect(rig.model.lidHoldLeft == nil)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 14_400))
+    #expect(rig.model.lidHoldLeft == LidHoldLeft(share: 1, text: "4 hours left, until \(clockTime(rig, in: 14_400))"))
+
+    rig.clock.advance(4_330)
+    rig.model.refresh()
+    // 2 h 47 min 50 s. Rounded up, because "0 minutes left" is no time to act in.
+    #expect(rig.model.lidHoldLeft?.text == "2 hours 48 minutes left, until \(clockTime(rig, in: 10_070))")
+    #expect(abs((rig.model.lidHoldLeft?.share ?? 0) - 10_070 / 14_400) < 0.001)
+
+    rig.clock.advance(10_030)
+    rig.model.refresh()
+    #expect(rig.model.lidHoldLeft?.text == "1 minute left, until \(clockTime(rig, in: 40))")
+}
+
+@MainActor
+@Test func noTimeIsShownOnceTheLidHoldIsOver() async throws {
+    // Time up, and the Mac says so.
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true)
+    rig.mac.set(sleepDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 60))
+    rig.clock.advance(60)
+    rig.model.refresh()
+    #expect(rig.model.lidHoldLeft == nil)
+
+    // Somebody turned sleep on again, long before the time was up.
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    try #require(rig.model.lidHoldLeft != nil)
+    rig.mac.set(sleepDisabled: false)
+    rig.clock.advance(30)
+    rig.model.refresh()
+    #expect(await waitFor { rig.model.lidHoldEnded != nil })
+    #expect(rig.model.lidHoldLeft == nil)
+
+    // The user ended it.
+    let removal = SuspendedRevert()
+    let other = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal)
+    _ = await other.model.afterReadingTheMac(.armed(seconds: 3_600))
+    let ended = Task { await other.model.endLidHold() }
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.answerFirst(.reverted(wasArmed: true))
+    _ = await ended.value
+    #expect(other.model.lidHoldLeft == nil)
+}
+
+@MainActor
+@Test func theTimeLeftIsKnownAfterTheAppStartsAgain() async {
+    // Named bug this catches: the helper goes on without the app, and an app that was
+    // opened again showed no hold at all.
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
+    rig.mac.set(sleepDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    rig.clock.advance(600)
+    let later = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true, after: rig)
+    later.model.refresh()
+    #expect(later.model.lidHoldLeft?.text == "50 minutes left, until \(clockTime(rig, in: 3_000))")
+    #expect(abs((later.model.lidHoldLeft?.share ?? 0) - 3_000 / 3_600) < 0.001)
+}
+
+@MainActor
+@Test(arguments: [
+    // Another boot has another clock, and the mode does not outlive the old one.
+    ("boot-2", true, 600.0), (nil, true, 600),
+    // Sleep is on, so there is no hold any more.
+    ("boot-1", false, 600), ("boot-1", nil, 600),
+    ("boot-1", true, 3_700),
+] as [(String?, Bool?, TimeInterval)])
+func aHoldFromBeforeIsShownOnlyWhileItCanBeTrue(_ boot: String?, _ sleepIsOff: Bool?, _ passed: TimeInterval) async {
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    rig.clock.advance(passed)
+    rig.mac.set(sleepDisabled: sleepIsOff)
+    let later = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: sleepIsOff, after: rig, boot: boot)
+    later.model.refresh()
+    #expect(later.model.lidHoldLeft == nil)
+    // Nor is it news. Sleep can be off for another reason by now.
+    #expect(!(await waitFor(turns: 5) { later.model.lidHoldEnded != nil }))
+}
+
+@MainActor
+@Test func aHoldThatTheUserEndedIsNotShownByTheNextLaunch() async throws {
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal)
+    rig.mac.set(sleepDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    let ended = Task { await rig.model.endLidHold() }
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.answerFirst(.reverted(wasArmed: true))
+    _ = await ended.value
+    let later = FloorRig(source: .ac, percent: 80, helperIsActive: true, sleepIsDisabled: true, after: rig)
+    later.model.refresh()
+    #expect(later.model.lidHoldLeft == nil)
+}
+
+@Test func theStoredLidHoldKeepsItsKey() {
+    #expect(SettingsKey.lidHold == "lidHold")
+}
+
+// MARK: - Start again
+
+@MainActor
+private final class Count { var value = 0 }
+
+@MainActor
+@Test func startAgainEndsTheHoldAndArmsItForTheTimeThatIsSet() async throws {
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
+    rig.mac.set(sleepDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    rig.clock.advance(3_000)
+    rig.model.refresh()
+    #expect(rig.model.restartLidHoldLabel == "Start again (\(rig.model.holdReadout))")
+
+    let armed = Count()
+    let line = Task {
+        await rig.model.restartLidHold { armed.value += 1; rig.flag.set(true); return .armed(seconds: 14_400) }
+    }
+    try #require(await waitFor { await removal.calls == 1 })
+    // The old time stays on the screen meanwhile, and nobody can click twice.
+    #expect(rig.model.lidHoldIsRestarting)
+    #expect(rig.model.lidHoldLeft?.text.hasPrefix("10 minutes left") == true)
+    #expect(armed.value == 0, "it armed before the old hold was over, which the helper refuses")
+    rig.flag.set(false)
+    await removal.answerFirst(.reverted(wasArmed: true))
+    #expect(await line.value == HelperArmOutcome.armed(seconds: 14_400).statusLine)
+    #expect(armed.value == 1)
+    #expect(!rig.model.lidHoldIsRestarting)
+    #expect(rig.model.lidHoldLeft?.text.hasPrefix("4 hours left") == true)
+}
+
+@MainActor
+@Test func startAgainDoesNotEndAHoldThatCouldNotStartAgain() async {
+    let removal = PromptRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: true)
+    rig.mac.set(sleepDisabled: true)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    // The helper ends a hold at 15% on battery. The app's own floor is lower here.
+    rig.model.batteryFloorPercent = 10
+    rig.reader.set(source: .battery, percent: 15)
+    let line = await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
+    #expect(line == """
+        Lid-closed mode did not start again: the charge is 15%, and coffee-bar ends it at or below 15%. \
+        Connect the charger first.
+        """)
+    #expect(await removal.calls == 0)
+    #expect(rig.model.lidHoldLeft != nil)
+}
+
+@MainActor
+@Test func startAgainDoesNotArmWhileSleepIsStillOff() async throws {
+    // The helper notes the setting it finds and puts that back. Armed over a Mac whose
+    // sleep is off already, it would leave sleep off for good.
+    for stillOff in [true, nil] as [Bool?] {
+        let removal = SuspendedRevert()
+        let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal, sleepIsDisabled: stillOff)
+        _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+        let line = Task {
+            await rig.model.restartLidHold { Issue.record("it armed"); return .refused("") }
+        }
+        try #require(await waitFor { await removal.calls == 1 })
+        await removal.answerFirst(.unanswered("Nobody answered"))
+        #expect(await line.value.hasPrefix("Lid-closed mode did not end: Nobody answered."))
+        // It is still on as far as anybody knows, so its time is still shown.
+        #expect(rig.model.lidHoldLeft != nil)
+        #expect(!rig.model.lidHoldIsRestarting)
+    }
+}
+
+@MainActor
+@Test func aHoldThatEndedAndDidNotStartAgainShowsNoTime() async throws {
+    let removal = SuspendedRevert()
+    let rig = FloorRig(source: .ac, percent: 80, helperIsActive: true, removal: removal)
+    _ = await rig.model.afterReadingTheMac(.armed(seconds: 3_600))
+    let line = Task { await rig.model.restartLidHold { .refused("The display stayed on.") } }
+    try #require(await waitFor { await removal.calls == 1 })
+    await removal.answerFirst(.reverted(wasArmed: true))
+    #expect(await line.value == "The display stayed on.")
+    #expect(rig.model.lidHoldLeft == nil)
 }

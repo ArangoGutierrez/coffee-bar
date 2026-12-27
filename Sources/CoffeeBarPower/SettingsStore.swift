@@ -123,6 +123,11 @@ public enum SettingsKey {
     /// string itself and pins it apart from the other four.
     public static let lidClosedHoldSeconds = "lidClosedHoldSeconds"
 
+    /// The lid-closed hold that this app armed last: the boot, the second of that boot
+    /// in which it ends, and how long it was. The helper goes on without the app, so
+    /// the next launch has to know.
+    public static let lidHold = "lidHold"
+
     /// Whether the user has been shown the quick start (issue #52).
     ///
     /// Absent by default, and absent means NOT YET SHOWN. That direction is the
@@ -319,6 +324,20 @@ extension SettingsStoring {
     /// `DemotionPolicy` needs and a user's list may repeat an entry.
     public func demotableProcessNames() -> Set<String> {
         Set(stringArray(forKey: SettingsKey.demotableProcessNames) ?? [])
+    }
+
+    /// The lid-closed hold that was armed last in this boot. The clock starts again with
+    /// every boot, so one from another boot says nothing.
+    public func lidHold(inBoot boot: String?) -> (end: TimeInterval, seconds: Int)? {
+        guard let stored = stringArray(forKey: SettingsKey.lidHold), stored.count == 3, stored[0] == boot,
+              let end = TimeInterval(stored[1]), end.isFinite,
+              let seconds = Int(stored[2]), seconds > 0 else { return nil }
+        return (end, seconds)
+    }
+
+    public func setLidHold(_ hold: (end: TimeInterval, seconds: Int)?, inBoot boot: String?) {
+        let stored = hold.flatMap { hold in boot.map { [$0, String(hold.end), String(hold.seconds)] } }
+        setStringArray(stored ?? [], forKey: SettingsKey.lidHold)
     }
 
     /// The identifiers of the apps that the user listed, in their order.

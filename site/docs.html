@@ -322,9 +322,9 @@ slider showed, so what you are told is what was actually taken.</p>
 
 <h3>What coffee-bar can tell you about a hold, and what it cannot</h3>
 
-<p>coffee-bar tells you lid-closed mode is armed at the moment you arm it from the Preferences window, and it cannot answer the question later, because the journal that records the hold belongs to root and this app runs as you.</p>
+<p>While a hold that you armed from the app is on, the panel and the Preferences window show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time.</p>
 
-<p>The second half is measured rather than assumed. The journal is a root-owned
+<p>That it cannot read the journal is measured rather than assumed. The journal is a root-owned
 file inside a root-owned directory this app has no execute permission on, so it
 cannot read the file, read its permissions, or learn whether it exists at all.
 Loosening those permissions to give the window a live reading was considered and
@@ -593,7 +593,7 @@ two answers never merge into one.</p>
       "name": "Can coffee-bar tell me whether lid-closed mode is armed?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "coffee-bar tells you lid-closed mode is armed at the moment you arm it from the Preferences window, and it cannot answer the question later, because the journal that records the hold belongs to root and this app runs as you."
+        "text": "While a hold that you armed from the app is on, the panel and the Preferences window show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time."
       }
     },
     {

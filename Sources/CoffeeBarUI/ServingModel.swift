@@ -133,6 +133,7 @@ public final class ServingModel {
     private var requests = LeaseBook()
     private let processes: any ProcessInspecting
     private let machine: any MachineReading
+    private let bootSession: @Sendable () -> String?
 
     /// Whether coffee-bar comes back after a reboot (issue #48).
     ///
@@ -1632,6 +1633,7 @@ public final class ServingModel {
                 room: MakeRoom? = nil,
                 processes: any ProcessInspecting = SystemProcessInspector(),
                 machine: any MachineReading = SystemMachine(),
+                bootSession: @escaping @Sendable () -> String? = { SystemBootTime.currentSessionID() },
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
                 loginItem: any LoginItemInstalling = LoginItemInstaller()) {
         self.holder = holder
@@ -1654,6 +1656,7 @@ public final class ServingModel {
         self.room = room
         self.processes = processes
         self.machine = machine
+        self.bootSession = bootSession
         self.updates = updates
         self.loginItem = loginItem
         self.reading = reader.read()
@@ -1695,6 +1698,13 @@ public final class ServingModel {
         // this line is the drift the invariant forbids.
         self.lidClosedHoldSecondsStorage =
             settings.integer(forKey: SettingsKey.lidClosedHoldSeconds) ?? ProbeVerb.defaultTTLSeconds
+        // A hold of an earlier launch, while its time runs and the Mac says that sleep is
+        // off. The helper goes on without this app.
+        if let hold = settings.lidHold(inBoot: bootSession()), hold.end > monotonicNow(),
+           machine.sleepDisabled() == true {
+            lidHoldSeconds = hold.seconds
+            lidHoldDeadline = hold.end
+        }
         // Read once, here, for the reason above. `?? false` is the product's
         // default and is the second of the two opt-ins issue #14 requires: a
         // key nobody wrote reads as `nil` here, never as `true`, so coffee-bar
@@ -2375,6 +2385,7 @@ public final class ServingModel {
     public func afterReadingTheMac(_ outcome: HelperArmOutcome) async -> HelperArmOutcome {
         if case .armed(let seconds) = outcome {
             lidHoldEnded = nil
+            lidHoldSeconds = seconds
             lidHoldDeadline = monotonicNow() + TimeInterval(seconds)
         }
         let reason: String
@@ -2416,9 +2427,8 @@ public final class ServingModel {
     ///
     /// Asked before the helper is. The floor ends every hold, so one that starts
     /// below it is hours promised and minutes kept, with the lid shut over it.
-    public func lidHoldRefusal() -> String? {
+    public func lidHoldRefusal(start: String = "Lid-closed mode did not start: ") -> String? {
         refresh(forceAdvisory: false)
-        let start = "Lid-closed mode did not start: "
         // The helper ends a hold at a floor of its own, which no setting moves.
         let floor = max(controller.floorInForce, WatchdogPolicy.default.batteryFloorPercent)
         guard safetyCondition != .unknown, !reading.isRemembered else {
@@ -2438,9 +2448,58 @@ public final class ServingModel {
     /// When a hold that this app armed is over, while nothing says that it is. With a
     /// line in `lidHoldEnded` at the same time, that line is about a hold whose time
     /// was up and that did not end.
-    private var lidHoldDeadline: TimeInterval?
+    @ObservationIgnored private var lidHoldDeadline: TimeInterval? {
+        didSet {
+            settings.setLidHold(lidHoldDeadline.map { ($0, lidHoldSeconds) }, inBoot: bootSession())
+            showLidHoldLeft()
+        }
+    }
+    /// How long that hold was when it began.
+    @ObservationIgnored private var lidHoldSeconds = 0
     /// When the Mac may be asked again whether the hold is over. `pmset` runs as a child.
     private var nextLidHoldCheck: TimeInterval = 0
+
+    /// What is left of a lid hold that this app armed. `nil` while there is none.
+    public private(set) var lidHoldLeft: LidHoldLeft?
+    /// While "Start again" ends the old hold and arms the new one.
+    public private(set) var lidHoldIsRestarting = false
+
+    private func showLidHoldLeft() {
+        guard !lidHoldIsRestarting else { return }
+        let left = lidHoldDeadline.map { $0 - monotonicNow() } ?? 0
+        guard left > 0, lidHoldEnded == nil else {
+            if lidHoldLeft != nil { lidHoldLeft = nil }
+            return
+        }
+        // Whole minutes, rounded up: somebody who reads "0 minutes" has no time to act.
+        let minutes = Int((left / 60).rounded(.up))
+        lidHoldLeft = LidHoldLeft(
+            share: min(1, left / TimeInterval(lidHoldSeconds)),
+            text: "\(Self.holdLabel(for: minutes * 60)) left, "
+                + "until \(ClockTime.text(now().addingTimeInterval(left)))")
+    }
+
+    /// The label of the control that gives a running hold its full time again. It names
+    /// the time, because the slider that sets it is in another window than the panel.
+    var restartLidHoldLabel: String { "Start again (\(holdReadout))" }
+
+    /// Ends lid-closed mode and arms it again, and answers with the line to show.
+    ///
+    /// In two steps, because the helper refuses to arm what is armed. It notes the
+    /// setting that it finds and puts that back, so nothing arms before sleep is on. A
+    /// hold that could not start again is not ended either.
+    public func restartLidHold(_ arm: () async -> HelperArmOutcome) async -> String {
+        guard !lidHoldIsRestarting else { return "Lid-closed mode is starting again already." }
+        if let refusal = lidHoldRefusal(start: "Lid-closed mode did not start again: ") { return refusal }
+        lidHoldIsRestarting = true
+        defer {
+            lidHoldIsRestarting = false
+            showLidHoldLeft()
+        }
+        let ended = await endLidHold()
+        guard (try? await sleepHold.sleepIsDisabled()) == false else { return ended }
+        return await armLidHold(arm).statusLine
+    }
 
     /// The label of the control that ends lid-closed mode and keeps the helper.
     nonisolated static let endLidHoldLabel = "End lid-closed mode"
@@ -2873,6 +2932,7 @@ public final class ServingModel {
                 manualHoldRemaining = remaining
             }
         }
+        showLidHoldLeft()
         reading = reader.read()
         let moment = Moment(date: now(), awake: awakeNow())
         let conditions = HoldConditions(
