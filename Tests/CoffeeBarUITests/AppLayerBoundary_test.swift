@@ -178,6 +178,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
     "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/LidHoldView.swift",
     "Sources/CoffeeBarUI/ListedAppsView.swift",
     "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
@@ -1567,6 +1568,10 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // button is ALSO put in the panel, so a 260pt popover grows an
     // authorisation-prompting control beside four advisories.
     //
+    // `LidHoldSection` in the panel is not that button. It is there only while the mode
+    // is on, so the helper is approved, and its label names the time that it arms.
+    // `thePanelHasLidClosedModeOnlyWhileItIsOn` holds both.
+    //
     // Same LIMIT as its neighbours, stated rather than hidden: this proves
     // which file NAMES the type, never what either surface renders. M1 design
     // §5.4 forbids asserting on rendered AppKit text. And CODE, never the raw
@@ -1592,6 +1597,27 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         of the panel in issue #56; putting its control back is that failure with \
         a button instead of a paragraph.
         """)
+}
+
+@Test func thePanelHasLidClosedModeOnlyWhileItIsOn() throws {
+    // Three named bugs: the panel offers the mode while it is off, which issue #56 took
+    // out of it; a surface draws no bar, so the time left is known and nobody sees it;
+    // and a button that arms another time than its label says.
+    func code(_ name: String) throws -> String {
+        let file = try #require(try appLayerSources().first { $0.lastPathComponent == name })
+        return swiftCodeWithoutComments(try String(contentsOf: file, encoding: .utf8)).filter { !$0.isWhitespace }
+    }
+    let (panel, window, section) = try (code("PanelView.swift"), code("PreferencesView.swift"),
+                                        code("LidHoldView.swift"))
+    #expect(panel.components(separatedBy: "LidHoldSection(").count == 2)
+    #expect(panel.contains("ifletleft=model.lidHoldLeft{LidHoldSection(model:model,left:left)"))
+    #expect(section.contains("LidHoldBar(left:left)"))
+    #expect(window.contains("ifletleft=model.lidHoldLeft{LidHoldBar(left:left)}"))
+    for surface in [window, section] {
+        #expect(surface.contains("Button(model.restartLidHoldLabel){"))
+        let click = try #require(surface.components(separatedBy: "awaitmodel.restartLidHold{").dropFirst().first)
+        #expect(click.prefix { $0 != "}" }.hasSuffix("(seconds:model.holdInForce)"))
+    }
 }
 
 @Test func theEntitledChannelFilePinsEveryPeerItOpens() throws {

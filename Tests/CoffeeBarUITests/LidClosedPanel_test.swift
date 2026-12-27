@@ -1376,13 +1376,13 @@ private let refutedArmStateClaims = [
 /// The sentence `site/docs.html` is required to state instead, in BOTH copies.
 ///
 /// It is the sentence the shipped build can keep. The first half is what
-/// `HelperArmOutcome.armed(seconds:)` renders after a click; the second half is
+/// `ServingModel.lidHoldLeft` counts from the answer to the click; the rest is
 /// the measurement that has not changed, and
 /// `theSiteExplainsLidClosedModeAndStatesTheShippedHold` requires the words
 /// "cannot" and "armed" to survive somewhere in the section, which this
 /// satisfies without overstating what the app can see.
 private let publishedArmStateClaim =
-    "coffee-bar tells you lid-closed mode is armed at the moment you arm it from the Preferences window, and it cannot answer the question later, because the journal that records the hold belongs to root and this app runs as you."
+    "While a hold that you armed from the app is on, the panel and the Preferences window show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time."
 
 /// The visible copy and the structured-data copy say the same thing.
 ///

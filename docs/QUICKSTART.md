@@ -534,23 +534,27 @@ refusal that reads like a bug and is not one. **Then click the button again.**
 The first click armed nothing, and the switch alone arms nothing either.
 
 The window then tells you the hold is armed and for how long, taken from what
-the helper recorded rather than from the slider you set. **It cannot tell you
-again later** how much time is left, because the record of the hold belongs to
-root. Whether the hold is still there is something you can ask as yourself:
+the helper recorded rather than from the slider you set. **While the hold is on, the
+panel and this window show how much time is left.** **Start again** ends it and arms
+it for the time that is set now. The screen goes dark as it did the first time, and
+sleep is on for a moment in between, so do it with the lid open.
+
+A hold that you armed with `sudo` shows no time, because its record belongs to root.
+Whether there is one is something you can ask as yourself:
 
     /Applications/CoffeeBar.app/Contents/MacOS/coffeebar status
 
 One line of the answer says whether closing the lid puts the Mac to sleep.
 
-**To end it before its time**, use **End lid-closed mode** in the same window. The
-helper stays for the next time.
+**To end it before its time**, use **End lid-closed mode** in the same window, or
+**End** in the panel. The helper stays for the next time.
 
 **To take it away**, use **Remove the helper** there. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
 with nothing to put it back. **Off does not end it.** Off ends what coffee-bar
 itself holds, and this hold belongs to the helper. It also ends when its time is
 up, at the battery floor, and when the Mac gets too hot. The panel says for a day
-that it ended, unless coffee-bar was opened again since you armed it. It gives the
+that it ended, unless coffee-bar was closed at that time or since. It gives the
 cause only when coffee-bar ended the hold itself: the helper reports none.
 
 ### On an unsigned build
@@ -767,6 +771,7 @@ frontmost.
 | Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
 | Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
+| Start again, End | The panel, while lid-closed mode is on | Whether the mode gets its full time again, or ends now. |
 
 The Battery floor control ships at 15%.
 On battery, coffee-bar does not hold at or below 15%. It releases its holds at

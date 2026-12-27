@@ -143,9 +143,10 @@ your password because `sudo` does.
   Those builds arm the mode with `sudo coffee-bar-probe arm`, the route it has
   always had. That route is **not deprecated**.
 
-coffee-bar tells you the mode is armed at the moment you arm it from the
-Preferences window. Later, `coffeebar status` says whether closing the lid puts
-the Mac to sleep. Off does not end the mode:
+While a hold that you armed with the button is on, the panel and the Preferences
+window show how much time is left, and **Start again** gives it its full time.
+`coffeebar status` says whether closing the lid puts the Mac to sleep, however the
+mode was armed. Off does not end the mode:
 **End lid-closed mode** in the same window does, or the probe's `revert`.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
