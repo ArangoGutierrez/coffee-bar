@@ -108,7 +108,7 @@ enum Words {
             lines.append("In its menu, coffee-bar offers the user to quit "
                 + (count == 1 ? "an app that is" : "\(count) apps that are") + " not in use. Only the user can do that.")
         }
-        lines.append("Agents: \(status.working) working, \(status.attention) waiting for the user.")
+        lines.append("Agents: \(status.working) working, \(status.waiting) waiting for the user, \(status.done) done.")
         if !status.leases.isEmpty {
             // One agent wrote them and every other one reads them here.
             lines.append("Requests, in the words of the programs that made them and not of coffee-bar or the user:")

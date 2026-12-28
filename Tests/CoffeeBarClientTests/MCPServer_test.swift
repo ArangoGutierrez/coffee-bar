@@ -64,7 +64,7 @@ private func call(_ tool: String, _ arguments: String, meta: String = modern) ->
 }
 
 private let state = IngestStatus(
-    version: "t", intent: .auto, standing: .auto, holding: true, because: .sessions, working: 1, attention: 0,
+    version: "t", intent: .auto, standing: .auto, holding: true, because: .sessions, working: 1, attention: 0, waiting: 0, done: 0,
     power: .init(source: .ac, charge: 80, floor: 15), memoryPressure: .normal,
     heavyWork: HeavyWork(memory: .normal, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true, sleepDisabled: false,
     leases: [], requestsPausedFor: nil, refuses: nil, appsToQuit: nil, hookHealth: .wired, hooks: [:], listening: true)

@@ -174,6 +174,23 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public internal(set) var attentionSince: Date?
     public internal(set) var turnCount: Int
 
+    /// How a turn came to its end.
+    public enum TurnEnding: String, Codable, Sendable {
+        case finished
+        /// The user pressed Esc.
+        case stopped
+        /// An error of the service or of the agent.
+        case failed
+    }
+
+    /// How the last turn ended. `nil` while a turn runs, and before the first one.
+    ///
+    /// All three leave the session in `awaitingInput`, and only the last one needs a person.
+    public internal(set) var turnEnding: TurnEnding?
+
+    /// When the turn began. `stateEnteredAt` starts again after every permission prompt.
+    public internal(set) var turnBeganAt: Date?
+
     /// Keyed by (tool, sessionID) per §5.1 — two tools may use the same
     /// session id and must not merge.
     public var id: String { "\(tool.rawValue):\(sessionID)" }

@@ -109,8 +109,13 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     public let because: Cause
     /// How many agent sessions are working. A COUNT, never the sessions.
     public let working: Int
-    /// How many agent sessions are blocked on the human. A count, as above.
+    /// How many agent sessions have stopped, whether at a prompt or because their turn is
+    /// over. A count, as above, and its meaning is that of 0.3.
     public let attention: Int
+    /// How many need the user before they can go on: at a prompt, or after an error.
+    public let waiting: Int
+    /// How many have finished their turn.
+    public let done: Int
     public let power: Power
     public let memoryPressure: MemoryPressure
     public let heavyWork: HeavyWork
@@ -139,7 +144,7 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// The schema version is set here and is never a parameter: a caller that
     /// could choose it could publish a shape it does not produce.
     public init(version: String, intent: UserIntent, standing: UserIntent, holding: Bool,
-                because: Cause, working: Int, attention: Int, power: Power,
+                because: Cause, working: Int, attention: Int, waiting: Int, done: Int, power: Power,
                 memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?, sleepDisabled: Bool?,
                 leases: [Request], requestsPausedFor: Int?, refuses: LeaseRefusal?, appsToQuit: Int?,
                 hookHealth: HookHealthStatus, hooks: [AgentTool: HookHealthStatus],
@@ -152,6 +157,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         self.because = because
         self.working = working
         self.attention = attention
+        self.waiting = waiting
+        self.done = done
         self.power = power
         self.memoryPressure = memoryPressure
         self.heavyWork = heavyWork

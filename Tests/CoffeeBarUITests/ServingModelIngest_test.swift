@@ -987,8 +987,14 @@ private func makeModel(listener: any IngestListening,
     #expect(model.isServing)
     #expect(model.attention.map(\.sessionID) == ["s1"])
     #expect(model.workingSummary == nil)
-    #expect(model.ingestStatus(version: "test").working == 0)
-    #expect(model.ingestStatus(version: "test").attention == 1)
+    func counts() -> [Int] {
+        let status = model.ingestStatus(version: "test")
+        return [status.working, status.waiting, status.done, status.attention]
+    }
+    #expect(counts() == [0, 1, 0, 1])
+    // `attention` keeps the meaning that programs know from 0.3: stopped, for whatever reason.
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1"))
+    #expect(counts() == [0, 0, 1, 1])
 }
 
 @MainActor

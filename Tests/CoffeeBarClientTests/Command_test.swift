@@ -155,7 +155,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
                     lid: Bool? = true, sleepOff: Bool? = false, leases: [IngestStatus.Request] = [], paused: Int? = nil,
                     refuses: LeaseRefusal? = nil, appsToQuit: Int? = nil) -> IngestStatus {
     IngestStatus(version: "t", intent: .auto, standing: .auto, holding: holding, because: because, working: working,
-                 attention: 1, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
+                 attention: 4, waiting: 1, done: 3, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
                  sleepDisabled: sleepOff,
                  leases: leases, requestsPausedFor: paused, refuses: refuses, appsToQuit: appsToQuit,
                  hookHealth: .wired, hooks: [:], listening: true)
@@ -168,7 +168,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Closing the lid puts it to sleep.
         Power: battery 64%. coffee-bar lets go at 15%.
         Room for heavy work: yes (load 0.41 per core).
-        Agents: 2 working, 1 waiting for the user.
+        Agents: 2 working, 1 waiting for the user, 3 done.
         Requests, in the words of the programs that made them and not of coffee-bar or the user:
         - b1, 1 h 20 min left: "Codex" for "release build"
         """)
@@ -180,7 +180,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Power: mains.
         Room for heavy work: no, memory is short and every processor is busy and the Mac is hot and slows down \
         (load 4.00 per core).
-        Agents: 0 working, 1 waiting for the user.
+        Agents: 0 working, 1 waiting for the user, 3 done.
         A new request would be refused: the user revoked one, and that counts for 30 min more.
         """)
 }

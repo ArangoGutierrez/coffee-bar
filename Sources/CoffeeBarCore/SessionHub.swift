@@ -169,6 +169,7 @@ public enum SessionHub {
         var isReminder = false
         var prompt: Prompt = .unchanged
         var startsTurn = false
+        var ending: AgentSession.TurnEnding?
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -215,9 +216,11 @@ public enum SessionHub {
             return Transition(state: .working, calls: .closes)
         case .stop:
             return Transition(state: .awaitingInput, calls: .clears,
-                              backgroundTasks: event.runningBackgroundTasks)
-        case .stopFailure, .interrupt:
-            return Transition(state: .awaitingInput, calls: .clears)
+                              backgroundTasks: event.runningBackgroundTasks, ending: .finished)
+        case .stopFailure:
+            return Transition(state: .awaitingInput, calls: .clears, ending: .failed)
+        case .interrupt:
+            return Transition(state: .awaitingInput, calls: .clears, ending: .stopped)
         case .notification:
             switch event.notification {
             case .permissionPrompt, .elicitationDialog, .elicitationURLDialog:
@@ -253,7 +256,7 @@ public enum SessionHub {
         case .sessionStart: return Transition(state: .starting, spares: SessionState.underWay)
         case .beforeSubmitPrompt, .beforeShellExecution, .afterShellExecution,
              .beforeReadFile, .afterFileEdit: return Transition(state: .working)
-        case .stop: return Transition(state: .awaitingInput)
+        case .stop: return Transition(state: .awaitingInput, ending: .finished)
         case .sessionEnd: return Transition(state: .done)
         }
     }
@@ -314,6 +317,17 @@ public enum SessionHub {
         let isLate = transition.isReminder && before.turnIsOver
         if startsAfresh || transition.startsTurn { session.turnIsOver = false }
         if transition.state == .awaitingInput { session.turnIsOver = true }
+        // Cursor's prompt does not start a turn in the sense above, and neither does the
+        // first call where the prompt has no hook. With work in the background the call can
+        // be that of a subagent, which starts nothing.
+        let wasAtRest = before.state.isOver || before.state == .starting
+            || (before.state == .awaitingInput && before.backgroundTasks == 0)
+        if transition.startsTurn || (state == .working && wasAtRest) {
+            (session.turnBeganAt, session.turnEnding) = (moment.date, nil)
+        } else if startsAfresh {
+            (session.turnBeganAt, session.turnEnding) = (nil, nil)
+        }
+        if let ending = transition.ending { session.turnEnding = ending }
 
         switch isLate ? .unchanged : transition.calls {
         case .unchanged: break

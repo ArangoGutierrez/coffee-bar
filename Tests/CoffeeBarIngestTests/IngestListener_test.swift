@@ -2093,7 +2093,7 @@ private func readRequest(method: String = "GET",
 /// read.
 private let readFixture = IngestStatus(
     version: "0.3.0-fixture", intent: .serve, standing: .auto, holding: true, because: .on,
-    working: 2, attention: 1,
+    working: 2, attention: 4, waiting: 1, done: 3,
     power: .init(source: .battery, charge: 64, floor: 15), memoryPressure: .warning,
     heavyWork: HeavyWork(memory: .warning, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true, sleepDisabled: false,
     leases: [.init(id: "7f3a", holder: "Codex", reason: "release build", secondsLeft: 540)],
@@ -2183,7 +2183,7 @@ private let readFixture = IngestStatus(
         """)
 
     #expect(Set(object.keys) == ["schemaVersion", "version", "intent", "standing", "holding",
-                                 "because", "working", "attention", "power", "memoryPressure",
+                                 "because", "working", "attention", "waiting", "done", "power", "memoryPressure",
                                  "heavyWork", "lidCausesSleep", "sleepDisabled", "leases", "requestsPausedFor", "refuses",
                                  "appsToQuit", "hookHealth", "hooks", "listening"], """
         the read payload publishes \(object.keys.sorted()). Every key on this \

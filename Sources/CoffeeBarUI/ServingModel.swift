@@ -181,6 +181,11 @@ public final class ServingModel {
     /// runs on the ticker and nothing else would ever revisit the row.
     public private(set) var attention: [AgentSession] = []
 
+    /// Every open session once: who waits, who works, whose turn is over.
+    private(set) var sessionRows: [SessionRow] = []
+
+    private func count(of group: SessionRow.Group) -> Int { sessionRows.count { $0.group == group } }
+
     /// The sessions that hold the machine awake now, and why.
     ///
     /// The array `HoldController.evaluate` was handed, so the panel cannot
@@ -1533,7 +1538,8 @@ public final class ServingModel {
         let pressure = machine.pressure()
         return IngestStatus(
             version: version, intent: intent, standing: controller.standingIntent,
-            holding: isServing, because: cause, working: working.count, attention: attention.count,
+            holding: isServing, because: cause, working: count(of: .working), attention: attention.count,
+            waiting: count(of: .waiting), done: count(of: .done),
             power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
             memoryPressure: pressure,
             heavyWork: HeavyWork(memory: pressure, loadPerCore: machine.loadPerCore(), heat: machine.heat()),
@@ -1555,7 +1561,7 @@ public final class ServingModel {
             if intent == .serve { return .on }
             // A prompt that nobody has answered holds too, for a while. A request
             // says more about what goes on now.
-            return working.isEmpty && !requests.leases.isEmpty ? .requests : .sessions
+            return count(of: .working) == 0 && !requests.leases.isEmpty ? .requests : .sessions
         }
         switch desired?.suppression {
         case .batteryFloor: return .floor
@@ -3126,6 +3132,7 @@ public final class ServingModel {
         // last for one reading.
         if case .batteryFloor = state.suppression { requests.endAll() }
         attention = AttentionList.rows(from: sessions)
+        sessionRows = SessionRow.rows(of: sessions, holds: holds)
         desired = state
         // `controller.floorInForce`, never `batteryFloorPercentStorage`. The
         // stored setting is UNBOUNDED, so passing it here printed "at or below
