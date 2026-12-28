@@ -292,15 +292,41 @@ private final class FloorRig {
 }
 
 @MainActor
-@Test func aKeyPressDuringTheCountdownClosesTheWindow() {
+@Test func inputDuringTheCountdownCancelsTheSleepAndThenClosesTheWindow() {
     let rig = FloorRig()
     rig.model.refresh()
     rig.run(40)
     rig.input.touch()
     rig.run(1)
+    #expect(rig.window.current == FloorSleepWarning(percent: 10, secondsRemaining: 10, isCancelled: true))
+    rig.run(9)
+    #expect(rig.window.current == FloorSleepWarning(percent: 10, secondsRemaining: 1, isCancelled: true))
+    rig.run(1)
     #expect(rig.window.current == nil)
     rig.run(200)
     #expect(rig.sleep.requests == 0)
+}
+
+@MainActor
+@Test func thePointerCanReachTheButton() {
+    // Named bug this catches: the first pointer move closed the window, so nobody
+    // could click the button in it.
+    let rig = FloorRig()
+    rig.model.refresh()
+    rig.run(5)
+    for _ in 0..<3 { rig.input.touch(); rig.run(1) }
+    #expect(rig.window.current != nil, "the window went before the click")
+    rig.window.clickPostpone()
+    #expect(rig.window.current == nil)
+    // Nobody touches the Mac again. Without the button the next countdown is due
+    // after 300 s, and the sleep 60 s later.
+    let before = rig.window.shown.count
+    rig.run(890)
+    #expect(rig.window.shown.count == before, "it came back before the 15 minutes were over")
+    #expect(rig.sleep.requests == 0)
+    // Asked every 30 s while there is no window.
+    rig.run(40)
+    #expect(rig.window.shown.count > before)
 }
 
 @MainActor
@@ -486,6 +512,13 @@ func turningOffDuringTheCountdownClosesTheWindow(theBatteryIsLost: Bool) {
     #expect(FloorSleepWarning.explanation.contains("Press a key"))
     // Somebody whose `caffeinate` runs has asked for the opposite.
     #expect(FloorSleepWarning.explanation.contains("also when another app keeps it awake"))
+}
+
+@Test func aCancelledWarningSaysSoAndWhenItCloses() {
+    let warning = FloorSleepWarning(percent: 18, secondsRemaining: 9, isCancelled: true)
+    #expect(warning.text == "Battery 18%. Sleep cancelled")
+    #expect(warning.detail == "coffee-bar asks again after 5 minutes without input. This closes in 9 s.")
+    #expect(FloorSleepWarning(percent: 18, secondsRemaining: 9).detail == FloorSleepWarning.explanation)
 }
 
 // MARK: - The real input reading
@@ -1215,6 +1248,32 @@ private func invisiblePanel(announce: @escaping (String) -> Void = { _ in }) -> 
     #expect(heard == ["coffee-bar: Battery 14%. Sleeping in 60 s",
                       "coffee-bar: Battery 12%. Sleeping in 60 s"])
     panel.hide()
+}
+
+@Test @MainActor func voiceOverHearsOnceThatTheSleepIsCancelled() {
+    var heard: [String] = []
+    let panel = invisiblePanel { heard.append($0) }
+    panel.show(FloorSleepWarning(percent: 14, secondsRemaining: 60)) {}
+    for second in stride(from: 10, to: 5, by: -1) {
+        panel.show(FloorSleepWarning(percent: 14, secondsRemaining: second, isCancelled: true)) {}
+    }
+    #expect(heard == ["coffee-bar: Battery 14%. Sleeping in 60 s",
+                      "coffee-bar: Battery 14%. Sleep cancelled"])
+    panel.hide()
+}
+
+@Test @MainActor func theButtonStaysWhereItIsWhenTheSleepIsCancelled() {
+    // The pointer is on its way to it.
+    let window = invisiblePanel().window
+    func height(_ warning: FloorSleepWarning) -> CGFloat {
+        window.hosting.rootView = FloorWarningView(warning: warning, postpone: {})
+        return window.hosting.fittingSize.height
+    }
+    let counting = height(FloorSleepWarning(percent: 14, secondsRemaining: 60))
+    #expect(counting > 80, "nothing was laid out, so nothing below proves a height")
+    for second in [10, 1] {
+        #expect(height(FloorSleepWarning(percent: 14, secondsRemaining: second, isCancelled: true)) == counting)
+    }
 }
 
 @Test @MainActor func theWarningWindowSitsInsideTheScreenItIsShownOn() throws {

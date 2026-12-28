@@ -3317,6 +3317,8 @@ public final class ServingModel {
             hideFloorWarning()
         case .warn(let remaining):
             showFloorWarning(remaining: remaining)
+        case .cancelled(let closesIn):
+            showFloorWarning(remaining: closesIn, isCancelled: true)
         case .sleep:
             hideFloorWarning()
             do {
@@ -3331,10 +3333,11 @@ public final class ServingModel {
         }
     }
 
-    private func showFloorWarning(remaining: TimeInterval) {
+    private func showFloorWarning(remaining: TimeInterval, isCancelled: Bool = false) {
         guard let percent = reading.percent else { return }
         floorSleep?.warning.show(
-            FloorSleepWarning(percent: percent, secondsRemaining: Int(remaining.rounded(.up)))
+            FloorSleepWarning(percent: percent, secondsRemaining: Int(remaining.rounded(.up)),
+                              isCancelled: isCancelled)
         ) { [weak self] in self?.postponeFloorSleep() }
         guard floorTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in

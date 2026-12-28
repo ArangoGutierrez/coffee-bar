@@ -629,6 +629,7 @@ private let productConstants: [String: Double] = [
     "JournalRecord.maxTTLSeconds": Double(JournalRecord.maxTTLSeconds),
     "FloorSleepGate.requiredIdle": FloorSleepGate.requiredIdle,
     "FloorSleepGate.warningLength": FloorSleepGate.warningLength,
+    "FloorSleepGate.cancelledLength": FloorSleepGate.cancelledLength,
     "FloorSleepGate.postponement": FloorSleepGate.postponement,
     "RoomKeeper.unused": RoomKeeper.unused,
     "RoomKeeper.silence": RoomKeeper.silence,

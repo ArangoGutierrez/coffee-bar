@@ -779,9 +779,10 @@ At the battery floor it also puts the Mac to sleep, in Auto and On, but only whe
 nobody is there. After 5 minutes without a key press or a pointer move it shows a
 60-second countdown in the top right corner, then asks macOS to sleep, even if
 another app has a wake assertion. Press a key or move the pointer to cancel. The
-button in the window puts it off for 15 minutes and keeps nothing awake. After a
-wake, the 5 minutes start again. coffee-bar learns how long ago the last input
-was and nothing about what it was, so macOS asks you for no permission.
+window then stays for 10 seconds, so that you can still click its button. The
+button puts the sleep off for 15 minutes and keeps nothing awake. After a wake,
+the 5 minutes start again. coffee-bar learns how long ago the last input was and
+nothing about what it was, so macOS asks you for no permission.
 
 **Put an idle Mac to sleep at the battery floor** in Preferences turns this off.
 The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than

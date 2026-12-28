@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarCore
 import CoreGraphics
 import Foundation
 
@@ -45,14 +46,25 @@ public struct SystemInputAge: InputAgeReporting {
 /// What the countdown window shows.
 public struct FloorSleepWarning: Equatable, Sendable {
     public let percent: Int
+    /// Until the sleep, or until the window closes when the sleep is cancelled.
     public let secondsRemaining: Int
+    public let isCancelled: Bool
 
-    public init(percent: Int, secondsRemaining: Int) {
+    public init(percent: Int, secondsRemaining: Int, isCancelled: Bool = false) {
         self.percent = percent
         self.secondsRemaining = secondsRemaining
+        self.isCancelled = isCancelled
     }
 
-    public var text: String { "Battery \(percent)%. Sleeping in \(secondsRemaining) s" }
+    public var text: String {
+        "Battery \(percent)%. " + (isCancelled ? "Sleep cancelled" : "Sleeping in \(secondsRemaining) s")
+    }
+
+    public var detail: String {
+        guard isCancelled else { return Self.explanation }
+        return "coffee-bar asks again after \(Int(FloorSleepGate.requiredIdle / 60)) minutes without input. "
+            + "This closes in \(secondsRemaining) s."
+    }
 
     /// Said once by VoiceOver, which does not read who the window belongs to.
     var announcement: String { "coffee-bar: \(text)" }

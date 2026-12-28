@@ -786,6 +786,7 @@ private let policyDurationConstants: [String: Int] = [
     "JournalRecord.maxTTLSeconds": JournalRecord.maxTTLSeconds,
     "FloorSleepGate.requiredIdle": Int(FloorSleepGate.requiredIdle),
     "FloorSleepGate.warningLength": Int(FloorSleepGate.warningLength),
+    "FloorSleepGate.cancelledLength": Int(FloorSleepGate.cancelledLength),
     "FloorSleepGate.postponement": Int(FloorSleepGate.postponement),
     "HoldController.defaultManualHoldDuration": Int(HoldController.defaultManualHoldDuration),
     "RoomKeeper.unused": Int(RoomKeeper.unused),
