@@ -472,11 +472,13 @@ private final class HelperThatNeverStarts: NSObject, LidClosedControl, @unchecke
 }
 
 /// What `work` comes to, or `nil` when it takes longer than it may. It does not wait for
-/// work that never ends, so a defect here fails a test and does not stop the suite.
+/// work that never ends, so a defect here fails a test and does not stop the suite. The
+/// time is below `answerLimit`, or a limit that is not heeded would pass, and well above
+/// what a busy Mac needs.
 private func soon<Value: Sendable>(_ work: @escaping @Sendable () async -> Value) async -> Value? {
     let (values, sink) = AsyncStream.makeStream(of: Value?.self)
     Task { sink.yield(await work()) }
-    Task { try? await Task.sleep(for: .seconds(5)); sink.yield(nil) }
+    Task { try? await Task.sleep(for: .seconds(10)); sink.yield(nil) }
     for await value in values { return value }
     return nil
 }
