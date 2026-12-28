@@ -47,17 +47,18 @@ want that.
   whether the Mac is busy, hot or short of memory, and whether closing the lid
   stops the work. The tool `power_status`, `coffeebar status` and `GET /status`
   say the same. The format of `/status` is now version 2.
-- **A plugin for Claude Code** brings the hooks, the tools and a short skill with
-  one command: `claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar`.
-  It needs Claude Code 2.1.335.
+- **A plugin for Claude Code and Codex** brings the hooks, the token counts, the
+  tools and a short skill with one command, which Preferences shows and copies. For
+  Claude Code: `claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar`.
+  It needs Claude Code 2.1.355.
 - **Token counts.** coffee-bar adds up the tokens that Claude Code and Codex
-  report, by day and model, and shows beside them the battery that the whole Mac
-  lost while an agent worked. Those of Claude Code are listed by repository too.
-  The panel shows today, and a window shows up to 90 days, writes a CSV file and
-  deletes everything. Nothing is counted until you paste the lines that
-  Preferences prints. Claude Code uses a second private socket. Codex cannot use
-  a socket, so a switch that is off by default opens one port on 127.0.0.1,
-  guarded by a secret. (#15)
+  report, by day, model and repository, and shows beside them the battery that the
+  whole Mac lost while an agent worked. The panel shows today, and a window shows
+  up to 90 days, writes a CSV file and deletes everything. The plugin reports the
+  counts, and a switch in Preferences turns the counting off. The plugin does not
+  see what Claude Code asks for itself, such as the title of a session. In a short
+  session that can be half of the tokens. For a full count, lines in Preferences
+  send the telemetry of Claude Code to a second private socket. (#15)
 - **Making room.** List apps under **Focus** in Preferences. When memory runs low
   while an agent works, the panel offers to quit those that you have not used for
   10 minutes, and to open them again afterwards. A dot on the cup says that an
@@ -123,7 +124,8 @@ want that.
 If you pasted the hooks by hand, add six entries. **Copy hook snippet** in
 Preferences has all of them. The panel names five of them if they are missing.
 `Interrupt` needs Claude Code 2.1.335, so leave it out before that, and only
-Preferences mentions it. Or take the pasted hooks out and install the plugin.
+Preferences mentions it. Or take the pasted hooks out and install the plugin,
+which also counts the tokens. The pasted hooks of Claude Code do not.
 
 If you use CoffeeBarCore as a library, rebuild: public cases and signatures
 changed. The release notes list them.

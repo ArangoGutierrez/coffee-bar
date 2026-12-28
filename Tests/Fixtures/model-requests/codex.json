@@ -1,0 +1,23 @@
+{
+  "attempt_number": 1,
+  "cwd": "/private/tmp/claude/fixtures/tap-demo",
+  "error": null,
+  "hook_event_name": "PostModelRequest",
+  "kind": "sampling",
+  "model": "gpt-6.2-sol",
+  "request_id": "22222222-3333-4444-5555-666666666666",
+  "response_id": "resp_SYNTHETIC",
+  "session_id": "11111111-2222-3333-4444-555555555555",
+  "status": "completed",
+  "thread_id": "11111111-2222-3333-4444-555555555555",
+  "token_usage": {
+    "cache_write_input_tokens": 0,
+    "cached_input_tokens": 17408,
+    "input_tokens": 17848,
+    "output_tokens": 5,
+    "reasoning_output_tokens": 0,
+    "total_tokens": 17853
+  },
+  "transcript_path": "/Users/USER/.codex/sessions/2026/12/28/rollout-2026-12-28T15-05-00-11111111-2222-3333-4444-555555555555.jsonl",
+  "turn_id": "99999999-8888-7777-6666-555555555555"
+}

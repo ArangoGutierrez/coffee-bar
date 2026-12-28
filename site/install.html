@@ -143,30 +143,44 @@ because <code>brew tap user/repo</code> resolves to
 <code>/Applications</code>, so the app lands in the Homebrew prefix and the
 install prints the one command that links it there.</p>
 
-<h2 class="eyebrow">Connect Claude Code</h2>
+<h2 class="eyebrow">Connect your agents</h2>
 
 <p>Both routes need this step. coffee-bar learns what your agent sessions are
-doing from eleven Claude Code hooks and from nothing else, so until these are in
-place the app runs and no session event ever reaches it. coffee-bar never
-writes your settings file for you.</p>
+doing from their hooks and from nothing else, so until these are in place the app
+runs and no session event ever reaches it. For Claude Code there are eleven.
+coffee-bar never writes your settings file for you.</p>
 
 <h3>Install the plugin</h3>
 
-<p>This is the route to prefer. Run one command in a terminal and start a new
-session:</p>
+<p>This is the route to prefer. The app shows the command for each agent, at its
+first start and under <strong>Your agents</strong> in Preferences. For Claude Code,
+run this in a terminal and start a new session:</p>
 
 <pre>claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar</pre>
 
-<p>It brings the hooks, the tools with which Claude can
-<a href="docs.html#agents">ask for the Mac</a>, and a short text that says when to use them.
-It needs Claude Code 2.1.335 or later. Without the app its hooks do nothing. If you
-pasted the hooks for an earlier version, take them out.</p>
+<p>It needs Claude Code 2.1.355 or later. For Codex, run this, start a new session, type
+<code>/hooks</code>, and trust those of coffee-bar. Codex runs no hook before that:</p>
+
+<pre>codex plugin marketplace add ArangoGutierrez/coffee-bar &amp;&amp; codex plugin add coffee-bar@coffee-bar</pre>
+
+<p>The plugin brings the hooks, <a href="docs.html#tokens">counts the tokens</a>, and
+brings the tools with which the agent can
+<a href="docs.html#agents">ask for the Mac</a>, with a short text that says when to use
+them. Without the app its hooks do nothing. If you pasted the hooks for an earlier
+version, take them out.</p>
+
+<p>The commands install the folder <code>plugin</code> of the repository from GitHub, as it
+is on the default branch on that day. In Claude Code, one short file of it runs inside
+Claude Code itself and hands over what each request cost.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#2-connect-your-agents">The quick start says</a>
+how to stay with one release instead.</p>
 
 <h3>Or let coffee-bar write the entries</h3>
 
 <p>Open Preferences… from the foot of the panel, or press ⌘, while coffee-bar
-is frontmost. Under <strong>Agent tools</strong> each settings file is listed
-with a <strong>Copy hook snippet</strong> button beside it. Click the one next
+is frontmost. Below <strong>Your agents</strong>, open
+<strong>Set up by hand</strong>. Each settings file is listed there with a
+<strong>Copy hook snippet</strong> button beside it. Click the one next
 to <code>~/.claude/settings.json</code> and the whole block is on your
 pasteboard, ready to merge into the file.</p>
 

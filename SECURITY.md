@@ -68,7 +68,13 @@ session it is (`session_id`, `conversation_id`), where it runs (`cwd`,
 `workspace_roots`), how it started (`source`), whether it gave way to another
 session in the same process (`reason`, when it ends), which tool call it is about
 (`tool_name`, `tool_use_id`), the kind of a notification (`notification_type`),
-and the `type` and `status` of each entry in `background_tasks`.
+and the `type` and `status` of each entry in `background_tasks`. From the event
+that follows a request to a model it decodes the `model`, whether a subagent asked
+(`agent_id`), the id of the answer (`response_id`, kept in memory to tell a second
+report of the same request) and the numbers in `usage` or `token_usage`:
+`input_tokens`, `output_tokens`, `cache_read_input_tokens`,
+`cache_creation_input_tokens`, `cached_input_tokens` and
+`cache_write_input_tokens`.
 
 The `curl` line in the quick start sends the payload and nothing more. The hook
 command also sends the number and the start time of the process it ran under, which
@@ -88,14 +94,14 @@ permission prompt it decides whether somebody can have answered it. It does not
 say which key or where, coffee-bar stores and sends none of it, and macOS asks
 for no permission because there is nothing in it to protect.
 
-**Token counts come from the metrics an agent sends, and never from a
-transcript.** Reading transcripts for them was rejected by design. A metrics
-message has no prompt and no reply in it. It does carry who you are: Claude Code
+**Token counts come from what an agent reports, and never from a transcript.**
+Reading transcripts for them was rejected by design. An agent reports them in the
+hook event above, or, if you add the lines for it, Claude Code sends metrics. A
+metrics message has no prompt and no reply in it. It does carry who you are: Claude Code
 puts your account email, your user ID and your organisation ID beside every
 number. coffee-bar keeps what is on a list and drops the rest where it is
-decoded. Of the metrics, it reads `claude_code.token.usage`,
-`codex.turn.token_usage` and `codex.memory.phase1.token_usage`. Of what is
-attached to a number, it reads `type`, `token_type`, `model`, `query_source` and
+decoded. Of the metrics, it reads `claude_code.token.usage`. Of what is
+attached to a number, it reads `type`, `model`, `query_source` and
 `session.id`. Of a model that is named by a path, it keeps the last part, because
 the rest can hold a cloud account or a folder of yours. The session ID is used to
 find the repository and is never written. The repository is the name of the
@@ -107,8 +113,9 @@ What it writes is `~/Library/Application Support/coffee-bar/tokens.json`, mode
 agent, and the battery that went meanwhile, for 90 days. A file that it cannot
 read is not overwritten: it is kept beside the new one as
 `tokens-set-aside-<day>.json`, also for 90 days. `tokens.lock` is an empty file
-that keeps a second copy of the app from writing. None of them exists until you
-set the counting up. **Delete all token counts**, in Preferences and in the
+that keeps a second copy of the app from writing. None of them exists before you
+set up an agent that reports tokens, and **Count tokens** in Preferences turns the
+counting off. **Delete all token counts**, in Preferences and in the
 details, removes every count and every file that was set aside.
 
 This is a privacy commitment and it binds future work.
@@ -194,7 +201,7 @@ period and the timestamp are on the surface rather than only in this file.
 If you find a second outbound request, or an identifier on this one, that is a
 vulnerability under this policy. Report it.
 
-**It opens sockets, and by default none of them is a network socket.** Ingest
+**It opens sockets, and none of them is a network socket.** Ingest
 listens on a **unix domain socket** at
 `~/Library/Application Support/coffee-bar/ingest.sock`, mode `0600`, so hooks and
 the local activity bridge can post session events. A second one beside it,
@@ -202,23 +209,6 @@ the local activity bridge can post session events. A second one beside it,
 own Claude Code settings send them there. A unix domain socket lives in the
 filesystem namespace: it has no address, no port and no route off this machine,
 and the file permissions are what stop another user reaching it.
-
-**One port opens if you ask for it.** It is open while coffee-bar runs. While it does
-not, another user of this Mac can take that port and receive what Codex sends:
-[accepted](docs/ACCEPTED-RISKS.md#somebody-else-can-take-the-codex-port-v040), and
-why. Codex cannot send its token counts to a
-unix socket. **Count Codex tokens** in Preferences opens a TCP port on 127.0.0.1,
-8788 unless you choose another. Nothing outside this Mac can reach it, but every
-program and every user on this Mac can, and so can a web page in your browser.
-So each request must carry a secret of 128 random bits, which coffee-bar makes
-when you turn the switch on and shows in the lines for your Codex settings. A
-request without it gets a 401 before its body is read, and a request that a
-browser sent is refused whatever it carries. Turning the switch off closes the
-port and discards the secret. The secret is in the preferences of coffee-bar and
-in `~/.codex/config.toml`, where any program that you run can read it. The button
-that copies the lines keeps them off your other devices and marks them as a
-secret, which clipboard managers may respect. The secret guards a list of numbers
-and nothing else.
 
 Both unix sockets follow the same rules.
 `PrivateSocket` holds an exclusive local file lock for the listener lifetime.
@@ -243,9 +233,7 @@ Five facts back the network claim, all checkable from a clone:
   `NWConnection(host:`, `NWConnection(to:`, `NWConnectionGroup`, `.hostPort(`,
   `NWEndpoint.hostPort`, `AF_INET`, `sockaddr_in`, `inet_pton` and `inet_addr`
   across every target the `coffee-bar` binary links, and relieves that one file
-  of `URLSession` alone. It relieves one other file, `LoopbackOTLPReceiver.swift`,
-  of `.hostPort(`, and `theOnlyListenerIsPinnedToAFilesystemEndpoint` lets that
-  file name 127.0.0.1 once and nothing else. `URLRequest` staying banned
+  of `URLSession` alone. `URLRequest` staying banned
   there is what leaves no request object on which a header could be set, which
   is the structural half of the no-identifier promise above.
 - **One host, pinned.** `theOnlyEntitledFileReachesOnlyThePinnedHost` reads
@@ -257,10 +245,8 @@ Five facts back the network claim, all checkable from a clone:
   citation point at unrelated code.
 - **What listens is bound to the filesystem, not to a port.**
   `PrivateSocket.swift` imports `Network` and builds an `NWListener`, after it sets
-  `parameters.requiredLocalEndpoint = .unix(path: path)`, so it answers on a unix socket and never on an IP endpoint. One other file builds
-  a listener: `LoopbackOTLPReceiver.swift`, for Codex, which refuses a unix
-  socket. It may name one address, 127.0.0.1, and it listens only while **Count
-  Codex tokens** is on in Preferences. That is off until you turn it on.
+  `parameters.requiredLocalEndpoint = .unix(path: path)`, so it answers on a unix
+  socket and never on an IP endpoint. No other file builds a listener.
 - **What connects is bound to the filesystem too.** `connect(` is called twice
   in `Sources/`, in `PrivateSocket.swift` and in the `coffeebar` command, both
   on `sockaddr_un`: a filesystem path, never an IP address or a host name.
@@ -383,20 +369,36 @@ nothing about you or this Mac. What other programs wrote about their requests is
 quoted and named as theirs in the answer of `power_status`. That makes it harder and
 not impossible for one agent to mislead another through a reason.
 
-**The Claude Code plugin is text and one short script.** You install it with a command
-of Claude Code. Preferences shows you that command, and coffee-bar never runs it. The
-plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
+**The plugin is text, one short script and one short module.** You install it with a
+command of Claude Code or Codex. Preferences shows you that command, and coffee-bar
+never runs it. The plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
 app in four fixed folders and becomes the `coffeebar` command in it. `/Applications`
 comes first and the `Applications` folder in your home last, because any program you run
 may write to that one. The script downloads nothing, and without the app it does nothing.
 
-The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Claude Code shows
+The module, `plugin/hooks/register.js`, is for Claude Code alone, which loads it into
+itself and does not put it in a sandbox. After each request to the model it passes on
+the name of the model, four counts, the session, its folder, and the id of the subagent
+that asked, if one did. Of that id coffee-bar keeps only that there was one. The answer of
+the model is within the reach of the module, and it does not read it. It has fewer than 40
+lines and starts nothing but the script. A test compares the whole file with its text, so
+no change to it goes in unseen, and others run it.
+Codex loads no module. It runs none of the plugin's hooks until you have trusted them.
+
+**The commands follow the default branch of this repository.** They name no version, so
+the plugin manager of Claude Code or Codex takes what is on `main` when you install, and
+again when you update. Whoever can write to `main` can therefore change what runs on your
+Mac, the module included. [The quick start](docs/QUICKSTART.md#2-connect-your-agents) says
+how to name a tag instead.
+
+The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Your agent tool shows
 the model its description in every session and the rest when the model asks for it. It
 says when to call the three tools, what to do when memory or battery is short, and not
 to keep the Mac awake in another way. It is the same for everybody. The plugin asks for
-no permission: Claude Code still asks you before a tool runs, unless you have told it
-otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
-`~/.claude/settings.json`.
+no permission: your agent tool still asks you before a tool runs, unless you have told
+it otherwise. coffee-bar learns whether the plugin is there, and on or off, from the key
+`enabledPlugins` in `~/.claude/settings.json`. For Codex it looks only whether the folder
+`~/.codex/plugins/cache/coffee-bar/coffee-bar` exists, which says nothing about on or off.
 
 Four commitments bound the channels to read and to ask, and each one is a property of
 the code rather than of how it is currently called:

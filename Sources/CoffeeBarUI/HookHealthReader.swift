@@ -40,6 +40,8 @@ public protocol HookHealthProviding: Sendable {
     /// Whether Claude Code's file wires the event that ends an interrupted call,
     /// or `nil` when nothing could be read from the file.
     func reportsInterrupts() -> Bool?
+    /// How each tool that this source covers is connected.
+    func setUps() -> [AgentTool: AgentSetUp]
 }
 
 extension HookHealthProviding {
@@ -252,10 +254,31 @@ public struct HookHealthReader: HookHealthProviding {
     public func status(for tool: AgentTool,
                        advising selected: Set<AgentTool> = []) -> HookHealthStatus? {
         guard let url = hookFiles[tool] else { return nil }
-        guard selected.contains(tool)
+        let pluginInstalled = tool == .codex && hasCodexPlugin
+        guard selected.contains(tool) || pluginInstalled
                 || FileManager.default.fileExists(atPath: url.path)
         else { return nil }
-        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginFindsApp: pluginFindsApp)
+        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginInstalled: pluginInstalled,
+                                 pluginFindsApp: pluginFindsApp)
+    }
+
+    /// Beside the hook file this reader was given, so a reader built for another
+    /// tool looks nowhere.
+    private var hasCodexPlugin: Bool {
+        guard let url = hookFiles[.codex] else { return false }
+        let folder = url.deletingLastPathComponent().appending(path: ControlSnippet.codexPluginFolder)
+        return FileManager.default.fileExists(atPath: folder.path)
+    }
+
+    public func setUps() -> [AgentTool: AgentSetUp] {
+        let findsApp = pluginFindsApp
+        return hookFiles.reduce(into: [:]) { found, file in
+            let data = try? Data(contentsOf: file.value), hasPlugin = file.key == .codex && hasCodexPlugin
+            var setUp = HookHealth.setUp(of: file.key, in: data, pluginInstalled: hasPlugin, pluginFindsApp: findsApp)
+            // A folder of that name, or a file that this user may not read.
+            if data == nil, !hasPlugin, FileManager.default.fileExists(atPath: file.value.path) { setUp.isBroken = true }
+            found[file.key] = setUp
+        }
     }
 
     public func reportsInterrupts() -> Bool? {

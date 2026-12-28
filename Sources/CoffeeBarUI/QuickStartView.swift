@@ -2,13 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import SwiftUI
-import CoffeeBarCore
 
-// `import CoffeeBarCore` is explicit for `AgentTool`, `BatteryFloor` and
-// `HookHealth`. Do not rely on SwiftUI re-exporting any of them —
-// `PanelView.swift` states the same rule.
-
-/// The first-run quick start (issue #52): three questions, then out of the way.
+/// The first-run quick start (issue #52): the agents, two questions, then out of the
+/// way.
 ///
 /// **It is also the UPGRADE experience.** It is presented once to everyone
 /// rather than only to a user with no settings, which is why every control here
@@ -29,9 +25,9 @@ import CoffeeBarCore
 ///      app restarts and then reverts with nothing to report.
 ///
 /// A `@State` mirror of any answer would give up both.
-/// `theQuickStartPageAsksAllThreeQuestionsThroughTheModel` refuses one.
+/// `theQuickStartPageConnectsAgentsAndAsksThroughTheModel` refuses one.
 ///
-/// THREE QUESTIONS AND NO MORE. `quietEverythingElse` and the lid-closed hold
+/// TWO QUESTIONS AND NO MORE. `quietEverythingElse` and the lid-closed hold
 /// are settings, not first-run questions: the first does nothing until a user
 /// has named a demotable process, and the second configures a mode this process
 /// cannot arm. Both are in the window behind this page, where a user meets them
@@ -46,91 +42,73 @@ public struct QuickStartView: View {
     public init(model: ServingModel) { self.model = model }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(ServingModel.quickStartIntro)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(ServingModel.quickStartIntro)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                // The display question. The picker is the one `PreferencesView`
-                // draws, labels included, because they are the same question and
-                // two wordings of it would be two things for the user to
-                // reconcile.
-                Text(ServingModel.quickStartDisplayQuestion)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    // The rows of the window behind this page. A command that is run
+                    // while the page is open shows here.
+                    YourAgents(model: model)
 
-                Picker("Display", selection: $model.holdDisplayAwake) {
-                    Text(ServingModel.displayLabel(for: false)).tag(false)
-                    Text(ServingModel.displayLabel(for: true)).tag(true)
-                }
+                    // The display question. The picker is the one `PreferencesView`
+                    // draws, labels included, because they are the same question and
+                    // two wordings of it would be two things for the user to
+                    // reconcile.
+                    Text(ServingModel.quickStartDisplayQuestion)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                Text(ServingModel.quickStartFloorQuestion)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // The control Preferences uses, so the two apply the floor by
-                // the same rule.
-                FloorSlider(model: model)
-
-                Text(ServingModel.quickStartToolsQuestion)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // Built over `AgentTool.allCases`, never over a list named here,
-                // for the reason `PreferencesView`'s rows are: a page naming two
-                // would leave a fourth tool arriving unaskable with every check
-                // still green.
-                //
-                // The label is the tool's own file path, which is what
-                // identifies it without a second name to drift from.
-                // `settingsPath(for:)` is the one place that says where each
-                // tool keeps its file.
-                //
-                // NO Copy and NO Reveal here, unlike the window's rows. This
-                // page asks which tools the user runs; wiring them up is the
-                // next thing they do, in the window behind it, and a first-run
-                // page offering three buttons per row asks a beginner to choose
-                // between them before they know what any of them does.
-                ForEach(AgentTool.hookTools, id: \.self) { tool in
-                    Toggle(isOn: Binding(get: { model.advises(tool) },
-                                         set: { model.setAdvises($0, for: tool) })) {
-                        Text("~/" + (HookHealth.settingsPath(for: tool) ?? ""))
-                            .font(.caption)
-                            .monospaced()
-                    }
-                }
-
-                // BOTH EXITS, and they do different things — see
-                // `completeQuickStart()` and `deferQuickStart()`. "Ask me later"
-                // records nothing at all, so the page returns next launch; that
-                // is the difference between "not now" and "never", and it is one
-                // line away from being lost.
-                //
-                // Neither writes an answer. Every answer was written as the user
-                // gave it, by the bindings above.
-                HStack {
-                    Button(ServingModel.quickStartDeferLabel) {
-                        model.deferQuickStart()
+                    Picker("Display", selection: $model.holdDisplayAwake) {
+                        Text(ServingModel.displayLabel(for: false)).tag(false)
+                        Text(ServingModel.displayLabel(for: true)).tag(true)
                     }
 
-                    Spacer()
+                    Text(ServingModel.quickStartFloorQuestion)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Button(ServingModel.quickStartFinishLabel) {
-                        model.completeQuickStart()
-                    }
-                    .keyboardShortcut(.defaultAction)
+                    // The control Preferences uses, so the two apply the floor by
+                    // the same rule.
+                    FloorSlider(model: model)
                 }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider()
+
+            // BOTH EXITS, and they do different things — see
+            // `completeQuickStart()` and `deferQuickStart()`. "Ask me later"
+            // records nothing at all, so the page returns next launch; that
+            // is the difference between "not now" and "never", and it is one
+            // line away from being lost. They stay below the page, in sight at every
+            // length of it.
+            //
+            // Neither writes an answer. Every answer was written as the user
+            // gave it, by the bindings above.
+            HStack {
+                Button(ServingModel.quickStartDeferLabel) {
+                    model.deferQuickStart()
+                }
+
+                Spacer()
+
+                Button(ServingModel.quickStartFinishLabel) {
+                    model.completeQuickStart()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
         // Sized to the window it is presented over, so the page does not open a
         // sheet narrower than the settings behind it. `PreferencesView` opens at
         // 420 and states why that number is the maintainer's rather than a
         // derivation; matching it keeps the two from disagreeing.
-        .frame(minWidth: 420, idealWidth: 420, minHeight: 320, idealHeight: 480)
+        .frame(minWidth: 420, idealWidth: 420, minHeight: 320, idealHeight: 560)
     }
 }

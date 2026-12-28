@@ -26,30 +26,14 @@ public enum OTLPMetrics {
     }
 
     static let claudeMetric = "claude_code.token.usage"
-    static let codexMetric = "codex.turn.token_usage"
-    /// The one place where Codex 0.180.0 asks a model outside a turn.
-    static let codexMemory = "codex.memory.phase1.token_usage"
-    /// Tokens the turns have already, under another name, and the size of a
-    /// request. From the source of Codex 0.180.0.
-    private static let codexCopies: Set<String> = [
-        "codex.turn.v2.token_usage", "codex.goal.token_count", "codex.memory.phase2.token_usage",
-        "codex.guardian.review.token_usage", "codex.guardian.context.request_tokens",
-    ]
-
     private static let claudeKinds: [String: TokenKind] = [
         "input": .input, "output": .output,
         "cacheRead": .cacheRead, "cacheCreation": .cacheWrite,
     ]
-    private static let codexKinds: [String: TokenKind] = [
-        "input": .input, "output": .output,
-        "cached_input": .cacheRead, "cache_write_input": .cacheWrite,
-    ]
-    /// Already inside `output` and the sum of the others.
-    private static let codexRepeats: Set<String> = ["reasoning_output", "total"]
 
     /// The attributes that may be kept. Everything else is skipped unread.
     static let allowedAttributes: Set<String> = [
-        "type", "token_type", "model", "query_source", "session.id",
+        "type", "model", "query_source", "session.id",
     ]
 
     private static let mostUnknownNames = 8
@@ -60,7 +44,6 @@ public enum OTLPMetrics {
 
     private struct Progress {
         var out = Decoded()
-        var codex: [String: [TokenKind: Double]] = [:]
         private var items = 0
 
         /// An empty point costs its sender two bytes, and this runs on the main
@@ -85,17 +68,6 @@ public enum OTLPMetrics {
             }
         }
 
-        for (model, usage) in progress.codex.sorted(by: { $0.key < $1.key }) {
-            var usage = usage
-            // Codex counts the cached part inside `input`. Claude Code does not.
-            usage[.input] = max(0, (usage[.input] ?? 0) - (usage[.cacheRead] ?? 0)
-                                    - (usage[.cacheWrite] ?? 0))
-            for kind in TokenKind.allCases {
-                guard let count = count(usage[kind] ?? 0) else { continue }
-                progress.out.samples.append(TokenSample(tool: .codex, model: model, kind: kind,
-                                                        source: nil, sessionID: nil, count: count))
-            }
-        }
         return progress.out
     }
 
@@ -107,9 +79,7 @@ public enum OTLPMetrics {
 
         switch name {
         case claudeMetric:
-            // A sum. Its points have attributes in field 7.
-            for (attributes, value) in try deltaPoints(of: metric, in: bytes, kind: 7,
-                                                       attributes: 7, into: &progress) {
+            for (attributes, value) in try deltaPoints(of: metric, in: bytes, into: &progress) {
                 let type = attributes["type"] ?? ""
                 guard let kind = claudeKinds[type] else {
                     note("\(claudeMetric) \(type)", in: &progress.out)
@@ -121,36 +91,19 @@ public enum OTLPMetrics {
                     kind: kind, source: attributes["query_source"].flatMap(PrintableName.cut),
                     sessionID: attributes["session.id"], count: count))
             }
-        case codexMetric, codexMemory:
-            // A histogram. Its points have attributes in field 9, and the sum of
-            // the turns in field 5.
-            for (attributes, value) in try deltaPoints(of: metric, in: bytes, kind: 9,
-                                                       attributes: 9, into: &progress) {
-                let type = attributes["token_type"] ?? ""
-                if codexRepeats.contains(type) { continue }
-                guard let kind = codexKinds[type] else {
-                    note("\(name) \(type)", in: &progress.out)
-                    continue
-                }
-                guard value > 0, value <= largestCount else { continue }
-                let model = attributes["model"].flatMap(PrintableName.cut) ?? "unknown"
-                progress.codex[model, default: [:]][kind, default: 0] += value
-            }
-        case _ where codexCopies.contains(name):
-            break
         default:
             if name.contains("token") { note(name, in: &progress.out) }
         }
     }
 
-    /// The allowed attributes and the value of each delta point.
+    /// The allowed attributes and the value of each delta point of a sum, which is
+    /// field 7 of its metric.
     private static func deltaPoints(
-        of metric: Range<Int>, in bytes: [UInt8], kind: Int, attributes: Int,
-        into progress: inout Progress
+        of metric: Range<Int>, in bytes: [UInt8], into progress: inout Progress
     ) throws -> [(attributes: [String: String], value: Double)] {
         var points: [(attributes: [String: String], value: Double)] = []
         var running = 0
-        try eachMessage(kind, in: bytes, metric) { data in
+        try eachMessage(7, in: bytes, metric) { data in
             var isDelta = false
             var found: [(attributes: [String: String], value: Double)] = []
             var reader = Reader(bytes, data)
@@ -158,7 +111,7 @@ public enum OTLPMetrics {
                 switch (number, field) {
                 case (1, .bytes(let point)):
                     try progress.beginItem()
-                    found.append(try read(point: point, of: bytes, attributes: attributes))
+                    found.append(try read(point: point, of: bytes))
                 case (2, .varint(let temporality)):
                     isDelta = temporality == 1
                 default:
@@ -171,14 +124,13 @@ public enum OTLPMetrics {
         return points
     }
 
-    private static func read(point: Range<Int>, of bytes: [UInt8],
-                             attributes: Int) throws -> (attributes: [String: String], value: Double) {
+    private static func read(point: Range<Int>, of bytes: [UInt8]) throws -> (attributes: [String: String], value: Double) {
         var kept: [String: String] = [:]
         var value = 0.0
         var reader = Reader(bytes, point)
         while let (number, field) = try reader.next() {
             switch field {
-            case .bytes(let pair) where number == attributes:
+            case .bytes(let pair) where number == 7:
                 var key = "", string: String?
                 try eachMessage(1, in: bytes, pair) { key = text(bytes[$0]) }
                 guard allowedAttributes.contains(key) else { continue }
@@ -188,11 +140,11 @@ public enum OTLPMetrics {
                     }
                 }
                 kept[key] = string
-            // `as_double` of a sum, or `sum` of a histogram.
-            case .fixed64(let bits) where number == (attributes == 9 ? 5 : 4):
+            // `as_double`.
+            case .fixed64(let bits) where number == 4:
                 value = Double(bitPattern: bits)
-            // `as_int`, which only a sum has.
-            case .fixed64(let bits) where number == 6 && attributes == 7:
+            // `as_int`.
+            case .fixed64(let bits) where number == 6:
                 value = Double(Int64(bitPattern: bits))
             default:
                 break
@@ -216,6 +168,11 @@ public enum OTLPMetrics {
             return bytes[(colon + 1)...]
         }
         return bytes
+    }
+
+    /// The same for a name that is text already.
+    static func modelName(_ raw: String) -> String? {
+        PrintableName.cut(text(modelName(ArraySlice(raw.utf8))))
     }
 
     /// Long enough for every allowed name, so a longer one cannot match by its

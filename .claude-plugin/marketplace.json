@@ -9,7 +9,7 @@
     {
       "name": "coffee-bar",
       "source": "./plugin",
-      "description": "Keeps the Mac awake while Claude Code works, and lets it sleep when the work is done. Needs the coffee-bar app."
+      "description": "Keeps the Mac awake while an agent works, lets it sleep when the work is done, and counts the tokens. Needs the coffee-bar app."
     }
   ]
 }

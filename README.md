@@ -61,17 +61,18 @@ local activity bridge. A timed manual hold is available for other apps.
   Preferences turns it off. macOS can refuse the request; the panel reports
   failures.
 - When the battery cannot be read for longer than a minute, it releases its holds.
-- [A plugin for Claude Code](docs/QUICKSTART.md#2-wire-the-claude-code-hooks) that
-  one command installs, and hook setup for Codex CLI and Cursor. ChatGPT, Claude
+- [A plugin for Claude Code and Codex](docs/QUICKSTART.md#2-connect-your-agents) that
+  one command installs, and hook setup for Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;
   opening an app alone does not show that an agent is working.
 - Asks what it needs to know the first time it runs: whether to hold the
-  display, where to put the battery floor, and which agent tools to listen for.
-- Counts the tokens that Claude Code reports, by day and repository, and those
-  that Codex reports, by day, beside the battery the Mac lost while an agent
-  worked. It counts nothing until you
-  [set it up](docs/QUICKSTART.md#optional-count-tokens). Cursor does not report
-  its tokens on this Mac.
+  display and where to put the battery floor. It shows the command for each agent
+  there too.
+- [Counts the tokens](docs/QUICKSTART.md#count-tokens) that Claude Code and Codex use,
+  by day and repository, beside the battery the Mac lost while an agent worked. The
+  plugin reports them. What Claude Code asks for itself, such as the title of a session,
+  is not in these counts: that was a third of the tokens in one short session we
+  measured, and half in another. Cursor does not report its tokens on this Mac.
 - Opens at login once you ask it to, and installs nothing until you do.
 - Says when a newer version is published. It downloads no update and never
   replaces itself.

@@ -315,7 +315,7 @@ has an offer for you: to make room for an agent, or to open those apps again.
   <li>Shows how many sessions are working, and which ones are waiting on you.</li>
   <li>Every hold under <code>Auto</code> has an end, so an agent that crashed cannot pin the machine awake for ever.</li>
   <li><strong><a href="docs.html#agents">Lets an agent ask</a>.</strong> It can hold the Mac for up to 4 hours with a reason that you see, and read whether there is room for heavy work before it starts. You can revoke a request, and Off and the battery floor always win.</li>
-  <li><strong><a href="docs.html#tokens">Counts the tokens</a></strong> that Claude Code and Codex report, on this Mac and only once you set it up.</li>
+  <li><strong><a href="docs.html#tokens">Counts the tokens</a></strong> that Claude Code and Codex use, on this Mac. The plugin reports them, and a switch turns that off.</li>
   <li><strong><a href="docs.html#room">Makes room</a>.</strong> When memory runs low while an agent works, the panel offers to quit apps that you listed and are not using, and to open them again afterwards. Nothing quits without a click.</li>
   <li>Three positions: Off, Auto, On. <strong>Off is an absolute veto</strong> on everything the app holds. Only an armed lid-closed mode goes on, because a helper holds that.</li>
   <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. In Auto and On, when nobody is there, it also puts the Mac to sleep, after 5 minutes without input and a 60-second countdown. The Preferences window lets you move the floor and turn that sleep off.</li>
@@ -327,8 +327,8 @@ App Store. One outbound request, and it is a version check: at most once a day,
 when it starts, and whenever you press Check now, coffee-bar asks this site
 which release is current, carrying no identifier and downloading no update.
 Everything else stays on the machine. Agents post their events to a unix socket
-in a directory only your account can read. Token counts have a second one, and a
-port on 127.0.0.1 opens only if you count those of Codex.
+in a directory only your account can read. The telemetry of Claude Code has a second
+one, which opens only if you send it there.
 <a href="privacy.html">Privacy</a> lists what is read and kept. The app process
 never elevates its own privilege: its assertions need none, it takes no
 credentials, and it runs no interpreter as root.

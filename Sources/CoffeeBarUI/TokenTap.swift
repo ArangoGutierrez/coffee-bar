@@ -24,21 +24,25 @@ enum TokenPeriod: CaseIterable {
 ///
 /// It joins the parts that each do one thing: the receivers take a message, the
 /// decoder reads the counts, the ledger adds them up and the store keeps them.
-/// Nothing is received, and nothing is written, until the user has pasted the
-/// lines that send counts here or turned the Codex port on.
+/// A request that a plugin reports comes with the hook events instead, and needs
+/// no receiver. Nothing is written until an agent is set up to report.
 @MainActor
 @Observable
 public final class TokenTap {
 
     /// A write of the whole file, so not at every message.
     private static let saveInterval: TimeInterval = 60
+    /// Enough for the requests that come between two reports of the same one.
+    private static let mostRequestsKnown = 256
 
+    /// The user's own switch. On until it is turned off.
+    private(set) var isOn: Bool
     private(set) var wiring = TapWiring.notWired
-    /// `nil` while the user does not want Codex counted.
-    private(set) var codexTap: CodexTap?
     private(set) var today: Day
-    /// When each tool was last counted, in this run of the app.
-    private(set) var lastCounted: [AgentTool: Date] = [:]
+    /// When a plugin or a hook last reported a request, in this run of the app.
+    private var lastRequest: [AgentTool: Date] = [:]
+    /// The same of the telemetry of Claude Code.
+    private(set) var lastTelemetry: Date?
     let socketPath: String
 
     /// Whether this copy of the app may read and write the ledger. Only one may,
@@ -49,9 +53,22 @@ public final class TokenTap {
     private var isOnDisk = false
     /// Whether Claude Code sends here, as far as its settings could be read.
     private(set) var claudeSendsHere = false
-    private var misread: Set<AgentTool> = []
+    /// The tools that are set up to report each request.
+    private var reporters: Set<AgentTool> = []
+    /// The tools that reported a request.
+    private var heard: Set<AgentTool> = []
+    /// The tools whose set-up changed in this run of the app.
+    private var changed: Set<AgentTool> = []
+    /// The tools of which a turn went by without a count that should have come.
+    private var missed: Set<AgentTool> = []
+    private var misread: Set<Report> = []
     private var claudeIntake: TokenIntake
-    private var codexIntake: TokenIntake?
+
+    /// The two ways on which counts come.
+    private struct Report: Hashable {
+        let tool: AgentTool
+        let reporter: ReportedTwice.Reporter
+    }
 
     /// What became of a file that could not be read.
     private enum OldFile { case kept(String), inTheWay }
@@ -59,7 +76,6 @@ public final class TokenTap {
     private var saveFailed = false
     private var deleteFailed = false
 
-    @ObservationIgnored private let makeCodexReceiver: (CodexTap) -> any OTLPReceiving
     @ObservationIgnored private let store: any TokenStoring
     @ObservationIgnored private let settings: any SettingsStoring
     @ObservationIgnored private let battery: any BatteryChargeReading
@@ -69,17 +85,23 @@ public final class TokenTap {
     @ObservationIgnored private let now: () -> Date
 
     @ObservationIgnored private var sessions: [AgentSession] = []
+    /// The requests counted last, the newest at the end.
+    @ObservationIgnored private var known: [String] = []
+    @ObservationIgnored private var claudeReports = ReportedTwice()
+    /// The session whose turn began last, until something is counted of its tool.
+    @ObservationIgnored private var turn: [AgentTool: String] = [:]
     @ObservationIgnored private var share = BatteryShare()
     @ObservationIgnored private var unsaved = false
     @ObservationIgnored private var lastSave: TimeInterval?
 
     public convenience init() {
         let path = UnixOTLPReceiver.defaultSocketPath
+        let settings = UserDefaultsSettingsStore()
+        settings.removeWhatNobodyReads()
         self.init(socketPath: path,
                   claude: UnixOTLPReceiver(socketPath: path),
-                  codex: { LoopbackOTLPReceiver(port: $0.port, token: $0.token) },
                   store: TokenStore(),
-                  settings: UserDefaultsSettingsStore(),
+                  settings: settings,
                   battery: BatteryChargeReader(),
                   wiring: { TapWiringReader().claudeWiring(socketPath: path) },
                   home: NSHomeDirectory(),
@@ -88,13 +110,11 @@ public final class TokenTap {
     }
 
     init(socketPath: String, claude: any OTLPReceiving,
-         codex: @escaping (CodexTap) -> any OTLPReceiving,
          store: any TokenStoring, settings: any SettingsStoring, battery: any BatteryChargeReading,
          wiring: @escaping () -> TapWiring, home: String, zone: @escaping () -> TimeZone,
          now: @escaping () -> Date) {
         self.socketPath = socketPath
         claudeIntake = TokenIntake(claude)
-        makeCodexReceiver = codex
         self.store = store
         self.settings = settings
         self.battery = battery
@@ -102,6 +122,7 @@ public final class TokenTap {
         self.home = home
         self.zone = zone
         self.now = now
+        isOn = settings.bool(forKey: SettingsKey.countsTokens) ?? true
         today = Day(now(), in: zone())
     }
 
@@ -109,8 +130,12 @@ public final class TokenTap {
 
     /// Reads who wants to be counted, and opens or closes the receivers. A
     /// receiver that failed is tried again.
-    public func readSettings() {
-        let answer = readWiring()
+    ///
+    /// `reporters` are the tools that are set up to report each request, and `nil`
+    /// when the caller does not know.
+    public func readSettings(reporters: Set<AgentTool>? = nil) {
+        if let reporters, reporters != self.reporters { self.reporters = reporters }
+        let answer = readWiring(), sentHere = claudeSendsHere
         if answer != wiring { wiring = answer }
         switch wiring {
         case .wired: claudeSendsHere = true
@@ -119,7 +144,67 @@ public final class TokenTap {
         case .ownUnreadable: break
         case .notWired, .incomplete, .foreign, .managed, .unreadable: claudeSendsHere = false
         }
+        if claudeSendsHere != sentHere {
+            if lastTelemetry != nil { lastTelemetry = nil }
+            note(misread: false, by: Report(tool: .claudeCode, reporter: .telemetry))
+        }
         follow()
+    }
+
+    /// The set-up of this tool is another one now. What was said through the last one
+    /// is not true of it.
+    func forget(_ tool: AgentTool) {
+        lastRequest[tool] = nil
+        heard.remove(tool)
+        missed.remove(tool)
+        turn[tool] = nil
+        note(misread: false, by: Report(tool: tool, reporter: .plugin))
+        changed.insert(tool)
+    }
+
+    /// Counts the request that `event` is about, or follows the turn it is part of.
+    ///
+    /// Only these two report a request. Whoever else sends such an event has no row in
+    /// any window, and its counts would be in the total and nowhere else.
+    func hear(_ event: HookEvent, from tool: AgentTool) {
+        guard isOn, tool == .claudeCode || tool == .codex else { return }
+        if event.isRequest { count(event, from: tool) } else { follow(event, of: tool) }
+    }
+
+    /// A request is counted before its turn ends, so a turn that ends without one
+    /// means that something is too old or not trusted.
+    private func follow(_ event: HookEvent, of tool: AgentTool) {
+        switch event.kind {
+        case .userPromptSubmit:
+            turn[tool] = event.sessionID
+        case .stop where turn[tool] == event.sessionID:
+            turn[tool] = nil
+            // The telemetry comes later, and has its own words.
+            let hasOther = tool == .claudeCode && claudeSendsHere
+            if reporters.contains(tool), !hasOther, !missed.contains(tool) { missed.insert(tool) }
+        default:
+            break
+        }
+    }
+
+    /// Its session may be one that coffee-bar never saw start.
+    private func count(_ event: HookEvent, from tool: AgentTool) {
+        guard event.usage != nil || event.usageIsMisread else { return }
+        turn[tool] = nil
+        if missed.contains(tool) { missed.remove(tool) }
+        note(misread: event.usageIsMisread, by: Report(tool: tool, reporter: .plugin))
+        guard let usage = event.usage else { return }
+        if !heard.contains(tool) {
+            heard.insert(tool)
+            takeTheLedger()
+        }
+        guard ownership == .mine else { return }
+        if let id = usage.id {
+            guard !known.contains(id) else { return }
+            known = known.suffix(Self.mostRequestsKnown - 1) + [id]
+        }
+        let folder = event.cwd.flatMap { SessionLabel.repository(for: URL(fileURLWithPath: $0), home: home) }
+        add(usage.samples(of: tool, session: event.sessionID), from: .plugin, elsewhere: folder)
     }
 
     /// `working` has the IDs of the sessions that work. One that waits at a
@@ -162,9 +247,34 @@ public final class TokenTap {
     // MARK: - What the windows show and do
 
     var isCounting: Bool { isWanted && ownership == .mine }
+    /// When each tool was last counted, in this run of the app.
+    var lastCounted: [AgentTool: Date] {
+        guard let lastTelemetry else { return lastRequest }
+        return lastRequest.merging([.claudeCode: lastTelemetry], uniquingKeysWith: max)
+    }
+    /// Whether the counts of this tool come here, as far as anybody can tell.
+    func isCounted(_ tool: AgentTool) -> Bool { isOn && isReported(tool) }
+    private func isReported(_ tool: AgentTool) -> Bool {
+        reporters.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere)
+    }
+    func state(of tool: AgentTool, now: Date, zone: TimeZone) -> AgentState.Count {
+        guard isOn else { return .off }
+        guard isReported(tool) else { return .notReported }
+        if missed.contains(tool) { return .missedATurn }
+        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone)) }
+            ?? .none(since: changed.contains(tool) ? .setUp : .launch)
+    }
+    /// Whether anything of this tool is in the ledger.
+    func hasCounts(of tool: AgentTool) -> Bool { summary(of: .quarter).tokens[tool] != nil }
+    /// Whether a plugin reports the requests of Claude Code, and they are counted.
+    var countsClaudeRequests: Bool { isOn && (reporters.contains(.claudeCode) || heard.contains(.claudeCode)) }
+    /// Whether the counts of Claude Code lack the requests its plugin does not see.
+    /// Lines that are in place and bring nothing do not have them either.
+    var missesOwnRequests: Bool {
+        isCounted(.claudeCode) && (!claudeSendsHere || (lastRequest[.claudeCode] != nil && lastTelemetry == nil))
+    }
     /// Also true for a copy that was set aside, which no other thing shows.
     var canDelete: Bool { isOnDisk || !isEmpty }
-    var codexIntakeState: TokenIntake.State { codexIntake?.state ?? .closed }
     var isEmpty: Bool { ledger.isEmpty }
     var isShown: Bool { isCounting || !isEmpty || !notices.isEmpty }
 
@@ -194,24 +304,15 @@ public final class TokenTap {
         if case .failed(let reason) = claudeIntake.state {
             out.append(reason == .anotherCopy ? TokenText.anotherCopyCounts : TokenText.socketNotOpen)
         }
-        if let codexTap, case .failed(let reason) = codexIntake?.state {
-            out.append(reason == .portTaken ? TokenText.portTaken(codexTap.port)
-                                            : TokenText.portNotOpen(codexTap.port))
-        }
-        out += AgentTool.allCases.filter(misread.contains).map(TokenText.notUnderstood)
+        out += AgentTool.allCases.filter { tool in misread.contains { $0.tool == tool } }.map(TokenText.notUnderstood)
         return out
     }
 
-    func setCountsCodex(_ counts: Bool) {
-        if counts { settings.turnCodexTapOn() } else { settings.turnCodexTapOff() }
+    func setOn(_ on: Bool) {
+        settings.setBool(on, forKey: SettingsKey.countsTokens)
+        isOn = on
+        turn = [:]
         follow()
-    }
-
-    /// `false` when a user may not open that port.
-    func setCodexPort(_ port: Int) -> Bool {
-        guard settings.setCodexPort(port) else { return false }
-        follow()
-        return true
     }
 
     func deleteAll() {
@@ -229,34 +330,24 @@ public final class TokenTap {
 
     // MARK: - Inside
 
-    private var isWanted: Bool { claudeSendsHere || codexTap != nil }
+    private var isWanted: Bool {
+        isOn && (claudeSendsHere || !reporters.isEmpty || !heard.isEmpty)
+    }
 
     /// Does what the settings ask for, once this copy of the app may.
     private func follow() {
-        let wanted = settings.codexTap()
-        if wanted != codexTap {
-            codexIntake?.close()
-            codexIntake = wanted.map { TokenIntake(makeCodexReceiver($0)) }
-            codexTap = wanted
-            forgetConnection(of: .codex)
-        }
         takeTheLedger()
 
-        if claudeSendsHere, ownership == .mine {
-            claudeIntake.keepOpen { [weak self] in self?.receive($0, from: .claudeCode) }
+        if claudeSendsHere, isCounting {
+            claudeIntake.keepOpen { [weak self] in self?.receive($0) }
         } else {
             claudeIntake.close()
-            if !claudeSendsHere { forgetConnection(of: .claudeCode) }
-        }
-        if ownership == .mine {
-            codexIntake?.keepOpen { [weak self] in self?.receive($0, from: .codex) }
         }
     }
 
-    /// What was said about a connection is not true of the next one.
-    private func forgetConnection(of tool: AgentTool) {
-        if lastCounted[tool] != nil { lastCounted[tool] = nil }
-        if misread.contains(tool) { misread.remove(tool) }
+    private func note(misread isMisread: Bool, by report: Report) {
+        guard isMisread != misread.contains(report) else { return }
+        if isMisread { misread.insert(report) } else { misread.remove(report) }
     }
 
     /// Asked again at each reading of the settings, because the copy that has it
@@ -302,23 +393,33 @@ public final class TokenTap {
         isOnDisk = store.holdsSomething()
     }
 
-    private func receive(_ message: Data, from tool: AgentTool) {
-        turnTheDay()
+    private func receive(_ message: Data) {
+        let report = Report(tool: .claudeCode, reporter: .telemetry)
         guard let read = try? OTLPMetrics.decode(message) else {
-            misread.insert(tool)
+            note(misread: true, by: report)
             return
         }
         if read.droppedCumulative > 0 || !read.unknownTokenMetrics.isEmpty {
-            misread.insert(tool)
+            note(misread: true, by: report)
         } else if !read.samples.isEmpty {
-            misread.remove(tool)
+            note(misread: false, by: report)
         }
-        guard !read.samples.isEmpty else { return }
-        for sample in read.samples {
+        add(read.samples, from: .telemetry)
+    }
+
+    /// `elsewhere` is the repository for a session that is not known.
+    private func add(_ samples: [TokenSample], from reporter: ReportedTwice.Reporter, elsewhere: String? = nil) {
+        guard let tool = samples.first?.tool else { return }
+        turnTheDay()
+        for sample in samples {
+            let sample = tool == .claudeCode ? sample.with(count: claudeReports.new(in: sample, from: reporter)) : sample
             let session = sessions.first { $0.tool == sample.tool && $0.sessionID == sample.sessionID }
-            ledger.add(sample, repository: session.flatMap(repository), on: today)
+            ledger.add(sample, repository: session.map(repository) ?? elsewhere, on: today)
         }
-        lastCounted[tool] = now()
+        switch reporter {
+        case .plugin: lastRequest[tool] = now()
+        case .telemetry: lastTelemetry = now()
+        }
         unsaved = true
     }
 
@@ -334,7 +435,7 @@ public final class TokenTap {
 @Observable
 final class TokenIntake {
 
-    enum Failure { case anotherCopy, portTaken, other }
+    enum Failure { case anotherCopy, other }
     enum State: Equatable { case closed, opening, open, failed(Failure) }
 
     private(set) var state = State.closed
@@ -382,9 +483,7 @@ final class TokenIntake {
     }
 
     private func fail() {
-        // Read before `stop`, which forgets it.
-        let isTaken = if case .portTaken = receiver.failure { true } else { false }
         receiver.stop()
-        state = .failed(isTaken ? .portTaken : .other)
+        state = .failed(.other)
     }
 }

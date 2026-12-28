@@ -101,8 +101,8 @@
 reads on your Mac, what it keeps, where it listens and what leaves it.</p>
 
 <h2 class="eyebrow">What it reads</h2>
-<p><strong>About your agents.</strong> Hooks that you install yourself deliver session
-metadata over a local socket: what kind of event it is, which session and tool call it
+<p><strong>About your agents.</strong> Hooks that you install yourself, with the plugin or
+by hand, deliver session metadata over a local socket: what kind of event it is, which session and tool call it
 belongs to, the name of the tool, how many commands or subagents still run, and the
 folder. The plugin and the command
 <code>coffeebar hook</code> also send the number and the start time of the process the
@@ -115,15 +115,21 @@ none of it.</p>
 <p><strong>About the Mac:</strong> the battery, how short memory is, how busy the
 processors are, how hot it is, and whether closing the lid would put it to sleep.</p>
 <p><strong>Settings of your agent tools.</strong> It reads ~/.claude/settings.json,
-~/.codex/hooks.json and ~/.cursor/hooks.json to check that your hooks are wired. To tell
-whether the token counts of Claude Code come here, it also reads
+~/.codex/hooks.json and ~/.cursor/hooks.json to check that your hooks are wired. The first
+also says whether the plugin is on. For Codex it looks whether the folder
+~/.codex/plugins/cache/coffee-bar/coffee-bar is there. To tell
+whether the telemetry of Claude Code comes here, it also reads
 ~/.claude/remote-settings.json and the settings and profiles with which an organisation
 manages Claude Code. Of those it keeps the names of telemetry settings and never a
 value. It writes none of these files.</p>
-<p><strong>Token counts, if you set them up.</strong> The message in which an agent sends
-them also carries your account email, your user ID and your organisation ID. coffee-bar
-keeps the count, the kind of token, the model, the session and which part of the agent
-asked, such as a subagent. It discards the rest where it is decoded.</p>
+<p><strong>Token counts.</strong> With the plugin, an agent reports after each request to its
+model how many tokens it used, the name of the model, the session, its folder and whether
+a subagent asked. In Claude Code a small part of the plugin does that from inside Claude
+Code. The answer of the model is within its reach, and it does not read it.</p>
+<p>You can also send the telemetry of Claude Code here. Its messages carry your account
+email, your user ID and your organisation ID beside the counts. coffee-bar keeps the count,
+the kind of token, the model, the session and which part of the agent asked, and discards
+the rest where it is decoded.</p>
 <p><strong>What else runs, once you list an app that may make room.</strong> Then it
 reads which apps are open and which one is in front, and of each process its name, its
 owner, the path of its program, what started it, whether it is slowed down and whether it
@@ -140,11 +146,11 @@ field.</p>
 <p>Sessions and requests are in memory and are gone when coffee-bar quits. These files are
 in ~/Library/Application Support/coffee-bar, and only your account can read them:</p>
 <ul class="does">
-<li><code>tokens.json</code>, once you count tokens: a number per day, tool, model, part of the agent, repository and kind of token, and the battery that went meanwhile, for 90 days. A file that coffee-bar cannot read is set aside beside it for as long. Preferences deletes all of it.</li>
+<li><code>tokens.json</code>, once an agent reports tokens: a number per day, tool, model, part of the agent, repository and kind of token, and the battery that went meanwhile, for 90 days. A file that coffee-bar cannot read is set aside beside it for as long. Preferences deletes all of it.</li>
 <li><code>state/quit-apps.json</code>: the name, the identifier, the place and the process numbers of each app that it asked to quit for you, and when, until the app runs again, you keep it open or you choose Leave closed.</li>
 <li><code>state/demotion-journal.json</code>: which processes it slowed down and how to undo that, until it is undone.</li>
 </ul>
-<p>Your settings, the apps you listed, the secret for Codex and the time of the last check
+<p>Your settings, the apps you listed and the time of the last check
 for updates are in the preferences of the app, as with every app. Lid-closed mode keeps a
 record of its own, which belongs to the helper that macOS runs. <strong>Open coffee-bar at
 login</strong> writes ~/Library/LaunchAgents/com.coffeebar.loginitem.plist, with the path of
@@ -153,8 +159,7 @@ the app. Turning that off removes the file, and deleting the app does not.</p>
 <h2 class="eyebrow">Where it listens</h2>
 <ul class="does">
 <li><code>ingest.sock</code>, a unix socket that only your account can use. Hooks post events to it, and an agent can ask for time awake or read the status.</li>
-<li><code>metrics.sock</code>, a second one for the token counts of Claude Code. It exists only once your Claude Code settings send them there.</li>
-<li>Port 8788 on 127.0.0.1, or the one you choose, only while <strong>Count Codex tokens</strong> is on in Preferences. Codex cannot use a socket. Nothing outside this Mac can reach the port, and a request without the secret is refused.</li>
+<li><code>metrics.sock</code>, a second one for the telemetry of Claude Code. It exists only once your Claude Code settings send it there.</li>
 </ul>
 <p>The status has the battery, the state of the Mac, the position of the control, how many
 sessions work or wait, for which agent tools the hooks are wired, how many apps it offers
@@ -173,8 +178,7 @@ displays it. A test in the suite fails if that ever changes.</p>
 and whenever you press Check now, coffee-bar asks this site which release is
 current. There is no telemetry, no analytics and no crash reporting. The
 sockets coffee-bar opens are unix domain sockets, which live in the
-filesystem and have no address, no port, and no route off this machine. The one
-port it can open answers this Mac only.</p>
+filesystem and have no address, no port, and no route off this machine.</p>
 
 <h2 class="eyebrow">The one request, named in advance</h2>
 <p>The check for updates named here ships in v0.3.0. This page named what it

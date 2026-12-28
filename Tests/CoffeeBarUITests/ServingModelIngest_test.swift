@@ -1420,3 +1420,23 @@ private func makeModel(listener: any IngestListening,
     model.refresh()
     #expect(bench.wiringReads == reads + 1)
 }
+
+@MainActor
+@Test func aRequestReachesTheTokenCountsAndNoSession() throws {
+    let listener = StubListener(), holder = CountingHolder()
+    let bench = TokenBench(wiring: .notWired)
+    let model = makeModel(listener: listener, holder: holder, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    let usage = RequestUsage(id: "r1", model: "m", source: "main", counts: [.output: 7])
+    // A request on its own says nothing about who works, so it holds nothing.
+    listener.deliver(HookEvent(hookEventName: "PostModelRequest", sessionID: "s1", cwd: "/Users/x/src/late",
+                               usage: usage))
+    #expect(bench.today.total == 7)
+    #expect(model.isServing == false && holder.acquireCount == 0)
+
+    listener.deliver(HookEvent(hookEventName: "SessionStart", sessionID: "s2", cwd: "/Users/x/src/coffee-bar"))
+    listener.deliver(HookEvent(hookEventName: "PostModelRequest", sessionID: "s2", cwd: "/tmp",
+                               usage: RequestUsage(id: "r2", model: "m", source: "main", counts: [.output: 5])))
+    #expect(bench.today.repositories.map(\.name) == ["late", "coffee-bar"])
+    #expect(bench.today.tokens == [.claudeCode: 12])
+}

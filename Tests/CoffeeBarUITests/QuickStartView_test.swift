@@ -216,7 +216,7 @@ private func configuredUser() -> [String: Any] {
     #expect(store.writes.isEmpty, """
         opening the quick start wrote \(store.writes) to the preferences. \
         Pre-filling is READING the user's values and showing them. A wizard \
-        that writes on the way in has answered three questions on behalf of a \
+        that writes on the way in has answered two questions on behalf of a \
         user who has not been asked them yet, and for agentTools that is not \
         recoverable: absent means never asked, and any written value means \
         asked and answered.
@@ -378,25 +378,28 @@ private func configuredUser() -> [String: Any] {
 // MARK: - What the page says
 
 @MainActor
-@Test func theQuickStartAsksThreeDistinctQuestions() {
-    // Named bug this catches: a copy-paste that asks the same question three
-    // times, or a question with no text at all. The sentences live on the model
+@Test func theQuickStartAsksTwoDistinctQuestions() {
+    // Named bug this catches: a copy-paste that asks the same question
+    // twice, or a question with no text at all. The sentences live on the model
     // rather than in the view because design §5.4 rules out asserting on
     // rendered AppKit text — copy composed in a view is copy no check reads,
     // which is how this window came to promise a scope nobody had checked
     // (issue #73).
     let questions = [ServingModel.quickStartDisplayQuestion,
-                     ServingModel.quickStartFloorQuestion,
-                     ServingModel.quickStartToolsQuestion]
+                     ServingModel.quickStartFloorQuestion]
 
     for question in questions {
         #expect(question.isEmpty == false)
     }
-    #expect(Set(questions).count == 3, "the quick start asks \(Set(questions).count) distinct questions, not three")
+    #expect(Set(questions).count == 2, "the quick start asks \(Set(questions).count) distinct questions, not two")
 
     // The two exits are named differently, because they do different things.
     #expect(ServingModel.quickStartFinishLabel != ServingModel.quickStartDeferLabel)
-    #expect(ServingModel.quickStartIntro.isEmpty == false)
+    // It claims nothing about an app that no agent reports to yet.
+    #expect(ServingModel.quickStartIntro == """
+        Connect the agents you use, and answer two questions. All of it is in this window too, so it can be \
+        changed later.
+        """)
 }
 
 // MARK: - The page is wired to the window
@@ -421,8 +424,8 @@ private func quickStartSurface(named name: String) throws -> String {
                    encoding: .utf8))
 }
 
-@Test func theQuickStartPageAsksAllThreeQuestionsThroughTheModel() throws {
-    // Named bug this catches: a page that draws two of the three questions, or
+@Test func theQuickStartPageConnectsAgentsAndAsksThroughTheModel() throws {
+    // Named bug this catches: a page that leaves one of the three parts out, or
     // one that holds its own `@State` copy of an answer. The copy is the
     // subtler of the two — it works for the length of one window and disagrees
     // with the Settings window the moment either changes, which is the defect
@@ -443,16 +446,21 @@ private func quickStartSurface(named name: String) throws -> String {
         QuickStartView declares no body, so nothing in it asks the user anything.
         """)
 
-    // The three questions, each named by the SEAM it is bound to rather than by
+    // The three parts, each named by the SEAM it is bound to rather than by
     // its wording. A label is a string this check cannot read; a binding is the
     // thing that makes the answer land on the right key.
-    for seam in ["$model.holdDisplayAwake", "FloorSlider(model: model)", "model.setAdvises("] {
+    for seam in ["$model.holdDisplayAwake", "FloorSlider(model: model)", "YourAgents(model: model)"] {
         #expect(body.contains(seam), """
             QuickStartView.body never names \(seam), so one of the three \
-            questions is not asked — or is asked through a path that does not \
+            parts is not there — or is asked through a path that does not \
             write the key the Settings window writes.
             """)
     }
+
+    // The agents come first: without one, coffee-bar has nothing to do.
+    let agents = try #require(body.range(of: "YourAgents(model: model)"))
+    let display = try #require(body.range(of: "$model.holdDisplayAwake"))
+    #expect(agents.lowerBound < display.lowerBound)
 
     // BOTH EXITS. A page with no way out of it is a first-run experience the
     // user cannot leave.
@@ -526,6 +534,18 @@ private func quickStartSurface(named name: String) throws -> String {
         decides to show the quick start is not the record every check in this \
         file drives.
         """)
+}
+
+/// The rows of the agents make the page longer than the sheet it opens in. The
+/// buttons that close it must not scroll out of sight with them.
+@Test func theQuickStartKeepsItsExitsInSightBelowThePage() throws {
+    let code = try quickStartSurface(named: "QuickStartView.swift")
+    let page = try #require(braceBlock(after: "ScrollView", in: code)?.block, "the page does not scroll")
+    #expect(page.contains("YourAgents("))
+    for exit in ["quickStartDeferLabel", "quickStartFinishLabel"] {
+        #expect(code.contains(exit), "the page has no \(exit)")
+        #expect(!page.contains(exit), "\(exit) scrolls away with the page")
+    }
 }
 
 // MARK: - Who opens the window the page lives in

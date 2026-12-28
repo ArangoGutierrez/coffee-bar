@@ -329,18 +329,18 @@ This is the authoritative list. Everything on it is out of scope for every
 in its own discussion. Reject scope creep against it.
 
 - **No reading, parsing, storing, or displaying agent transcripts.**
-  `transcript_path` and `~/.claude/projects/**/*.jsonl` hold proprietary source
-  code and secrets. coffee-bar reads session metadata and nothing else. This is
-  a privacy commitment, not a performance one. Token accounting does not relax
-  it: that feature reads the OTLP metrics stream, which carries counters and
-  attributes and no content whatsoever. Deriving token counts by parsing
-  transcripts is rejected outright.
+  `transcript_path` and `~/.claude/projects/**/*.jsonl` hold proprietary source code
+  and secrets. coffee-bar reads session metadata and nothing else. This is a privacy
+  commitment, not a performance one. Token accounting does not relax it: that
+  feature takes the counts that the plugin or a hook reports for each request, and
+  the metrics of Claude Code where the user sends them. Neither has content in what
+  coffee-bar decodes. Deriving token counts by parsing transcripts is rejected
+  outright.
 - **No outbound request beyond the version check.** No telemetry and no crash
   reporting to a third party. The app asks the project's own page which version is
-  the newest, and downloads nothing. It listens on private unix sockets, and for
-  Codex on one port of 127.0.0.1 when the user turns that on. `Package.swift` has no
-  external dependencies. `SECURITY.md` names every channel, and a new one is written
-  there first.
+  the newest, and downloads nothing. It listens on private unix sockets and on no
+  port. `Package.swift` has no external dependencies. `SECURITY.md` names every
+  channel, and a new one is written there first.
 - **No power over an agent.** coffee-bar never returns `decision`,
   `permissionDecision`, or `continue: false` to a hook. A power utility that can block
   your tool calls is a supply-chain risk. An agent can ask for the Mac to stay awake,

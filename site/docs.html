@@ -465,8 +465,8 @@ Mac has to give before it starts something large. It gets three tools:</p>
 <li><code>power_status</code> says what holds the Mac and why, how much battery is left, whether closing the lid puts the Mac to sleep, and whether there is room for heavy work or the Mac is already busy, hot or short of memory.</li>
 </ul>
 
-<p>The plugin on <a href="install.html">the Install page</a> brings them to Claude Code,
-and Preferences prints the lines for Claude Code, Codex and Cursor. A script can do the
+<p>The plugin on <a href="install.html">the Install page</a> brings them to Claude Code
+and Codex, and Preferences prints the lines for Claude Code, Codex and Cursor. A script can do the
 same with <code>coffeebar hold</code>, <code>coffeebar release</code> and
 <code>coffeebar status</code>.</p>
 
@@ -478,20 +478,22 @@ A request never changes the lid, the floor or the position of a control.
 <h2 class="eyebrow" id="tokens">Counting tokens</h2>
 
 <p>Claude Code and Codex can report how many tokens they use. coffee-bar adds them up on
-this Mac, by day and model, and shows beside them the battery that the Mac lost while an
-agent worked. Those of Claude Code are listed by repository too. The panel shows today.
+this Mac, by day, model and repository, and shows beside them the battery that the Mac
+lost while an agent worked. The panel shows today.
 <strong>Details…</strong> opens a window with up to 90 days, which also writes a CSV file
 and deletes everything.</p>
 
-<p>Nothing is counted until you paste the lines that Preferences prints. Claude Code then
-uses a second private socket. Codex cannot use a socket, so
-<strong>Count Codex tokens</strong> opens one port on 127.0.0.1, guarded by a secret, and
-it is off until you turn it on.</p>
+<p>The plugin reports the counts, so there is nothing more to set up. <strong>Count
+tokens</strong> in Preferences turns that off. The plugin does not see what Claude Code
+asks for itself, such as the title of a session or the summary of a
+<code>/compact</code>, nor a request that you stop. In a short session that can be half of
+the tokens. For a full count, Preferences has lines that send the telemetry of Claude Code
+to a second private socket.</p>
 
-<p>Two limits. The battery is what the whole Mac lost, screen included, and not what the
+<p>Two more limits. The battery is what the whole Mac lost, screen included, and not what the
 agent used. And counts that are sent while coffee-bar does not run are lost. coffee-bar
 states no price.
-<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#optional-count-tokens">The quick start has the set-up</a>.</p>
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#count-tokens">The quick start has the rest</a>.</p>
 
 <h2 class="eyebrow" id="room">Making room</h2>
 

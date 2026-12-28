@@ -25,9 +25,9 @@ tools for what the hooks cannot see.
 - Ask for the time that the work needs, and a little more. The most is 240 minutes. Send
   the `id` again to extend.
 - Call `release` with the `id` as soon as the work is done. The battery is the user's.
-- A request that you forget ends after its time, or when Claude Code quits. The end of
+- A request that you forget ends after its time, or when the program you run in quits. The end of
   this conversation alone does not end it.
-- For work that outlives Claude Code, give the process in `pid`. The request then ends
+- For work that outlives that program, give the process in `pid`. The request then ends
   when that process does.
 - Read the answer. When it says that closing the lid still puts the Mac to sleep, tell the
   user before they walk away with it.

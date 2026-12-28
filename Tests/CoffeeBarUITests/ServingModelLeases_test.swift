@@ -40,6 +40,7 @@ private final class Settings: SettingsStoring, @unchecked Sendable {
 }
 
 private struct Hooks: HookHealthProviding {
+    func setUps() -> [AgentTool: AgentSetUp] { [:] }
     func status() -> HookHealthStatus { .wired }
     func statuses(advising tools: Set<AgentTool>) -> [AgentTool: HookHealthStatus] {
         [.claudeCode: .wired, .codex: .missing(["Stop"])]

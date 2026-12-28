@@ -24,6 +24,7 @@ struct TokenDetailsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(TokenText.headline(summary, isCounting: tap.isCounting)).font(.headline)
+                if !tap.isOn { Text(TokenText.switchedOff).foregroundStyle(.secondary) }
                 if let battery = TokenText.batteryLine(summary) {
                     Text(battery).foregroundStyle(.secondary)
                 }
@@ -34,8 +35,8 @@ struct TokenDetailsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.claudeSendsHere,
-                                               codexIsCounted: tap.codexTap != nil), id: \.name) {
+                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.isCounted(.claudeCode),
+                                               codexIsCounted: tap.isCounted(.codex)), id: \.name) {
                         TokenRowView(row: $0)
                     }
                     if !repositories.isEmpty {
@@ -53,10 +54,8 @@ struct TokenDetailsView: View {
                 }
             }
 
-            Text(TokenText.batteryNote)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Caption(TokenText.batteryNote)
+            if tap.missesOwnRequests { Caption(TokenText.ownRequests) }
 
             if exportFailed { AdvisoryRow(line: TokenText.notExported) }
 

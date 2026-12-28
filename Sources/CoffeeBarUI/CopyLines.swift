@@ -9,10 +9,9 @@ import SwiftUI
 struct CopyLines: View {
     let text: String
     let label: String
-    var isSecret = false
 
     var body: some View {
-        Button(label) { Self.copy(text, isSecret: isSecret, to: .general) }
+        Button(label) { Self.copy(text, to: .general) }
         DisclosureGroup("Show the lines") {
             Text(verbatim: text)
                 .font(.caption)
@@ -24,11 +23,8 @@ struct CopyLines: View {
         .font(.caption)
     }
 
-    /// A secret stays on this Mac, and carries the mark by which clipboard
-    /// managers know what to leave out of their history.
-    static func copy(_ text: String, isSecret: Bool, to board: NSPasteboard) {
-        board.prepareForNewContents(with: isSecret ? .currentHostOnly : [])
+    static func copy(_ text: String, to board: NSPasteboard) {
+        board.clearContents()
         board.setString(text, forType: .string)
-        if isSecret { board.setString("", forType: .init("org.nspasteboard.ConcealedType")) }
     }
 }

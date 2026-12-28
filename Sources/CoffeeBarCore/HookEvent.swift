@@ -138,6 +138,12 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
 
+    /// What a request to the model cost, on the event of a request only.
+    public let usage: RequestUsage?
+    /// Whether the event says what the request cost in a way this version does not
+    /// know, in whole or in part.
+    public let usageIsMisread: Bool
+
     /// The process the hook ran under, when the sender names it. The listener
     /// sets it from a header, and nothing in a payload can.
     public var process: ProcIdentity?
@@ -157,10 +163,17 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// `nil` for an event this version does not act on.
     public var kind: HookEventKind? { HookEventKind(rawValue: hookEventName) }
 
+    /// Whether this is about one request to a model, and not about who works.
+    public var isRequest: Bool { hookEventName == RequestUsage.eventName }
+
+    /// Whether a session begins here, with the hooks that are there now. `/clear` and a
+    /// compaction say the same word of a session that goes on.
+    public var startsASession: Bool { kind == .sessionStart && source != "clear" && source != "compact" }
+
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
                 toolUseID: String? = nil, notification: NotificationKind? = nil,
-                runningBackgroundTasks: Int = 0) {
+                runningBackgroundTasks: Int = 0, usage: RequestUsage? = nil, usageIsMisread: Bool = false) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
@@ -170,6 +183,8 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         self.toolUseID = toolUseID
         self.notification = notification
         self.runningBackgroundTasks = runningBackgroundTasks
+        self.usage = usage
+        self.usageIsMisread = usageIsMisread
     }
 
     public init(from decoder: any Decoder) throws {
@@ -200,6 +215,8 @@ public struct HookEvent: Decodable, Equatable, Sendable {
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []
         runningBackgroundTasks = tasks.count(where: \.usesThisMac)
+        (usage, usageIsMisread) = hookEventName == RequestUsage.eventName
+            ? RequestUsage.read(from: decoder) : (nil, false)
     }
 
     /// The two words read off a background task. It also carries its command

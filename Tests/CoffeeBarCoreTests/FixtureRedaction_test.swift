@@ -159,7 +159,7 @@ func trackedTextFiles() throws -> [String] {
         .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Fixtures/otlp")
     let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         .filter { $0.hasSuffix(".bin") }
-    #expect(names.count >= 3, "read \(names.count) messages at \(folder.path)")
+    #expect(names.count >= 2, "read \(names.count) messages at \(folder.path)")
 
     func found(_ pattern: String, in text: String) throws -> Set<String> {
         let matches = try NSRegularExpression(pattern: pattern)

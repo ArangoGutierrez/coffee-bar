@@ -702,10 +702,12 @@ private func kilobytes(_ bytes: Int) -> String { String(Int((Double(bytes) / 100
 }
 
 /// The line for the plugin on the install page is the one the app prints.
-@Test func theInstallPageShowsTheLineThatInstallsThePlugin() throws {
+@Test(arguments: [AgentTool.claudeCode, .codex])
+func theInstallPageShowsTheLineThatInstallsThePlugin(tool: AgentTool) throws {
     let line = try #require(ControlSnippet.pluginLine(
-        command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/someone"))
-    #expect(try surfaceText("site/install.html").contains("<pre>\(line)</pre>"))
+        for: tool, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+    let page = try surfaceText("site/install.html")
+    #expect(page.contains("<pre>\(line.replacingOccurrences(of: "&", with: "&amp;"))</pre>"))
 }
 
 /// The privacy page names every place where the app listens or keeps something about you.
@@ -713,13 +715,15 @@ private func kilobytes(_ bytes: Int) -> String { String(Int((Double(bytes) / 100
 /// It reads the page and not the app, so a new file or socket has to be added here by hand.
 @Test func thePrivacyPageNamesEveryPlaceTheAppListensAndWrites() throws {
     let page = try surfaceText("site/privacy.html")
-    let port = try #require(try matches("defaultCodexPort: Int \\{ (\\d+) \\}", in: surfaceText(
-        "Sources/CoffeeBarPower/SettingsStore.swift")).first)[1]
-    for name in ["ingest.sock", "metrics.sock", "127.0.0.1", "tokens.json", "quit-apps.json",
+    for name in ["ingest.sock", "metrics.sock", "tokens.json", "quit-apps.json",
                  "demotion-journal.json", "for \(TokenLedger.daysKept) days",
                  "~/Library/LaunchAgents/com.coffeebar.loginitem.plist",
-                 "Port \(port) on 127.0.0.1, or the one you choose"] {
+                 "~/.codex/plugins/cache/coffee-bar/coffee-bar", "remote-settings.json"] {
         #expect(page.contains(name), "site/privacy.html does not name \(name)")
+    }
+    // A beta opened one for Codex, and four pages said so.
+    for name in ["privacy", "index", "docs", "changelog"] {
+        #expect(try !surfaceText("site/\(name).html").contains("127.0.0.1"), "site/\(name).html names a port")
     }
 }
 

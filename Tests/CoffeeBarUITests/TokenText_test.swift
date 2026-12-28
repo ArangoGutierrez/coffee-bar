@@ -58,15 +58,14 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     #expect(TokenText.batteryLine(summary(battery: [nil: 3, "a": 11.2])) == "Battery used while working: 14%")
 }
 
-@Test func thePanelNamesThreeRepositoriesAndCodexApart() {
+@Test func thePanelNamesTheThreeBusiestRepositoriesOfAllTools() {
     let busy = summary([(.claudeCode, "coffee-bar", 1_100_000), (.claudeCode, nil, 320_000),
-                        (.claudeCode, "other", 90_000), (.claudeCode, "fourth", 10_000), (.codex, nil, 110_000)],
+                        (.claudeCode, "other", 90_000), (.claudeCode, "fourth", 10_000), (.codex, "other", 110_000)],
                        battery: ["coffee-bar": 9, "other": 3, "fourth": 1])
     #expect(TokenText.panelRows(busy) == [
         TokenRow(name: "coffee-bar", tokens: "1.10 M", battery: "9%"),
         TokenRow(name: "Unknown repository", tokens: "320.0 K", battery: ""),
-        TokenRow(name: "other", tokens: "90.0 K", battery: "3%"),
-        TokenRow(name: "Codex, all", tokens: "110.0 K", battery: ""),
+        TokenRow(name: "other", tokens: "200.0 K", battery: "3%"),
     ])
     #expect(TokenText.panelRows(summary()) == [])
 }
@@ -113,23 +112,39 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
 // MARK: - Preferences
 
 @Test func everyStateOfClaudeCodeIsExplained() {
-    func say(_ wiring: TapWiring, last: String? = nil) -> String {
-        TokenText.claudeState(wiring, lastCounted: last)
+    func say(_ wiring: TapWiring, last: String? = nil, isOn: Bool = true, plugin: Bool = true) -> String {
+        TokenText.claudeState(wiring, last: last, isOn: isOn, pluginCounts: plugin)
     }
     #expect(say(.notWired).contains("~/.claude/settings.json"))
     // The usual file has hooks in it and no env block.
     #expect(say(.notWired).contains("inside the braces that are there"))
-    #expect(say(.wired).contains("No count has arrived since coffee-bar started"))
-    #expect(say(.wired, last: "at 14:32").hasSuffix("The last count came at 14:32."))
+    #expect(say(.wired).hasPrefix("The lines are in place, and nothing has come from them yet."))
+    #expect(say(.wired, last: "at 14:32") == "Claude Code sends its telemetry here. It last came at 14:32.")
     for (wiring, name) in [(TapWiring.incomplete(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.foreign(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.managed(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.unreadable("managed-settings.json"), "managed-settings.json")] {
         #expect(say(wiring).contains(name), "\(wiring)")
-        #expect(say(wiring).contains("not counted"), "\(wiring)")
     }
     #expect(say(.managed([])).contains("organisation"))
     #expect(say(.foreign([])).contains("one place"))
+    // Three ways in which nothing comes, and what counts then.
+    for other in [TapWiring.foreign([]), .managed([]), .unreadable("a.json")] {
+        #expect(say(other).hasSuffix(" The plugin still counts."), "\(other)")
+        #expect(say(other, plugin: false).hasSuffix(" Its plugin would count here all the same. See Your agents."),
+                "\(other)")
+        #expect(!say(other, plugin: false).contains("still counts"), "\(other)")
+    }
+    // Nobody counts then, whatever is in the files.
+    for wiring in [TapWiring.notWired, .wired, .incomplete(["A"]), .foreign(["A"]), .managed(["A"]),
+                   .unreadable("a.json"), .ownUnreadable] {
+        for plugin in [true, false] {
+            let text = say(wiring, last: "at 14:32", isOn: false, plugin: plugin)
+            #expect(text.hasSuffix(" Counting tokens is switched off."), "\(wiring)")
+            #expect(!text.contains("still counts") && !text.contains("would count"), "\(wiring)")
+            #expect(!say(wiring, plugin: plugin).contains("switched off"), "\(wiring)")
+        }
+    }
     #expect(say(.unreadable("")).hasPrefix("A settings file could not be read"))
     #expect(say(.ownUnreadable).hasPrefix("~/.claude/settings.json could not be read"))
     #expect(say(.ownUnreadable).contains("braces"), "a paste is what breaks it most often")
@@ -158,26 +173,26 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     }
 }
 
-@Test func theCodexSwitchSaysWhereItsNumbersGoOtherwise() {
-    #expect(TokenText.codexNote.contains("OpenAI"))
-    #expect(TokenText.codexNote.contains("instead"))
-    #expect(TokenText.codexOffNote.contains("~/.codex/config.toml"))
+@Test func theScreenSaysWhatThePluginDoesNotSee() {
+    #expect(TokenText.ownRequests == """
+        Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
+        Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
+        they can be half of the tokens. \
+        For a full count, see Set up by hand in Preferences.
+        """)
 }
 
-@Test func everyStateOfTheCodexPortIsExplained() {
-    #expect(TokenText.codexState(.opening, port: 8_788, lastCounted: nil) == "Opening port 8788.")
-    let open = TokenText.codexState(.open, port: 9_000, lastCounted: nil)
-    #expect(open?.contains("9000") == true)
-    // Pasted above the user's own keys, the table swallows them. Pasted twice,
-    // or beside a table that is there, Codex does not start.
-    #expect(open?.contains("at the end of ~/.codex/config.toml") == true)
-    #expect(open?.contains("change only its metrics_exporter line") == true)
-    #expect(open?.contains("since coffee-bar started") == true)
-    #expect(TokenText.portTaken(9_000).contains("replace the metrics_exporter line"))
-    #expect(TokenText.codexState(.open, port: 9_000, lastCounted: "at 14:32")?.hasSuffix("came at 14:32.") == true)
-    // The advisory above it says what happened, and once is enough.
-    #expect(TokenText.codexState(.failed(.portTaken), port: 9_000, lastCounted: nil) == nil)
-    #expect(TokenText.codexState(.closed, port: 9_000, lastCounted: nil) == nil)
+@Test func whoeverRunsTheCommandReadsFirstWhatItBrings() {
+    #expect(AgentText.intro == """
+        For Claude Code and Codex, one command installs the coffee-bar plugin. coffee-bar then keeps the Mac awake \
+        while the agent works, counts its tokens, and lets it ask for the Mac by itself. You run the command: \
+        coffee-bar writes to no settings file.
+        """)
+    #expect(AgentText.whatThePluginIs == """
+        The plugin comes from github.com/ArangoGutierrez/coffee-bar. At each event of a session it starts a short \
+        program that tells this app. In Claude Code a small part of it runs inside Claude Code itself, and hands \
+        over what each request cost. To trust its hooks in Codex is to let Codex start that program.
+        """)
 }
 
 @Test func whatIsKeptNamesTheBatteryToo() {
@@ -187,16 +202,12 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
 }
 
 @MainActor
-@Test func theSecretIsMarkedForClipboardManagers() {
-    let board = NSPasteboard(name: .init("cb-test-\(UUID().uuidString)"))
+@Test func copiedLinesReplaceWhatWasOnTheClipboard() {
+    let board = NSPasteboard(name: .init("coffee-bar-test-\(UUID().uuidString)"))
     defer { board.releaseGlobally() }
-    let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-    CopyLines.copy("lines", isSecret: true, to: board)
-    #expect(board.string(forType: .string) == "lines")
-    #expect(board.types?.contains(concealed) == true)
-    CopyLines.copy("more", isSecret: false, to: board)
+    CopyLines.copy("lines", to: board)
+    CopyLines.copy("more", to: board)
     #expect(board.string(forType: .string) == "more")
-    #expect(board.types?.contains(concealed) == false)
 }
 
 @Test func theQuestionBeforeDeletingSaysWhatGoes() {

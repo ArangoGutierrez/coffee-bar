@@ -65,8 +65,8 @@ public enum LoginItemError: Error, Equatable {
 ///
 /// # Why it WRITES a file, when the rest of this product prints one
 ///
-/// Design §6 is "print, never write", and the Agent tools section obeys it: it
-/// copies a hook snippet to the pasteboard and refuses to merge it into the
+/// Design §6 is "print, never write", and "Your agents" obeys it: it copies a
+/// command or a hook snippet to the pasteboard and refuses to merge it into the
 /// agent tool's own configuration file. That rule is about SHARED TERRITORY.
 /// Those files belong to another tool that is also editing them, and this
 /// workspace records a six-occurrence last-writer-wins clobber in exactly that
