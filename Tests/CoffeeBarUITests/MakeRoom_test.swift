@@ -55,18 +55,31 @@ final class MakeRoomDesk: RunningApplicationsProviding, AppControlling, QuitApps
 
 @MainActor
 final class MakeRoomBench {
+    /// What the room reads, apart from the bench: a view that a test has closed can hold the
+    /// room for a moment longer than the test holds its bench.
+    @MainActor private final class Around {
+        var time: TimeInterval = 10_000
+        var awake: Set<pid_t> = []
+    }
+    private let around = Around()
     let desk = MakeRoomDesk(), settings = TokenMemorySettings()
-    var time: TimeInterval = 10_000
-    var awake: Set<pid_t> = []
+    var time: TimeInterval {
+        get { around.time }
+        set { around.time = newValue }
+    }
+    var awake: Set<pid_t> {
+        get { around.awake }
+        set { around.awake = newValue }
+    }
     private(set) var room: MakeRoom!
 
     init(listed: [String] = [music.id, browser.id], closed: [QuitApp] = []) {
         settings.setStringArray(listed, forKey: SettingsKey.listedApplications)
         desk.file = closed
         room = MakeRoom(applications: desk, control: desk, processes: desk, store: desk, settings: settings,
-                        wakeful: { [unowned self] in awake }, now: { [unowned self] in time },
+                        wakeful: { [around] in around.awake }, now: { [around] in around.time },
                         date: { Date(timeIntervalSince1970: 1_000_000) },
-                        pause: { [unowned self] in time += 1 })
+                        pause: { [around] in around.time += 1 })
     }
 
     func tick(after seconds: TimeInterval = 0, isNeeded: Bool = true, pressure: MemoryPressure = .warning,

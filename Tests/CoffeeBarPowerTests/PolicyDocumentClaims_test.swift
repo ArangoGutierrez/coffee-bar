@@ -1192,10 +1192,11 @@ private func citedFile(named name: String) -> URL? {
     // would let half of them stop resolving with this guard still green. Raise
     // it with every conversion round, for the same reason. It went from 29 to 28
     // when the comment that cited `ProbeRun_test.swift` was deleted with the lock
-    // it explained.
-    #expect(anchorsChecked >= 28, """
+    // it explained, and to 26 when `SettingsWindow_test.swift` took the place of a
+    // file whose comments cited two others.
+    #expect(anchorsChecked >= 26, """
         resolved \(anchorsChecked) anchor citation(s) against a measured floor of \
-        28, so the citation pattern has rotted and this guard is reading less \
+        26, so the citation pattern has rotted and this guard is reading less \
         than the tree holds
         """)
 }

@@ -19,10 +19,11 @@ private struct Bench {
     var now: Date { start.addingTimeInterval(Double(minute) * 60) }
 
     mutating func send(_ name: String, _ id: String = "a", tool: AgentTool = .claudeCode, call: String? = nil,
-                       notification: NotificationKind? = nil, background: Int = 0) {
+                       notification: NotificationKind? = nil, background: Int = 0,
+                       source: String? = nil) {
         minute += 1
         sessions = SessionHub.apply(from: tool, HookEvent(
-            hookEventName: name, sessionID: id, toolUseID: call, notification: notification,
+            hookEventName: name, sessionID: id, source: source, toolUseID: call, notification: notification,
             runningBackgroundTasks: background), to: sessions, at: Moment(now))
     }
 
@@ -99,6 +100,32 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(bench.rows().first?.since == at(1))
 }
 
+/// Where the prompt has no hook, the first call after a rest is the first word of a turn.
+/// With work in the background it can be the call of a subagent, which starts nothing.
+@Test func aCallWithoutAPromptStartsATurnOnlyAfterARest() {
+    for (background, began, ending) in [(0, 3, nil), (1, 1, AgentSession.TurnEnding.finished)] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("Stop", background: background)
+        bench.send("PreToolUse", call: "1")
+        #expect(bench.sessions.first?.turnBeganAt == at(began), "with \(background) in the background")
+        #expect(bench.sessions.first?.turnEnding == ending)
+        #expect(bench.rows().first?.group == .working)
+        #expect(bench.rows().first?.since == at(began))
+    }
+}
+
+@Test func aSessionThatStartsAgainHasHadNoTurn() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("StopFailure")
+    bench.send("SessionEnd")
+    bench.send("SessionStart")
+    #expect(bench.sessions.first?.turnBeganAt == nil)
+    #expect(bench.sessions.first?.turnEnding == nil)
+    #expect(bench.rows() == [])
+}
+
 @Test func anUnansweredPromptWaitsAndAnAnsweredOneWorks() {
     var bench = Bench()
     bench.send("UserPromptSubmit")
@@ -142,6 +169,9 @@ private func said(_ rows: [SessionRow]) -> [String] {
     var bench = Bench()
     bench.send("UserPromptSubmit")
     bench.send("Notification", notification: .elicitationDialog)
+    #expect(said(bench.rows()) == ["a waiting permission"])
+    // The conversation is compacted while the form is up, and no call stands for it.
+    bench.send("SessionStart", source: "compact")
     #expect(said(bench.rows()) == ["a waiting permission"])
     bench.send("Notification", notification: .elicitationResponse)
     #expect(said(bench.rows()) == ["a working -"])

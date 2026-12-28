@@ -82,7 +82,6 @@ enum Situation: String, CaseIterable {
         let tokens = TokenBench(wiring: self == .nothingSetUp ? .notWired : .wired)
         let room = MakeRoomBench()
         let bench = WindowBench(tokens: tokens.tap, room: room.room)
-        bench.keeps = [tokens, room]
         switch self {
         case .nothingSetUp:
             bench.mac.agents = [:]

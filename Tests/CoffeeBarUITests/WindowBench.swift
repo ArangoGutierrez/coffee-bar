@@ -68,8 +68,6 @@ final class WindowBench {
     let mac = Mac()
     let settings: TokenMemorySettings
     let model: ServingModel
-    /// The benches of the parts refer to themselves without owning, so somebody has to.
-    var keeps: [AnyObject] = []
 
     init(settings: TokenMemorySettings = TokenMemorySettings(), tokens: TokenTap? = nil, room: MakeRoom? = nil,
          version: String = "0.4.0") {

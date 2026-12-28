@@ -66,8 +66,7 @@ public final class ServingModel {
     ///
     /// The model holds the protocol and never the fetcher's type, so this file
     /// stays out of the one place in this application allowed to name
-    /// `URLSession`. `thePreferencesWindowNeverReachesTheNetworkItself` holds
-    /// the same line one layer up.
+    /// `URLSession`. `noViewGoesAroundTheModel` holds the same line one layer up.
     private let updates: any ReleaseManifestFetching
     private let policy: StalePolicy
     private let now: @Sendable () -> Date

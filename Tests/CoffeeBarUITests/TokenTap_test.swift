@@ -114,27 +114,41 @@ final class TokenMemorySettings: SettingsStoring, @unchecked Sendable {
 final class TokenBench {
     let claude = TokenFakeReceiver(), store = TokenMemoryStore(), battery = TokenFakeBattery()
     let settings: TokenMemorySettings
-    var wiring = TapWiring.wired
-    private(set) var wiringReads = 0
-    /// 25 December 2026, 12:00 in Greenwich.
-    var now = Date(timeIntervalSince1970: 1_798_200_000)
+    /// What the tap reads, apart from the bench: a view that a test has closed can hold the
+    /// tap for a moment longer than the test holds its bench.
+    @MainActor private final class Around {
+        var wiring = TapWiring.wired
+        var wiringReads = 0
+        /// 25 December 2026, 12:00 in Greenwich.
+        var now = Date(timeIntervalSince1970: 1_798_200_000)
+    }
+    private let around = Around()
+    var wiring: TapWiring {
+        get { around.wiring }
+        set { around.wiring = newValue }
+    }
+    var wiringReads: Int { around.wiringReads }
+    var now: Date {
+        get { around.now }
+        set { around.now = newValue }
+    }
     var time: TimeInterval = 1_000
     var sessions: [AgentSession] = []
     private(set) var tap: TokenTap!
 
     init(wiring: TapWiring = .wired, settings: TokenMemorySettings = TokenMemorySettings(),
          store configure: (TokenMemoryStore) -> Void = { _ in }) {
-        self.wiring = wiring
         self.settings = settings
+        around.wiring = wiring
         configure(store)
         tap = TokenTap(
             socketPath: "/tmp/m.sock", claude: claude,
             store: store, settings: settings, battery: battery,
-            wiring: { [unowned self] in
-                wiringReads += 1
-                return self.wiring
+            wiring: { [around] in
+                around.wiringReads += 1
+                return around.wiring
             },
-            home: "/Users/x", zone: { TimeZone(identifier: "GMT")! }, now: { [unowned self] in self.now })
+            home: "/Users/x", zone: { TimeZone(identifier: "GMT")! }, now: { [around] in around.now })
         tap.readSettings()
         claude.open()
     }
