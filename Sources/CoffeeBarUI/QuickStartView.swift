@@ -19,7 +19,7 @@ import SwiftUI
 ///      anything keeps their 40% floor rather than being handed the product's
 ///      15%.
 ///   2. **Every answer lands on the key the Settings window writes.** These are
-///      the same properties `PreferencesView` binds to, so the wizard has no
+///      the same properties `SettingsView` binds to, so the wizard has no
 ///      write path of its own to spell a key differently in. A key is a STORED
 ///      FORMAT — `SettingsKey` says so — and a second spelling works until the
 ///      app restarts and then reverts with nothing to report.
@@ -52,7 +52,7 @@ public struct QuickStartView: View {
                     // while the page is open shows here.
                     YourAgents(model: model)
 
-                    // The display question. The picker is the one `PreferencesView`
+                    // The display question. The picker is the one `SettingsView`
                     // draws, labels included, because they are the same question and
                     // two wordings of it would be two things for the user to
                     // reconcile.
@@ -106,7 +106,7 @@ public struct QuickStartView: View {
             .padding(.vertical, 12)
         }
         // Sized to the window it is presented over, so the page does not open a
-        // sheet narrower than the settings behind it. `PreferencesView` opens at
+        // sheet narrower than the settings behind it. `SettingsView` opens at
         // 420 and states why that number is the maintainer's rather than a
         // derivation; matching it keeps the two from disagreeing.
         .frame(minWidth: 420, idealWidth: 420, minHeight: 320, idealHeight: 560)

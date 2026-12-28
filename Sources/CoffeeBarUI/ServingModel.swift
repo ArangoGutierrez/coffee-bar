@@ -1082,7 +1082,7 @@ public final class ServingModel {
     /// deciding which hold it describes — and the failure is silent and exactly
     /// wrong: the window would show a slider reading 12 hours above a sentence
     /// promising 8, printing a command that arms 8. The one production caller,
-    /// `PreferencesView`, passes `model.holdInForce`, which is the bounded
+    /// `SettingsView`, passes `model.holdInForce`, which is the bounded
     /// value. `WatchdogService`'s `environment` parameter is required for the
     /// same reason and records what the omission cost there.
     nonisolated public static func lidClosedSummary(probeAt path: String,
@@ -1219,7 +1219,7 @@ public final class ServingModel {
     ///
     /// Composed here rather than in the window, for the reason every other
     /// sentence in this file is: M1 design §5.4 forbids asserting on rendered
-    /// AppKit text, so a paragraph written in `PreferencesView.swift` is a
+    /// AppKit text, so a paragraph written in `SettingsView.swift` is a
     /// paragraph no check reads — and an unread paragraph is precisely how this
     /// window came to promise a scope nobody had checked.
     nonisolated static let powerScopeNote =
@@ -1379,7 +1379,7 @@ public final class ServingModel {
     /// was enforced as 50. Three numbers for one setting, in one window.
     ///
     /// It READS the bounded value; it does not bound one. `BatteryFloor` names
-    /// `PowerInputs.init` as the single bounding site and `PreferencesView`
+    /// `PowerInputs.init` as the single bounding site and `SettingsView`
     /// already refuses to add a second — a `BatteryFloor.bounded` call here
     /// would be the third, which issue #68's own acceptance rules out.
     /// `theFloorReadoutNamesTheDefaultUntilTheFirstRefresh` goes red on that
@@ -2234,7 +2234,7 @@ public final class ServingModel {
 
     /// What the login-item control is CALLED.
     ///
-    /// Here rather than in `PreferencesView`, for the reason every other control
+    /// Here rather than in `SettingsView`, for the reason every other control
     /// label on this type is: design §5.4 rules out asserting on the rendered
     /// control, so a label written in the view is a label no check reads.
     ///
@@ -3127,7 +3127,7 @@ public final class ServingModel {
         // together as a state the machine was never in.
         //
         // Issue #71c is what put it here. It is a launchd query, off the render
-        // path, which is where `PreferencesView` will not put it.
+        // path, which is where `SettingsView` will not put it.
         //
         // Measured (#71e), it also used to be a read of this process's own
         // signature — 4.97 ms of the 5.84 ms this line held the main actor for,

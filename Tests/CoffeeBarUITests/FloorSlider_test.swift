@@ -115,7 +115,7 @@ private func uiCode(_ name: String) throws -> String {
 }
 
 @Test func bothSurfacesUseTheOneFloorSlider() throws {
-    for name in ["PreferencesView.swift", "QuickStartView.swift"] {
+    for name in ["SettingsView.swift", "QuickStartView.swift"] {
         let code = try uiCode(name)
         #expect(code.contains("FloorSlider(model: model)"), "\(name) has no floor slider")
         // A second slider over the floor is a second rule for when it applies.
@@ -136,7 +136,7 @@ private func uiCode(_ name: String) throws -> String {
 
     // Beside the controls it is about, and under both, for the reason
     // `powerScopeNote` gives: a paragraph above a slider reads as that slider's.
-    let prefs = try uiCode("PreferencesView.swift")
+    let prefs = try uiCode("SettingsView.swift")
     #expect(braceDepth(atFirst: "ServingModel.floorSleepNote", in: prefs)
             == braceDepth(atFirst: "Text(\"Power\")", in: prefs))
     let hold = try #require(prefs.range(of: "LidClosedHold.permitted"))

@@ -23,7 +23,7 @@ import CoffeeBarCore
 /// The version line is here AND in the panel, deliberately. Every surface states
 /// the running version, and both read `PanelView.versionLine(from:)` — one seam,
 /// so the two can never disagree.
-public struct PreferencesView: View {
+public struct SettingsView: View {
     @Bindable var model: ServingModel
 
     /// Whether this build can register the privileged helper (#71).
@@ -802,7 +802,7 @@ public struct PreferencesView: View {
 /// window it is actually in.
 ///
 /// `private` and confined to this file: this is a workaround for one window's
-/// style mask, not a facility. `PreferencesView` is the only caller.
+/// style mask, not a facility. `SettingsView` is the only caller.
 private struct HostWindowReader: NSViewRepresentable {
     let onWindow: (NSWindow) -> Void
 

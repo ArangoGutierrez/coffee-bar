@@ -908,7 +908,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
     // build there is nothing it could ever remove.
     //
     // COMMENT-STRIPPED, for the reason the quiet-others guard gives:
-    // `PreferencesView.swift` explains every control at length, so a raw read
+    // `SettingsView.swift` explains every control at length, so a raw read
     // would be satisfied by prose about a control that had been deleted.
     let prefs = try removalSurfaceCode()
 
@@ -916,7 +916,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
     // over the whole file proves the button is SPELLED, which is not the
     // invariant: moving it out of the `if` leaves every `contains` green.
     let gated = try #require(braceBlock(after: "if model.registeredHelperIsActive", in: prefs), """
-        PreferencesView.swift has no `if model.registeredHelperIsActive` block, \
+        SettingsView.swift has no `if model.registeredHelperIsActive` block, \
         so either the removal control is gone or it is offered on machines with \
         no helper to remove.
         """)
@@ -929,7 +929,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
         """)
 
     #expect(gated.block.contains("ServingModel.removeHelperLabel"), """
-        PreferencesView.swift names its own label for the removal control. It \
+        SettingsView.swift names its own label for the removal control. It \
         belongs on ServingModel beside the other control labels, where a check \
         can read it.
         """)
@@ -950,7 +950,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
         """)
 }
 
-/// `PreferencesView.swift`, comment-stripped.
+/// `SettingsView.swift`, comment-stripped.
 ///
 /// Resolved from `#filePath` rather than from the working directory, so the
 /// scan reads the file in THIS worktree and not whichever checkout the suite
@@ -960,7 +960,7 @@ private func removalSurfaceCode() throws -> String {
         .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests
         .deletingLastPathComponent()    // …/Tests
         .deletingLastPathComponent()    // the package root
-    let view = root.appending(path: "Sources/CoffeeBarUI/PreferencesView.swift")
+    let view = root.appending(path: "Sources/CoffeeBarUI/SettingsView.swift")
     return swiftCodeWithoutComments(try String(contentsOf: view, encoding: .utf8))
 }
 

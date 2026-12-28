@@ -444,7 +444,7 @@ public enum HelperRemovalRefusal: LocalizedError, Equatable {
 /// cache added inside `registeredHelperIsActive()` itself.
 ///
 /// A class, and shared, because the fact is a property of the PROCESS and not of
-/// any one client: `PreferencesView` builds a `PrivilegedHelperClient` on a
+/// any one client: `SettingsView` builds a `PrivilegedHelperClient` on a
 /// stored property and `ServingModel` holds another, so a cache scoped to an
 /// instance would leave the window paying the cold read — 5.39 ms, ~7x a warm
 /// one — every time it opens.
@@ -641,7 +641,7 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     ///
     /// Through `signature` and never `Self.runningTeamIdentifier()` directly:
     /// this is the chokepoint every caller reaches the read through —
-    /// `registeredHelperIsActive()` and `register()` below, `PreferencesView` on
+    /// `registeredHelperIsActive()` and `register()` below, `SettingsView` on
     /// a stored property — and calling the reader here is what put 4.97 ms on
     /// the main actor once every 30 seconds and on every hook event besides.
     public func availability() -> HelperAvailability {

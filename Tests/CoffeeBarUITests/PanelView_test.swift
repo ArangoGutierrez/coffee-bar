@@ -28,7 +28,7 @@ import CoffeeBarTestSupport
 /// THE ROOT CAUSE, stated so these guards are not mistaken for style rules.
 /// `SettingsLink` is a link, not a closure — nothing can be hung off it, and a
 /// `simultaneousGesture` attached to one was measured never to fire. So the #50
-/// fix went to `PreferencesView.onAppear`, which fires when the window is
+/// fix went to `SettingsView.onAppear`, which fires when the window is
 /// CREATED. Clicking Preferences with the window already open re-presents it,
 /// `onAppear` does not run, and the activation never happens. An action that
 /// runs on the click itself runs on every click, which is the whole of the fix.
@@ -113,7 +113,7 @@ func theSettingsRouteIsNotASettingsLink() throws {
 
     // The bug this catches: the panel goes back to `SettingsLink`, and issue
     // #63's second residual returns silently. Nothing about the FIRST click
-    // changes when it does — `PreferencesView.onAppear` still fires on creation
+    // changes when it does — `SettingsView.onAppear` still fires on creation
     // — so the regression is invisible to anyone who tests by opening
     // Preferences once, which is how it survived #50.
     #expect(source.contains("SettingsLink") == false, """
@@ -289,7 +289,7 @@ func theGuardsDiscriminateTheOldShapeFromTheNew() throws {
 func thePanelOffersTheUpdateCheckUnconditionally() throws {
     // ISSUE #29's OPENING SENTENCE: "Two triggers: a Check now button in the
     // PANEL, and an automatic check on a visible interval." The feature shipped
-    // in #127 with both on the Preferences window, and `PreferencesView.swift`
+    // in #127 with both on the Preferences window, and `SettingsView.swift`
     // recorded the panel's copy as deferred rather than dropped. This is it.
     //
     // Named bug this catches: the section written into the file and unreachable

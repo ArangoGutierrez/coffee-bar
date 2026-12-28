@@ -17,7 +17,7 @@ import CoffeeBarTestSupport
 /// needle in the comments and pass over a body that renders none of them.
 ///
 /// A file-private reader, which is this target's convention rather than an
-/// oversight: `PanelPaletteWiring_test.swift` and `PreferencesView_test.swift`
+/// oversight: `PanelPaletteWiring_test.swift` and `SettingsView_test.swift`
 /// each declare their own. What is shared is the STRIPPER and the brace reader,
 /// which are the parts with logic to get wrong.
 private func advisoryRowCode() throws -> String {

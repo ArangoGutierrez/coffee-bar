@@ -15,7 +15,7 @@ import CoffeeBarTestSupport
 /// WHERE the line sits is a second question, and the seam cannot answer it:
 /// `legalLine()` returns the same string wherever it is rendered. The two guards
 /// at the foot of this file read `PanelView.swift` as SOURCE instead, which is
-/// the route `AppLayerBoundary_test.swift` and `PreferencesView_test.swift`
+/// the route `AppLayerBoundary_test.swift` and `SettingsView_test.swift`
 /// already take for claims about a `body` no test target can render.
 
 private var packageRoot: URL {
@@ -89,7 +89,7 @@ private enum PanelScanError: Error, CustomStringConvertible {
 /// SCOPED TO THE TYPE FIRST, then to `body`, and both steps are load-bearing.
 /// `PanelView.swift` declares two `View`s — `MenuBarLabel` at the top — so the
 /// first `var body: some View` in the file is not this one, the trap
-/// `PreferencesView_test.swift` records. Scoping to `body` then puts
+/// `SettingsView_test.swift` records. Scoping to `body` then puts
 /// `legalLine()`'s own declaration out of reach, so the offsets below measure
 /// where the line is DRAWN and not where the string is defined.
 ///

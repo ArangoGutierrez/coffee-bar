@@ -401,7 +401,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
 /// second.
 ///
 /// Internal rather than `private`, which in Swift is scoped to this file.
-/// `PreferencesView_test.swift` holds the same no-write line over the window
+/// `SettingsView_test.swift` holds the same no-write line over the window
 /// that offers the Copy button, and it is the same line for the same reason:
 /// design §6 says print, never write. ONE list in this target, not two — a
 /// second copy drifts from this one, and the two guards then disagree about
@@ -555,7 +555,7 @@ let pathReachingTokens = [
     // slip past this anchor is how the next file that really does write one
     // gets in.
     //
-    // `YourAgents.swift`, then a part of `PreferencesView.swift`, joined when this scan started keying on the
+    // `YourAgents.swift`, then a part of `SettingsView.swift`, joined when this scan started keying on the
     // ACCESSORS rather than on the spelling, and it is the file the widening
     // exists for. It names `HookHealth.settingsPath(for:)` to LABEL each tool's
     // row and `HookHealthReader.defaultURL(for:)` to hand Finder something to

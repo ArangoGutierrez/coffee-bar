@@ -406,7 +406,7 @@ private func configuredUser() -> [String: Any] {
 
 /// The CODE of a surface under `Sources/`, comment-stripped.
 ///
-/// A fourth resolver in this target, for the reason `PreferencesView_test.swift`
+/// A fourth resolver in this target, for the reason `SettingsView_test.swift`
 /// gives for its third: the others are `private`, which Swift scopes to their
 /// own file.
 ///
@@ -476,7 +476,7 @@ private func quickStartSurface(named name: String) throws -> String {
         window the moment either changes.
         """)
 
-    // NO SECOND BOUNDING SITE, the rule `PreferencesView.swift` is already held
+    // NO SECOND BOUNDING SITE, the rule `SettingsView.swift` is already held
     // to: the floor is bounded at `PowerInputs.init` and nowhere else, so this
     // page builds its control OVER the permitted range rather than correcting a
     // value after the fact.
@@ -497,10 +497,10 @@ private func quickStartSurface(named name: String) throws -> String {
     // mechanism. `Text("Power")` is the anchor for the same reason it is there:
     // a build where a section heading is conditional is not a build where this
     // check is the problem.
-    let prefs = try quickStartSurface(named: "PreferencesView.swift")
+    let prefs = try quickStartSurface(named: "SettingsView.swift")
 
     let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard \
+        SettingsView.swift no longer contains Text("Power"), so this guard \
         has no unconditional neighbour and measured nothing.
         """)
 
@@ -515,12 +515,12 @@ private func quickStartSurface(named name: String) throws -> String {
     // fix is to say which brace was added — not to widen the comparison to an
     // inequality, which is what `if false { … }` passes straight through.
     let pageDepth = try #require(braceDepth(atFirst: "QuickStartView(model:", in: prefs), """
-        PreferencesView.swift never builds a QuickStartView, so the one window \
+        SettingsView.swift never builds a QuickStartView, so the one window \
         this product has does not present the quick start and no user is ever \
         asked.
         """)
     #expect(pageDepth == anchorDepth - 1, """
-        PreferencesView.swift builds the quick start at brace depth \
+        SettingsView.swift builds the quick start at brace depth \
         \(pageDepth) while the page's own children sit at \(anchorDepth). It is \
         inside something they are not — an `if`, a `switch`, a closure — so the \
         page exists in the file and no user may ever reach it.
@@ -530,7 +530,7 @@ private func quickStartSurface(named name: String) throws -> String {
     // is a second place the wizard can be switched off, and the model's is the
     // one every behaviour check above reads.
     #expect(prefs.contains("model.quickStartPending"), """
-        PreferencesView.swift never reads quickStartPending, so whatever \
+        SettingsView.swift never reads quickStartPending, so whatever \
         decides to show the quick start is not the record every check in this \
         file drives.
         """)
@@ -556,7 +556,7 @@ private func quickStartSurface(named name: String) throws -> String {
 /// `Sources/CoffeeBarUI/`. This file is in another target, and it cannot be
 /// found by name either: FOUR targets in this package compile a `main.swift`,
 /// so a by-name walk over `Sources/` resolves four files and the
-/// `PreferencesView_test.swift` reader would throw rather than answer. The path
+/// `SettingsView_test.swift` reader would throw rather than answer. The path
 /// is therefore explicit.
 ///
 /// COMMENT-STRIPPED for the reason every other source reader here is:
@@ -580,7 +580,7 @@ private func appEntryPointSource() throws -> String {
     //
     // Named bug this catches, and it was LIVE at 004e23a: every other guard in
     // this file passed. The page is built, the three questions are bound, the
-    // gate is correct, `PreferencesView` presents it unconditionally — and
+    // gate is correct, `SettingsView` presents it unconditionally — and
     // NOTHING OPENS THAT WINDOW. coffee-bar is `LSUIElement`: no Dock icon, no
     // menu bar of its own, and a `Settings` scene that stays closed until the
     // user finds the panel and clicks Preferences. A first-run user who never

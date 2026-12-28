@@ -158,7 +158,7 @@ struct CoffeeBarMenuBarApp: App {
         // IS THERE A NEWER coffee-bar — the automatic half of issue #29, and
         // the ONE outbound request this application makes.
         //
-        // HERE NOW, and it was in `PreferencesView.onAppear` until this commit.
+        // HERE NOW, and it was in `SettingsView.onAppear` until this commit.
         // That file booked the move itself: "WHEN THE PANEL GAINS ITS OWN COPY
         // (the deferred half of issue #29) this moves to App.init, because the
         // answer will then be visible without opening anything. Until it is,
@@ -210,18 +210,18 @@ struct CoffeeBarMenuBarApp: App {
         // each own a listener and a ticker, and a setting changed in this
         // window would not reach the one enforcing the battery floor.
         Settings {
-            PreferencesView(model: model)
+            SettingsView(model: model)
         }
         // NO `.windowResizability(.contentMinSize)` HERE, and that absence is
         // measured rather than an oversight. It is the obvious reach for a
         // pinned settings window, it was tried, and it changes NOTHING for this
         // scene: with it the window still reported `AXSize.settable=false`, and
-        // with the style mask fixed in `PreferencesView` it reports
+        // with the style mask fixed in `SettingsView` it reports
         // `AXSize.settable=true` WITHOUT it. Both directions were built and
         // measured. A modifier that moves no measurement is a claim the next
         // reader has to re-test, so it is not here.
         //
-        // What does unpin the window is the style mask, in `PreferencesView`.
+        // What does unpin the window is the style mask, in `SettingsView`.
         //
         // The size the window OPENS at. `idealWidth`/`idealHeight` on the
         // content did not decide it: with the flexible frame in place the

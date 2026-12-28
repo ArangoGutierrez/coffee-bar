@@ -108,7 +108,7 @@ public enum UpdateCheck {
     /// user cannot see, cannot change and did not ask for is precisely what that
     /// principle forbids, and this one governs the only request this
     /// application makes off the machine. `intervalNote` states it,
-    /// `PreferencesView` renders that note unconditionally, and
+    /// `SettingsView` renders that note unconditionally, and
     /// `theIntervalIsTheOneStatedInTheWindow` holds the constant and the
     /// sentence together so the two cannot drift.
     public static let interval: TimeInterval = 24 * 60 * 60
@@ -190,7 +190,7 @@ public enum UpdateCheck {
     /// It names WHEN, and the answer is "when coffee-bar starts" rather than
     /// "when you open this window". That sentence FOLLOWED the code and has
     /// been changed in the commit that changed it: the trigger was
-    /// `PreferencesView.onAppear` while this window was the only surface that
+    /// `SettingsView.onAppear` while this window was the only surface that
     /// could show the answer, and it moved to `main.swift` the moment the panel
     /// gained its own copy of the section. A promise and its behaviour must
     /// never drift, so the two move together or not at all.

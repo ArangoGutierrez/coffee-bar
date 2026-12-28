@@ -188,7 +188,6 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/PanelSession.swift",
     "Sources/CoffeeBarUI/PanelStatus.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
-    "Sources/CoffeeBarUI/PreferencesView.swift",
     "Sources/CoffeeBarUI/PrivilegedHelperClient.swift",
     "Sources/CoffeeBarUI/PrivilegedHelperReader.swift",
     "Sources/CoffeeBarUI/ProcessGovernance.swift",
@@ -196,6 +195,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/RoomOfferView.swift",
     "Sources/CoffeeBarUI/ServingModel.swift",
     "Sources/CoffeeBarUI/SettingsPage.swift",
+    "Sources/CoffeeBarUI/SettingsView.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
     "Sources/CoffeeBarUI/TokenDetailsView.swift",
@@ -871,7 +871,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 }
 
 @Test func thePreferencesWindowOffersTheQuietOthersControl() throws {
-    // RETARGETED from `PanelView.swift` to `PreferencesView.swift` when the
+    // RETARGETED from `PanelView.swift` to `SettingsView.swift` when the
     // control moved into the Preferences window. The invariant did not change
     // and is not about the panel: the user has to be able to FIND the switch.
     // The surface that offers it did change, so this follows it rather than
@@ -893,28 +893,28 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // asserting on rendered AppKit text. Wrapping the toggle in `if false { … }`
     // was measured leaving this check green over a window with no switch in it;
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt`
-    // (`PreferencesView_test.swift`) holds the reachability half.
+    // (`SettingsView_test.swift`) holds the reachability half.
     //
     // COMMENT-STRIPPED, unlike the three panel tripwires above it. Those state
     // that a mention in a comment satisfies them; this one refuses that,
     // because commenting the control out is the likeliest way it disappears and
     // the surrounding prose would keep naming it. A presence guard that a
     // comment satisfies passes over the deletion it exists to catch. That
-    // matters more since the move, not less: `PreferencesView.swift` explains
+    // matters more since the move, not less: `SettingsView.swift` explains
     // this control in prose several lines long.
     let files = try appLayerSources()
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
 
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" },
-                              "the app layer no longer compiles a PreferencesView.swift")
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" },
+                              "the app layer no longer compiles a SettingsView.swift")
     let source = swiftCodeWithoutComments(try String(contentsOf: window, encoding: .utf8))
 
     // The BINDING, not the property. `model.quietEverythingElse` would be
     // satisfied by a line that merely displays the value, and a switch the user
     // can read and not flip is not a switch.
     #expect(source.contains("$model.quietEverythingElse"), """
-        PreferencesView.swift binds no control to model.quietEverythingElse, so \
+        SettingsView.swift binds no control to model.quietEverythingElse, so \
         the governor can be wired, stored and honoured and the user can never \
         turn it on.
         """)
@@ -923,7 +923,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // constrained — macOS cannot promote a process — so a literal composed in
     // this view is a claim nothing in this package could ever check.
     #expect(source.contains("ServingModel.quietOthersLabel"), """
-        PreferencesView.swift names its own label for the quiet-others control. \
+        SettingsView.swift names its own label for the quiet-others control. \
         It belongs on ServingModel beside the other control labels, where \
         theQuietOthersLabelNamesWhatIsQuietedAndClaimsNoSpeedUp reads it.
         """)
@@ -1065,7 +1065,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Both windows draw it, and only where there is a counter.
     for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
-                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)")] {
+                         ("SettingsView.swift", "TokenPreferences(tap: tokens)")] {
         let source = try #require(files.first { $0.lastPathComponent == file })
         #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
                 "\(file) does not show the counter")
@@ -1105,8 +1105,8 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     // complains about and the shape `ProcGovernor` shipped in.
     //
     // Here rather than in the task that fills the window. Task 5 moves the
-    // panel's controls INTO `PreferencesView`, and its own source scans read
-    // `PreferencesView.swift` — so a scene deleted before then leaves those
+    // panel's controls INTO `SettingsView`, and its own source scans read
+    // `SettingsView.swift` — so a scene deleted before then leaves those
     // scans green over controls sitting in a window nobody can reach. A
     // tripwire added later lands behind the work it protects.
     //
@@ -1135,13 +1135,13 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         any route. This still compiles: MenuBarExtra alone satisfies some Scene.
         """)
 
-    // The app's OWN model, not a second one. `PreferencesView(model:)` alone
-    // would be satisfied by `Settings { PreferencesView(model: ServingModel()) }`,
+    // The app's OWN model, not a second one. `SettingsView(model:)` alone
+    // would be satisfied by `Settings { SettingsView(model: ServingModel()) }`,
     // and a second model owns a second listener and a second ticker: a setting
     // changed in the window would never reach the model enforcing the battery
     // floor, and the window would show state the panel does not have.
-    #expect(code.contains("PreferencesView(model: model)"), """
-        main.swift's Settings scene does not build PreferencesView from the app's \
+    #expect(code.contains("SettingsView(model: model)"), """
+        main.swift's Settings scene does not build SettingsView from the app's \
         own model. A second ServingModel owns a second listener and ticker, so \
         settings changed in the window never reach the model that enforces them.
         """)
@@ -1587,14 +1587,14 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
 
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" })
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" })
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" })
 
     let windowCode = swiftCodeWithoutComments(try String(contentsOf: window, encoding: .utf8))
     let panelCode = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
     #expect(windowCode.contains("PrivilegedHelperClient"), """
-        PreferencesView.swift never reads PrivilegedHelperClient in code, so the \
+        SettingsView.swift never reads PrivilegedHelperClient in code, so the \
         button issue #71 exists for reaches the user nowhere. A comment naming \
         the type does not satisfy this.
         """)
@@ -1616,7 +1616,7 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
     // out of it; a surface draws no bar, so the time left is known and nobody sees it;
     // and a button that arms another time than its label says.
     let (panel, window, section) = try (codeWithoutSpaces("PanelView.swift"),
-                                        codeWithoutSpaces("PreferencesView.swift"),
+                                        codeWithoutSpaces("SettingsView.swift"),
                                         codeWithoutSpaces("LidHoldView.swift"))
     #expect(panel.components(separatedBy: "LidHoldSection(").count == 2)
     #expect(panel.contains("ifletleft=model.lidHoldLeft{LidHoldSection(model:model,left:left)"))
@@ -1634,7 +1634,7 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
     // End in the panel, and the window goes on saying "armed"; an answer that comes after
     // the panel was closed waits there until it is opened again.
     let (panel, window, section) = try (codeWithoutSpaces("PanelView.swift"),
-                                        codeWithoutSpaces("PreferencesView.swift"),
+                                        codeWithoutSpaces("SettingsView.swift"),
                                         codeWithoutSpaces("LidHoldView.swift"))
     let verbs = [(window, ["startLidHold", "restartLidHold", "endLidHold", "removeRegisteredHelper"]),
                  (section, ["restartLidHold", "endLidHold"])]
@@ -2380,8 +2380,8 @@ private func httpsAddresses(in code: String) -> [String] {
 
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" },
                              "the app layer no longer compiles a PanelView.swift")
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" },
-                              "the app layer no longer compiles a PreferencesView.swift")
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" },
+                              "the app layer no longer compiles a SettingsView.swift")
 
     let panelCode = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
         .replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
@@ -2618,8 +2618,8 @@ private func httpsAddresses(in code: String) -> [String] {
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
 
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" },
-                              "the app layer no longer compiles a PreferencesView.swift")
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" },
+                              "the app layer no longer compiles a SettingsView.swift")
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" },
                              "the app layer no longer compiles a PanelView.swift")
 
@@ -2656,7 +2656,7 @@ private func httpsAddresses(in code: String) -> [String] {
         .replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
 
     #expect(windowCallSites.contains("model.lidClosedSummary(probeAt:"), """
-        PreferencesView.swift never reads model.lidClosedSummary(probeAt:) in \
+        SettingsView.swift never reads model.lidClosedSummary(probeAt:) in \
         code, so the only route a user without a registered helper has to \
         lid-closed mode — the command to run — reaches them nowhere. Render it, \
         or delete the property and the checks on its text. A comment naming the \
@@ -2667,7 +2667,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // sentence, and a window that reads it is the #71k defect exactly: the
     // paragraph rendered on the machines it is false about.
     #expect(!windowCallSites.contains("ServingModel.lidClosedSummary("), """
-        PreferencesView.swift calls ServingModel.lidClosedSummary directly, which \
+        SettingsView.swift calls ServingModel.lidClosedSummary directly, which \
         is the sentence with no gate on it. It tells a user whose hold the \
         registered helper is holding to install a root probe by hand, and that \
         coffee-bar cannot show them whether it is armed, a few rows above the \
@@ -2707,7 +2707,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // no more conditional than the heading above it, which is the property that
     // was actually at risk.
     let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: windowCode), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard has \
+        SettingsView.swift no longer contains Text("Power"), so this guard has \
         no unconditional neighbour to compare against and measured nothing.
         """)
     let summaryDepth = try #require(braceDepth(atFirst: "model.lidClosedSummary(",
@@ -2718,7 +2718,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // something that is not this view at all, and two zeroes would compare equal
     // and pass.
     #expect(anchorDepth >= 3, """
-        the unconditional anchor in PreferencesView.swift sits at brace depth \
+        the unconditional anchor in SettingsView.swift sits at brace depth \
         \(anchorDepth), which is shallower than the struct, body, ScrollView and \
         VStack that must enclose it. This guard is reading the wrong thing.
         """)
@@ -2730,7 +2730,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // that `if`'s own brace: the model's gate leaves it level with the heading,
     // while `if false { if let … } }` puts it one deeper and goes red.
     #expect(summaryDepth == anchorDepth, """
-        PreferencesView.swift reads model.lidClosedSummary at brace depth \
+        SettingsView.swift reads model.lidClosedSummary at brace depth \
         \(summaryDepth) while the unconditional Text("Power") beside it sits at \
         \(anchorDepth). The read is inside something the heading is not — an \
         `if`, a `switch`, a closure — so the paragraph is present in the file and \
@@ -2749,7 +2749,7 @@ private func httpsAddresses(in code: String) -> [String] {
             panel keeps nothing about lid-closed mode — it is neither live \
             state nor a control, and it rendered as a paragraph of \
             documentation in a 260pt column. The short version belongs in \
-            PreferencesView.swift and the explanation on site/docs.html.
+            SettingsView.swift and the explanation on site/docs.html.
             """)
     }
 
@@ -2792,7 +2792,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // left at "stated": wrapping this picker in `if false { … }` was measured
     // leaving this check green over a window with no Display control in it.
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt`
-    // (`PreferencesView_test.swift`) holds the reachability half by brace
+    // (`SettingsView_test.swift`) holds the reachability half by brace
     // depth. This one holds the naming half, and neither is sufficient alone.
     let files = try appLayerSources()
     #expect(files.count == expectedSourceCount,
@@ -2800,8 +2800,8 @@ private func httpsAddresses(in code: String) -> [String] {
 
     let panel = try #require(files.first { $0.lastPathComponent == "PanelView.swift" },
                              "the app layer no longer compiles a PanelView.swift")
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" },
-                              "the app layer no longer compiles a PreferencesView.swift")
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" },
+                              "the app layer no longer compiles a SettingsView.swift")
 
     // CODE, never the raw file, and this check is the one that PROVED the need.
     // Two mutations were run against the raw-file version: deleting the Display
@@ -2819,7 +2819,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // satisfied by a line that merely displays the value, and a setting the
     // user can read and not change is not a setting.
     #expect(windowCode.contains("$model.holdDisplayAwake"), """
-        PreferencesView.swift binds no control to model.holdDisplayAwake in \
+        SettingsView.swift binds no control to model.holdDisplayAwake in \
         code, so the display hold can be stored and honoured and the user can \
         never turn it on. Issue #12 asks for a control they can see. A comment \
         naming the binding does not satisfy this.
@@ -2832,7 +2832,7 @@ private func httpsAddresses(in code: String) -> [String] {
     // `ServingModel` while the control crossed to another file, which is the
     // whole benefit of their living there.
     #expect(windowCode.contains("ServingModel.displayLabel"), """
-        PreferencesView.swift names its own labels for the display control. \
+        SettingsView.swift names its own labels for the display control. \
         They belong on ServingModel beside the Serving labels, where a check \
         can read them.
         """)
@@ -2964,12 +2964,12 @@ private func httpsAddresses(in code: String) -> [String] {
     #expect(files.count == expectedSourceCount,
             "the boundary guard scanned \(files.count) files at \(packageRoot.path)")
 
-    let window = try #require(files.first { $0.lastPathComponent == "PreferencesView.swift" },
-                              "the app layer no longer compiles a PreferencesView.swift")
+    let window = try #require(files.first { $0.lastPathComponent == "SettingsView.swift" },
+                              "the app layer no longer compiles a SettingsView.swift")
     let code = swiftCodeWithoutComments(try String(contentsOf: window, encoding: .utf8))
 
     #expect(code.contains("NSApp.activate("), """
-        PreferencesView.swift never asks for the foreground. coffee-bar is \
+        SettingsView.swift never asks for the foreground. coffee-bar is \
         LSUIElement: the window then draws in front of whatever the user was \
         in, with a grey title bar, and their keystrokes go to the other app. \
         Measured at 0.1.1-31-g7949c51 as before=Finder/after=Finder with the \
@@ -2977,7 +2977,7 @@ private func httpsAddresses(in code: String) -> [String] {
         """)
 
     #expect(code.contains("setActivationPolicy(.regular)"), """
-        PreferencesView.swift calls NSApp.activate without becoming .regular \
+        SettingsView.swift calls NSApp.activate without becoming .regular \
         first. Measured on macOS 26.5: under .accessory that call does nothing \
         — the window sits in NSApp.windows and keyWindow stays nil, with or \
         without makeKeyAndOrderFront. Re-run \
@@ -3001,14 +3001,14 @@ private func httpsAddresses(in code: String) -> [String] {
     // attention-list guard already use. One tested brace reader in this target,
     // never a second — two could disagree about what a block is.
     let restore = try #require(braceBlock(after: ".onDisappear", in: code)?.block, """
-        PreferencesView.swift opens no `.onDisappear` block, so nothing restores \
+        SettingsView.swift opens no `.onDisappear` block, so nothing restores \
         the activation policy when the Preferences window closes. The app turns \
         .regular to take the foreground and never turns back: a menu-bar-only \
         product then keeps a Dock icon for the rest of the session.
         """)
 
     #expect(restore.contains("setActivationPolicy(.accessory)"), """
-        PreferencesView.swift's .onDisappear does not call \
+        SettingsView.swift's .onDisappear does not call \
         setActivationPolicy(.accessory), so a Dock icon outlives the window that \
         needed it and a menu-bar-only app keeps one for the rest of the session. \
         The restore belongs on the window's own disappearance, which is the only \
@@ -3035,7 +3035,7 @@ private func httpsAddresses(in code: String) -> [String] {
     #expect(code.contains("room: MakeRoom()"))
     #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)"))
     for (file, line) in [("PanelView.swift", "RoomOfferView(room: room)"),
-                         ("PreferencesView.swift", "ListedAppsView(room: room)")] {
+                         ("SettingsView.swift", "ListedAppsView(room: room)")] {
         let source = try #require(try appLayerSources().first { $0.lastPathComponent == file })
         #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
                 "\(file) does not show it")

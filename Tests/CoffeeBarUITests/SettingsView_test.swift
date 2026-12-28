@@ -22,7 +22,7 @@ import CoffeeBarTestSupport
 /// gives: the others are `private`, which in Swift is scoped to their own file.
 /// Duplicating four lines is better than widening a boundary guard's internals.
 private var packageRoot: URL {
-    URL(fileURLWithPath: #filePath)     // …/Tests/CoffeeBarUITests/PreferencesView_test.swift
+    URL(fileURLWithPath: #filePath)     // …/Tests/CoffeeBarUITests/SettingsView_test.swift
         .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests
         .deletingLastPathComponent()    // …/Tests
         .deletingLastPathComponent()    // the package root
@@ -92,20 +92,20 @@ private func surfaceCode(named name: String) throws -> String {
 /// absent.
 ///
 /// The concrete case, and it compiles — extract the line into a sibling
-/// top-level `struct VersionFooter: View` in `PreferencesView.swift` and render
-/// `VersionFooter()` from `PreferencesView.body`. The window SHOWS the version
-/// and this guard goes RED, because `PreferencesView.body` no longer names the
+/// top-level `struct VersionFooter: View` in `SettingsView.swift` and render
+/// `VersionFooter()` from `SettingsView.body`. The window SHOWS the version
+/// and this guard goes RED, because `SettingsView.body` no longer names the
 /// seam. That is not exotic: `PanelView.swift` already declares two Views this
 /// way, and Task 5 breaks this window into sections, which is exactly when
 /// somebody extracts one.
 ///
 /// THE RIGHT FIX IS TO ADD THE PAIR, never to loosen the assertion. Adding
-/// `(file: "PreferencesView.swift", type: "VersionFooter")` keeps every surface
+/// `(file: "SettingsView.swift", type: "VersionFooter")` keeps every surface
 /// covered. Widening the check back to the whole file to make the red go away
 /// restores the D3 hole this scoping exists to close — a helper that names the
 /// seam while `body` renders nothing.
 private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
-                               (file: "PreferencesView.swift", type: "PreferencesView")]
+                               (file: "SettingsView.swift", type: "SettingsView")]
 
 @Test func everyTopLevelSurfaceShowsTheRunningVersion() throws {
     // Named bug this catches: a second surface that composes its own version
@@ -222,7 +222,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // was measured. `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt`
     // holds that half.
     let panel = try surfaceCode(named: "PanelView.swift")
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     // `FloorSlider(` is the floor's control: Preferences and the quick start
     // share it, and `bothSurfacesUseTheOneFloorSlider` holds that they do.
@@ -255,7 +255,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
         the readout states something other than the floor in force, which is \
         issue #68: the stored setting is unbounded.
         """)
-    #expect(!(try surfaceCode(named: "PreferencesView.swift")).contains("BatteryFloor.bounded"))
+    #expect(!(try surfaceCode(named: "SettingsView.swift")).contains("BatteryFloor.bounded"))
 
     // REACHABILITY is held by
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` below.
@@ -292,7 +292,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
 /// THAT is conditional is not a build where this check is the problem. Wrapping
 /// a sibling in an `if`, a `switch` or a closure adds a brace and moves it.
 ///
-/// COMMENT-STRIPPED through `surfaceCode`, so the prose in `PreferencesView.swift`
+/// COMMENT-STRIPPED through `surfaceCode`, so the prose in `SettingsView.swift`
 /// that explains each control at length cannot satisfy any of this.
 ///
 /// LIMITS, stated rather than hidden, and they are the sibling guard's limits
@@ -314,10 +314,10 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // Named bug this catches: a control disabled rather than deleted. `if false`
     // is the honest spelling; `if FeatureFlags.showDisplayControl` is the one
     // that arrives in a real change and reads as deliberate.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard \
+        SettingsView.swift no longer contains Text("Power"), so this guard \
         has no unconditional neighbour to compare against and measured nothing.
         """)
 
@@ -338,7 +338,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // to change the number here and say which brace was added. Restoring the
     // inequality to silence it puts the hole back.
     #expect(anchorDepth == 4, """
-        the section heading in PreferencesView.swift sits at brace depth \
+        the section heading in SettingsView.swift sits at brace depth \
         \(anchorDepth), not the four that the struct, body, ScrollView and \
         VStack account for. Either the page grew a container — say so here and \
         raise the number — or the Power section is wrapped in something, which \
@@ -352,12 +352,12 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // comparison below would still hold — the Focus heading is what stays put
     // and reports it.
     let focusDepth = try #require(braceDepth(atFirst: "Text(\"Focus\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Focus"), so the Focus \
+        SettingsView.swift no longer contains Text("Focus"), so the Focus \
         section has no heading and this guard lost the neighbour that pins the \
         Power section against being wrapped as a whole.
         """)
     #expect(focusDepth == anchorDepth, """
-        PreferencesView.swift puts Text("Focus") at brace depth \(focusDepth) \
+        SettingsView.swift puts Text("Focus") at brace depth \(focusDepth) \
         while Text("Power") sits at \(anchorDepth). One section heading is \
         inside something the other is not, so a whole section can be disabled \
         with every per-control check below still green.
@@ -368,11 +368,11 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // section wrapped as a unit here does not merely hide a switch: it hides the
     // switch that REMOVES the launch agent, from a user who can still have one.
     let startupDepth = try #require(braceDepth(atFirst: "Text(\"Startup\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Startup"), so the login \
+        SettingsView.swift no longer contains Text("Startup"), so the login \
         item has no section and the user has no way to turn it off.
         """)
     #expect(startupDepth == anchorDepth, """
-        PreferencesView.swift puts Text("Startup") at brace depth \(startupDepth) \
+        SettingsView.swift puts Text("Startup") at brace depth \(startupDepth) \
         while Text("Power") sits at \(anchorDepth). The Startup section is inside \
         something the Power section is not, so it can be disabled as a unit with \
         the per-control check below still green.
@@ -420,12 +420,12 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
 
     for control in allowedNesting {
         let depth = try #require(braceDepth(atFirst: control.needle, in: prefs), """
-            PreferencesView.swift names \(control.needle) nowhere in code, so \
+            SettingsView.swift names \(control.needle) nowhere in code, so \
             \(control.control) is gone from the window this branch moved it to.
             """)
 
         #expect(depth == anchorDepth + control.braces, """
-            PreferencesView.swift renders \(control.control) at brace depth \
+            SettingsView.swift renders \(control.control) at brace depth \
             \(depth), and the only brace between it and the unconditional \
             Text("Power") at \(anchorDepth) should be \(control.enclosing). It \
             is inside something the heading is not — an `if`, a `switch`, a \
@@ -458,24 +458,24 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // surface accounts for.
     //
     // COMMENT-STRIPPED through `surfaceCode`, for the reason the quiet-others
-    // guard gives: `PreferencesView.swift` explains every control at length, so
+    // guard gives: `SettingsView.swift` explains every control at length, so
     // a raw read would be satisfied by the prose about the thing it deleted.
     //
     // REACHABILITY is held by `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt`
     // above, which pins this binding's brace depth. The assertions here are
     // `contains`, and a `contains` cannot tell a live control from a dead one.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     // The BINDING, not the property: `model.launchAtLogin` would be satisfied
     // by a line that merely displays the position.
     #expect(prefs.contains("$model.launchAtLogin"), """
-        PreferencesView.swift binds no control to model.launchAtLogin, so the \
+        SettingsView.swift binds no control to model.launchAtLogin, so the \
         login item can be stored, installed and honoured and the user can \
         neither turn it on nor take it off again.
         """)
 
     #expect(prefs.contains("ServingModel.launchAtLoginLabel"), """
-        PreferencesView.swift names its own label for the login-item control. It \
+        SettingsView.swift names its own label for the login-item control. It \
         belongs on ServingModel beside the other control labels, where \
         theLoginItemLabelSaysWhatTheSwitchDoesAndPromisesNothingElse reads it — \
         design §5.4 rules out asserting on rendered AppKit text, so a literal \
@@ -483,7 +483,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
         """)
 
     #expect(prefs.contains("ServingModel.launchAtLoginNote"), """
-        PreferencesView.swift renders no note beside the login-item switch, so \
+        SettingsView.swift renders no note beside the login-item switch, so \
         the one control on this page that writes a file into the user's home \
         directory does not say which file. Rendered verbatim from the model for \
         the reason every other sentence on this page is.
@@ -501,7 +501,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // COMMENT-STRIPPED, and here that matters in the INVERTED direction rather
     // than the blind one, the way it does for the slider guard above: the
     // honest way to record this decision is a sentence in
-    // `PreferencesView.swift` saying the window writes nothing, and against raw
+    // `SettingsView.swift` saying the window writes nothing, and against raw
     // text that sentence is what would turn this guard red on a correct tree.
     //
     // `forbiddenWriteCalls` is the list `HookHealthReader_test.swift` already
@@ -509,7 +509,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // for the reason this file reuses the lexer and the brace reader: a second
     // list disagrees with the first eventually, and then two guards argue about
     // what a write is.
-    let prefs = try ["PreferencesView.swift", "YourAgents.swift", "AgentSetup.swift", "CopyLines.swift"]
+    let prefs = try ["SettingsView.swift", "YourAgents.swift", "AgentSetup.swift", "CopyLines.swift"]
         .map(surfaceCode).joined()
 
     for call in forbiddenWriteCalls {
@@ -630,7 +630,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
         .contains("if tap.missesOwnRequests { Caption(TokenText.ownRequests) }"))
     #expect(try body(of: "TokenPreferences", in: "TokenPreferences.swift")
         .contains("Toggle(\"Count tokens\", isOn: Binding(get: { tap.isOn }, set: { tap.setOn($0) }))"))
-    #expect(try surfaceCode(named: "PreferencesView.swift").contains("TokenPreferences(tap: "))
+    #expect(try surfaceCode(named: "SettingsView.swift").contains("TokenPreferences(tap: "))
     // A total that no longer grows says so, in both places.
     for (view, file) in [("TokenPanelSection", "TokenPanelSection.swift"), ("TokenDetailsView", "TokenDetailsView.swift")] {
         #expect(try body(of: view, in: file).contains("if !tap.isOn { Text(TokenText.switchedOff)"), "\(view)")
@@ -665,7 +665,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     }
 
     // The first thing in the window, before any setting of the app itself.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
     let first = try #require(prefs.range(of: "YourAgents(model: model)"))
     let power = try #require(prefs.range(of: "Text(\"Power\")"))
     #expect(first.lowerBound < power.lowerBound)
@@ -722,7 +722,7 @@ private func copyButtonLabel(in body: String) throws -> String {
     // something that does not exist and concludes the app is broken.
     //
     // COMMENT-STRIPPED, for the reason every guard in this file is: the section
-    // is explained at length in `PreferencesView.swift`'s own comments, and a
+    // is explained at length in `SettingsView.swift`'s own comments, and a
     // raw read would find the label in prose describing a button that had been
     // deleted.
     let code = try surfaceCode(named: "YourAgents.swift")
@@ -760,7 +760,7 @@ private func copyButtonLabel(in body: String) throws -> String {
 /// Two properties, and the second is the one #74 made necessary. A sentence
 /// that scopes the battery floor is worth nothing if the user never reaches it,
 /// and it is worse than nothing if it sits ABOVE the "Lid-closed hold" slider:
-/// `PreferencesView.swift` states the placement rule itself — "a paragraph above
+/// `SettingsView.swift` states the placement rule itself — "a paragraph above
 /// a slider reads as instructions for the slider" — so a note placed between the
 /// two controls would be read as describing the lid-closed one alone, which is
 /// the confusion it exists to remove.
@@ -772,21 +772,21 @@ private func copyButtonLabel(in body: String) throws -> String {
 /// it. A `contains` cannot tell a live paragraph from a dead one.
 ///
 /// SOURCE ORDER for the second half. It reads the comment-stripped body, so the
-/// long prose in `PreferencesView.swift` explaining each control cannot satisfy
+/// long prose in `SettingsView.swift` explaining each control cannot satisfy
 /// any of it, and each anchor is the needle that file's own guards already use
 /// for that control.
 @Test func theScopeNoteIsRenderedUnconditionallyUnderBothPowerControls() throws {
     // Named bug this catches: the note added to the file, disabled behind a
     // condition, or filed under the lid-closed paragraph as a third sentence
     // about the mode rather than as a statement about the two sliders.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard \
+        SettingsView.swift no longer contains Text("Power"), so this guard \
         has no unconditional neighbour to compare against and measured nothing.
         """)
     let noteDepth = try #require(braceDepth(atFirst: "powerScopeNote", in: prefs), """
-        PreferencesView.swift names powerScopeNote nowhere in code, so the \
+        SettingsView.swift names powerScopeNote nowhere in code, so the \
         window never tells the user which holds the battery floor governs — \
         which is issue #73 with a string added to the model and nothing shown.
         """)
@@ -794,7 +794,7 @@ private func copyButtonLabel(in body: String) throws -> String {
     // headings sit in, so any brace between it and `Text("Power")` is a
     // condition or a closure the heading is not inside.
     #expect(noteDepth == anchorDepth, """
-        PreferencesView.swift renders the scope note at brace depth \(noteDepth) \
+        SettingsView.swift renders the scope note at brace depth \(noteDepth) \
         while the unconditional Text("Power") sits at \(anchorDepth). The \
         sentence is inside something the heading is not — an `if`, a `switch`, a \
         closure — so it is in the file and the user may never see it.
@@ -822,7 +822,7 @@ private func copyButtonLabel(in body: String) throws -> String {
         """)
     #expect(holdSlider.upperBound < note.lowerBound, """
         the scope note is rendered between the Battery floor slider and the \
-        Lid-closed hold slider. PreferencesView.swift's own rule is that a \
+        Lid-closed hold slider. SettingsView.swift's own rule is that a \
         paragraph above a slider reads as instructions for that slider, so a \
         note placed here scopes the lid-closed control instead of both — the \
         #74 confusion it was added to remove.
@@ -849,10 +849,10 @@ private func copyButtonLabel(in body: String) throws -> String {
     // an `if model.updateVerdict != nil` that hides the interval note from
     // every user who has not checked yet — which is every user at first launch,
     // the exact moment the sentence is worth reading.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard \
+        SettingsView.swift no longer contains Text("Power"), so this guard \
         has no unconditional neighbour to compare against and measured nothing.
         """)
 
@@ -862,11 +862,11 @@ private func copyButtonLabel(in body: String) throws -> String {
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` — which
     // pins the absolute depth — is the one that reports it.
     let headingDepth = try #require(braceDepth(atFirst: "Text(\"Updates\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Updates"), so the window \
+        SettingsView.swift no longer contains Text("Updates"), so the window \
         has no update section at all.
         """)
     #expect(headingDepth == anchorDepth, """
-        PreferencesView.swift puts Text("Updates") at brace depth \
+        SettingsView.swift puts Text("Updates") at brace depth \
         \(headingDepth) while Text("Power") sits at \(anchorDepth), so the \
         update section is inside something the other sections are not.
         """)
@@ -891,11 +891,11 @@ private func copyButtonLabel(in body: String) throws -> String {
 
     for line in allowedNesting {
         let depth = try #require(braceDepth(atFirst: line.needle, in: prefs), """
-            PreferencesView.swift names \(line.needle) nowhere in code, so \
+            SettingsView.swift names \(line.needle) nowhere in code, so \
             \(line.line) is absent from the window.
             """)
         #expect(depth == anchorDepth + line.braces, """
-            PreferencesView.swift renders \(line.line) at brace depth \(depth), \
+            SettingsView.swift renders \(line.line) at brace depth \(depth), \
             and the only brace between it and the unconditional Text("Power") \
             at \(anchorDepth) should be \(line.enclosing). It is inside \
             something the headings are not — an `if`, a `switch`, a closure — \
@@ -915,11 +915,11 @@ private func copyButtonLabel(in body: String) throws -> String {
     //
     // Named bug this catches: `Text("Checks daily")` written here, beside an
     // `interval` constant that says something else.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     for invented in ["once a day", "installs nothing", "up to date", "Last checked"] {
         #expect(!prefs.contains(invented), """
-            PreferencesView.swift composes the phrase "\(invented)" itself. The \
+            SettingsView.swift composes the phrase "\(invented)" itself. The \
             update sentences live on UpdateCheck and on the model, where \
             UpdateCheck_test.swift reads them against the constant they \
             describe; a second spelling here can disagree with the interval the \
@@ -938,11 +938,11 @@ private func copyButtonLabel(in body: String) throws -> String {
     // and is the authority. This is stated here as well because this is the
     // surface where the temptation lives, and a reader of this window's guards
     // should not have to go and find that out.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     for name in ["URLSession", "URLRequest", "PublishedManifestFetcher"] {
         #expect(!prefs.contains(name), """
-            PreferencesView.swift names \(name) in CODE. The window asks the \
+            SettingsView.swift names \(name) in CODE. The window asks the \
             model, the model asks the one entitled fetcher, and nothing else in \
             this application opens a connection.
             """)
@@ -965,8 +965,8 @@ private func appEntryPointCode() throws -> String {
 }
 
 @Test func theAppDrivesTheAutomaticUpdateCheckAtLaunchAndTheWindowNoLongerDoes() throws {
-    // RETARGETED from `PreferencesView.onAppear` to `main.swift`, and this is
-    // the move `PreferencesView.swift` itself booked: "WHEN THE PANEL GAINS ITS
+    // RETARGETED from `SettingsView.onAppear` to `main.swift`, and this is
+    // the move `SettingsView.swift` itself booked: "WHEN THE PANEL GAINS ITS
     // OWN COPY (the deferred half of issue #29) this moves to App.init, because
     // the answer will then be visible without opening anything." The panel now
     // has it, so this is that move. The invariant did not change — exactly one
@@ -986,7 +986,7 @@ private func appEntryPointCode() throws -> String {
     // the panel would say "has not looked yet" for ever to every user who never
     // presses the button.
     let main = try appEntryPointCode()
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try surfaceCode(named: "SettingsView.swift")
 
     // `checkForUpdatesIfDue` and NOT `checkForUpdates`, and the difference is
     // the interval itself. A guard that accepted either name would pass the
@@ -1001,7 +1001,7 @@ private func appEntryPointCode() throws -> String {
         """)
 
     #expect(!prefs.contains("checkForUpdatesIfDue"), """
-        PreferencesView.swift still drives the automatic check. It is driven \
+        SettingsView.swift still drives the automatic check. It is driven \
         from main.swift at launch now, so this is a SECOND scheduler for one \
         request: opening the window can post the check the launch stamp was \
         meant to have covered, and the sentence saying when coffee-bar looks \
@@ -1012,7 +1012,7 @@ private func appEntryPointCode() throws -> String {
     // automatic trigger from this file is correct; removing the manual one
     // would take the control the update section is built around.
     #expect(prefs.contains("model.checkForUpdates()"), """
-        PreferencesView.swift no longer offers the manual check either. Moving \
+        SettingsView.swift no longer offers the manual check either. Moving \
         the automatic trigger to launch was the change; the Check now button is \
         the surface's own control and stays.
         """)
@@ -1099,11 +1099,11 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
     // WHITESPACE REMOVED, for the reason the boundary guards give: the calls
     // here wrap over several lines, so a needle carrying an argument label never
     // matches the raw text.
-    let code = try surfaceCode(named: "PreferencesView.swift")
+    let code = try surfaceCode(named: "SettingsView.swift")
         .replacingOccurrences(of: "\\s+", with: "", options: .regularExpression)
 
     let parts = try #require(armButtonParts(in: code), """
-        PreferencesView.swift no longer has a Button(helperAvailability.buttonTitle) \
+        SettingsView.swift no longer has a Button(helperAvailability.buttonTitle) \
         with a closure and a .disabled modifier of its own reachable after it, so \
         this guard measured nothing at all.
         """)

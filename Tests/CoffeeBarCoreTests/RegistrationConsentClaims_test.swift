@@ -77,7 +77,7 @@ import Testing
 ///
 /// - `SECURITY.md` — "The app shows **no** authorization prompt", about the
 ///   v0.2 `sudo` path, where nothing is shown and nothing is installed.
-/// - `Sources/CoffeeBarUI/PreferencesView.swift` — a switch there "would have
+/// - `Sources/CoffeeBarUI/SettingsView.swift` — a switch there "would have
 ///   to grow an authorization prompt".
 /// - `Tests/CoffeeBarUITests/LidClosedPanel_test.swift` — a softened sentence
 ///   "describes a product that would need an authorization prompt to exist".
@@ -414,7 +414,7 @@ func consentPromptClaims(in text: String) -> [String] {
     let mustSurvive = [
         ("SECURITY.md",
          "The app shows no authorization prompt, installs no privileged helper of its own,"),
-        ("Sources/CoffeeBarUI/PreferencesView.swift",
+        ("Sources/CoffeeBarUI/SettingsView.swift",
          "a switch here would have to grow an authorization prompt"),
         ("Tests/CoffeeBarUITests/LidClosedPanel_test.swift",
          "would need an authorization prompt to exist"),

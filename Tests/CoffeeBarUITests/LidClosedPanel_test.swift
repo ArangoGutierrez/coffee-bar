@@ -318,7 +318,7 @@ private let documentedProbe = ServingModel.documentedProbePath
     // reproduces the defect one window over.
     //
     // Named bug this catches: `lidClosedAdvisory` renamed to
-    // `lidClosedSummary`, rendered in `PreferencesView`, and every other check
+    // `lidClosedSummary`, rendered in `SettingsView`, and every other check
     // in this file green — because every other check here asks what the text
     // CONTAINS, and a paragraph contains everything a summary does.
     //
@@ -811,7 +811,7 @@ private func declaredExecutables() throws -> [String] {
     // `drwxrwxr-x root:admin`, so EVERY component below it fails that bar. The
     // check is right; the printed command was wrong.
     //
-    // This reads `lidClosedSummary`, which is the string `PreferencesView`
+    // This reads `lidClosedSummary`, which is the string `SettingsView`
     // renders, rather than any one command accessor — what the user is handed is
     // the sentence, and a fix that corrects a helper the sentence stops calling
     // is not a fix.
@@ -913,7 +913,7 @@ private func declaredExecutables() throws -> [String] {
     // derivation is explained in prose in `ServingModel.swift` and a raw read
     // would find `Bundle.main.executableURL` in an explanation of a call that
     // had been deleted.
-    let window = uiPackageRoot().appending(path: "Sources/CoffeeBarUI/PreferencesView.swift")
+    let window = uiPackageRoot().appending(path: "Sources/CoffeeBarUI/SettingsView.swift")
     let stripped = swiftCodeWithoutComments(try String(contentsOf: window, encoding: .utf8))
 
     // WHITESPACE REMOVED, not merely collapsed, and this was measured rather
@@ -929,7 +929,7 @@ private func declaredExecutables() throws -> [String] {
                                              options: .regularExpression)
 
     #expect(code.contains("Bundle.main.executableURL"), """
-        PreferencesView.swift never reads Bundle.main.executableURL, so the \
+        SettingsView.swift never reads Bundle.main.executableURL, so the \
         probe path it prints cannot depend on where this copy of coffee-bar is \
         installed. `versionLine(from: Bundle.main.infoDictionary)` in this same \
         file is the shape: the view supplies the machine-dependent value and the \
@@ -937,7 +937,7 @@ private func declaredExecutables() throws -> [String] {
         """)
 
     #expect(code.contains("ServingModel.probePath(besideExecutable:"), """
-        PreferencesView.swift never calls ServingModel.probePath(besideExecutable:), \
+        SettingsView.swift never calls ServingModel.probePath(besideExecutable:), \
         so whatever it prints is not the derivation this package holds under test.
         """)
 
@@ -946,7 +946,7 @@ private func declaredExecutables() throws -> [String] {
     // for documents, which cannot ask a running process anything; a window can,
     // and a window that prints it has thrown the answer away.
     #expect(!code.contains("ServingModel.documentedProbePath"), """
-        PreferencesView.swift names ServingModel.documentedProbePath. That \
+        SettingsView.swift names ServingModel.documentedProbePath. That \
         constant is the DISK-IMAGE location, for pages that cannot ask a running \
         process where it lives. This window can ask. Printing the literal tells \
         a Homebrew user — and the maintainer running a build from source — to \

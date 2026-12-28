@@ -46,7 +46,7 @@ import CoffeeBarTestSupport
 /// TAKES A FILE NAME, and that parameter is issue #30's remainder in one line.
 /// This read was hard-wired to `PanelView.swift`, and the advisory guard below
 /// was trusted for a rule that spans the whole UI module — so a FIFTH advisory,
-/// the same sentence in the same pigment, sat in `PreferencesView.swift` and
+/// the same sentence in the same pigment, sat in `SettingsView.swift` and
 /// survived the change whose entire purpose was removing it. The guard did not
 /// miss it; the guard could not see the file it was in, and reported green.
 private func uiSource(_ fileName: String) throws -> String {
@@ -348,7 +348,7 @@ func indicatorComesFromTheModel() throws {
 ///
 /// TWO FILES, and that is the whole of issue #30's remainder. The list this
 /// replaces was one flat array read against `PanelView.swift` alone, so the
-/// helper advice in `PreferencesView.swift` was never looked at. Issue #30 closed with
+/// helper advice in `SettingsView.swift` was never looked at. Issue #30 closed with
 /// four sites fixed, a fifth shipping the defect, and this guard green.
 ///
 /// `staleHelperAdvisory(` keeps its parenthesis because that one is a CALL
@@ -381,7 +381,7 @@ private let advisorySurfaces: [(file: String, throughTheRow: [String], neutralOn
                      "model.ingestAdvisory",
                      "model.staleHelperPanelAdvisory"],
      neutralOnly: []),
-    (file: "PreferencesView.swift",
+    (file: "SettingsView.swift",
      throughTheRow: ["model.staleHelperAdvisory("],
      neutralOnly: []),
     (file: "YourAgents.swift",
@@ -549,10 +549,10 @@ func advisoriesCarryShapeRatherThanColour() throws {
     // orange somewhere this guard does not read". Shrinking the table back to
     // one file is that defect, and it would otherwise be a silent edit.
     #expect(advisorySurfaces.map(\.file).sorted() == [
-        "PanelView.swift", "PreferencesView.swift", "YourAgents.swift",
+        "PanelView.swift", "SettingsView.swift", "YourAgents.swift",
     ], """
         this guard reads \(advisorySurfaces.map(\.file).sorted()). Issue #30's \
-        remainder was a FIFTH orange advisory in PreferencesView.swift that \
+        remainder was a FIFTH orange advisory in SettingsView.swift that \
         survived a change whose whole purpose was removing them, because the \
         guard read PanelView.swift and nothing else. A surface dropped from \
         this table is a surface no check reads.

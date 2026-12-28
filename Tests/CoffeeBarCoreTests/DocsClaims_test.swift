@@ -1126,11 +1126,11 @@ func codeContains(_ phrase: String, inSwiftUnder directory: URL) -> Bool {
 /// into control claims.
 private let surfaceNouns: [(noun: String, viewType: String)] = [
     ("[Mm]enu bar panel", "PanelView"),
-    ("[Pp]references window", "PreferencesView"),
-    ("[Ss]ettings window", "PreferencesView"),
+    ("[Pp]references window", "SettingsView"),
+    ("[Ss]ettings window", "SettingsView"),
     ("[Pp]anel", "PanelView"),
     ("[Mm]enu bar", "PanelView"),
-    ("[Pp]references", "PreferencesView"),
+    ("[Pp]references", "SettingsView"),
 ]
 
 /// The `View` types the vocabulary above names, sorted.
@@ -1191,7 +1191,7 @@ struct RenderedControls {
 ///
 /// **How a surface is read.** `braceBlock(after:in:)` takes the declaration of
 /// `struct <type>: View` and then the first `var body: some View` inside it —
-/// the two composed calls `PreferencesView_test.swift` already uses, and for
+/// the two composed calls `SettingsView_test.swift` already uses, and for
 /// its reason: `PanelView.swift` declares two `View`s and the first
 /// `var body: some View` in the file belongs to `MenuBarLabel`. Comments go
 /// first, so a surface that merely DESCRIBES a control in a doc comment does

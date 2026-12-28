@@ -25,7 +25,7 @@ import CoffeeBarTestSupport
 
 /// The package root, resolved from `#filePath`.
 ///
-/// A fourth resolver in this target, for the reason `PreferencesView_test.swift`
+/// A fourth resolver in this target, for the reason `SettingsView_test.swift`
 /// gives for being the third: the others are `private`, which in Swift is scoped
 /// to their own file, and widening a boundary guard's internals to save four
 /// lines is the worse trade.

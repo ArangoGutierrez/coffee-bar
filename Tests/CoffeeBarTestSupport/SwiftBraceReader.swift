@@ -43,7 +43,7 @@ import Foundation
 /// literal today. It is a structural reader and not the Swift grammar.
 ///
 /// It finds the FIRST `{` after `needle`, so a needle appearing more than once
-/// in a file scopes to the earliest match. `PreferencesView_test.swift` composes
+/// in a file scopes to the earliest match. `SettingsView_test.swift` composes
 /// two calls — type first, then `body` — because `PanelView.swift` declares two
 /// `View`s and the first `var body: some View` in it belongs to `MenuBarLabel`.
 /// `DocsClaims_test.swift` composes the same two for the same reason.

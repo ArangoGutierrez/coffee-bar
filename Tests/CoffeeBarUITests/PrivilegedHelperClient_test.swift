@@ -216,7 +216,7 @@ private final class ReadCounter: @unchecked Sendable {
 @Test func everyClientBuiltTheOrdinaryWayAnswersFromOneProcessWideReading() throws {
     // The WIRING, and it is a separate fact from the two above: a cache that
     // memoises perfectly and is rebuilt inside `PrivilegedHelperClient()` caches
-    // nothing at all. `PreferencesView` builds one on a stored property and
+    // nothing at all. `SettingsView` builds one on a stored property and
     // `ServingModel` holds another, so a per-instance cache would leave the
     // window paying the COLD read — 5.39 ms measured, ~7x a warm one — on every
     // open.

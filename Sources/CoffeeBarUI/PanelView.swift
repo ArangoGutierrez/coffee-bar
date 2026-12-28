@@ -389,7 +389,7 @@ public struct PanelView: View {
             // IS THERE A NEWER ONE — issue #29's opening sentence, and the half
             // of it that shipped missing. "Two triggers: a Check now button in
             // the PANEL, and an automatic check on a visible interval." #127
-            // built both on the Preferences window and `PreferencesView.swift`
+            // built both on the Preferences window and `SettingsView.swift`
             // booked this copy as deferred rather than dropped.
             //
             // DIRECTLY UNDER THE VERSION LINE, because it is the same question
@@ -451,7 +451,7 @@ public struct PanelView: View {
             // Named precisely, because "they moved" without saying what moved
             // sends the next reader back to the diff: `holdDisplayAwake`,
             // `batteryFloorPercent` and `quietEverythingElse` are bound in
-            // `PreferencesView.swift`, not here.
+            // `SettingsView.swift`, not here.
             //
             // That sentence is also a FIXTURE, and deliberately so. This file
             // must not NAME those three in code, and
@@ -478,7 +478,7 @@ public struct PanelView: View {
             // be hung off the link to do the second: a `simultaneousGesture`
             // attached to `SettingsLink` was measured never to fire.
             //
-            // So #50 put the activation on `PreferencesView.onAppear` instead,
+            // So #50 put the activation on `SettingsView.onAppear` instead,
             // which fires when the window is CREATED. Measured at 54f0058 with
             // the window already open, clicking Preferences a second time:
             //     before = [coffee-bar Settings]  ->  after = Finder
@@ -506,7 +506,7 @@ public struct PanelView: View {
                 // Policy, then window, then foreground, and the ORDER is the
                 // fix. macOS 14 made activation cooperative, so an `.accessory`
                 // app asking for the foreground is declined — the policy change
-                // is what makes the ask legal. `PreferencesView` does the same
+                // is what makes the ask legal. `SettingsView` does the same
                 // pair in `.onAppear`, which fires only when the window is
                 // CREATED; measured, a second click on an existing window left
                 // Finder frontmost. Running it HERE runs it on every click.

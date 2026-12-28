@@ -16,7 +16,7 @@
 # The window existed and Finder stayed frontmost. That is the defect.
 #
 # WHAT #50 FIXED AND WHAT IT LEFT (issue #63). `ba3ecbd` hung the fix off
-# `PreferencesView.onAppear`, which fires when the window is CREATED. Measured
+# `SettingsView.onAppear`, which fires when the window is CREATED. Measured
 # back to back at that commit:
 #     windows before = []                      -> after = coffee-bar   (fixed)
 #     windows before = [coffee-bar Settings]   -> after = Finder       (NOT fixed)
@@ -656,7 +656,7 @@ invocation() {
     # SettingsLink path. Task 6 measured that and it is WRONG: macOS 14 made
     # activation cooperative, so an .accessory app asking for the foreground is
     # declined — the call runs, returns, and nothing happens. Two other routes
-    # were measured dead too, and PreferencesView.swift records all three.
+    # were measured dead too, and SettingsView.swift records all three.
     # Sending the next reader down the route that was already tried is worse than
     # saying nothing.
     [ "${AFTER_FRONT}" = "${APP_NAME}" ] \
