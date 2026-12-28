@@ -249,7 +249,7 @@ struct CoffeeBarMenuBarApp: App {
         // is resizable macOS autosaves the frame, so a user who drags it keeps
         // their size — which is the point of the whole change.
         .defaultSize(width: 420, height: 560)
-        // ASK THE THREE QUESTIONS AT LAUNCH (issue #52, acceptance bullet 1).
+        // THE FIRST-RUN PAGE AT LAUNCH (issue #52, acceptance bullet 1).
         //
         // The wizard has been built, bound and gated since #125, and until now
         // nothing opened the window it is presented in. coffee-bar is

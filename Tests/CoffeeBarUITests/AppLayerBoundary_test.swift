@@ -168,6 +168,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
     "Sources/CoffeeBarUI/AdvisoryRow.swift",
+    "Sources/CoffeeBarUI/AgentRows.swift",
     "Sources/CoffeeBarUI/AgentSetup.swift",
     "Sources/CoffeeBarUI/AttentionListView.swift",
     "Sources/CoffeeBarUI/BrandPalette.swift",
@@ -199,6 +200,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/UpdateCheck.swift",
     "Sources/CoffeeBarUI/UpdateChecker.swift",
     "Sources/CoffeeBarUI/WorkspaceApplications.swift",
+    "Sources/CoffeeBarUI/YourAgents.swift",
 ]
 
 /// The files entitled to speak XPC, and the exact names each one may say.
@@ -1047,8 +1049,7 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
 
     // Both windows draw it, and only where there is a counter.
     for (file, line) in [("PanelView.swift", "TokenPanelSection(tap: tokens)"),
-                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)"),
-                         ("PreferencesView.swift", "AgentSetup()")] {
+                         ("PreferencesView.swift", "TokenPreferences(tap: tokens)")] {
         let source = try #require(files.first { $0.lastPathComponent == file })
         #expect(swiftCodeWithoutComments(try String(contentsOf: source, encoding: .utf8)).contains(line),
                 "\(file) does not show the counter")

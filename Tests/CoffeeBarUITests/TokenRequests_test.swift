@@ -70,6 +70,23 @@ private func request(_ id: String? = nil, session: String = recordedSession, in 
 }
 
 @MainActor
+@Test func theGapIsNamedOnlyWhereThereIsOne() {
+    let bench = TokenBench(wiring: .notWired)
+    #expect(!bench.tap.missesOwnRequests, "nothing is counted yet")
+    bench.tap.readSettings(reporters: [.codex])
+    #expect(!bench.tap.missesOwnRequests, "Codex reports all of its requests")
+    bench.tap.readSettings(reporters: [.claudeCode])
+    #expect(bench.tap.missesOwnRequests)
+    bench.wiring = .wired
+    bench.tap.readSettings()
+    #expect(!bench.tap.missesOwnRequests, "the telemetry has them")
+    bench.wiring = .notWired
+    bench.tap.setOn(false)
+    bench.tap.readSettings()
+    #expect(!bench.tap.missesOwnRequests)
+}
+
+@MainActor
 @Test func aRequestReportedTwiceIsCountedOnce() {
     // The plugin and pasted hooks may both be there.
     let bench = TokenBench(wiring: .notWired)
@@ -129,13 +146,13 @@ private func request(_ id: String? = nil, session: String = recordedSession, in 
     // After a restart the panel must not say that nothing is being counted, only
     // because no request has come yet.
     let bench = TokenBench(wiring: .notWired)
-    bench.tap.readSettings(plugins: [.codex])
+    bench.tap.readSettings(reporters: [.codex])
     #expect(bench.tap.isCounting && bench.tap.isShown)
     #expect(bench.tap.isCounted(.codex) && !bench.tap.isCounted(.claudeCode))
     // Preferences reads the settings again and knows nothing of plugins.
     bench.tap.readSettings()
     #expect(bench.tap.isCounted(.codex))
-    bench.tap.readSettings(plugins: [])
+    bench.tap.readSettings(reporters: [])
     #expect(!bench.tap.isCounting)
     // Its hooks may be wired by hand, and then the first request says so.
     bench.tap.count(request(), from: .claudeCode)

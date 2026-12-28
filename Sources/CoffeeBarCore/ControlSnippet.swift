@@ -26,8 +26,14 @@ public enum ControlSnippet {
         return (parts + [commandName]).joined(separator: "/")
     }
 
-    /// The plugin for Claude Code, as its settings name it.
+    /// The plugin, as the settings of Claude Code and Codex name it.
     public static let pluginID = "coffee-bar@coffee-bar"
+
+    /// Where Codex keeps the plugin once it is installed, beside its hook file.
+    ///
+    /// Its settings say so too, in a file that can hold secrets. This app does not
+    /// open that one.
+    public static let codexPluginFolder = "plugins/cache/coffee-bar/coffee-bar"
 
     /// The folders in which the plugin looks for the app, in its order.
     public static func pluginPlaces(home: String) -> [String] {
@@ -40,10 +46,15 @@ public enum ControlSnippet {
     }
 
     /// The line that installs the plugin, for an app whose command is at `path`.
-    /// `nil` where the plugin would not find it.
-    public static func pluginLine(command path: String, home: String) -> String? {
+    /// `nil` where the plugin would not find it, and for a tool that has none.
+    public static func pluginLine(for tool: AgentTool, command path: String, home: String) -> String? {
         guard pluginPlaces(home: home).map(command(inPlace:)).contains(path) else { return nil }
-        return "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar"
+        switch tool {
+        case .claudeCode: return "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar"
+        case .codex:
+            return "codex plugin marketplace add ArangoGutierrez/coffee-bar && codex plugin add \(pluginID)"
+        case .cursor, .activityBridge: return nil
+        }
     }
 
     /// Where the lines of this tool go.

@@ -138,6 +138,12 @@ enum TokenText {
         session is kept.
         """
 
+    static let ownRequests = """
+        Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
+        Its plugin does not see them, so they are not counted. In a short session they can be half of the tokens. \
+        For a full count, see Set up by hand in Settings.
+        """
+
     static func offersClaudeLines(_ wiring: TapWiring) -> Bool {
         switch wiring {
         case .notWired, .incomplete, .ownUnreadable: true
@@ -149,10 +155,10 @@ enum TokenText {
         switch wiring {
         case .notWired:
             return """
-                Claude Code does not send its counts here. Copy these lines into \
-                ~/.claude/settings.json. If the file exists already, put the env block inside the \
-                braces that are there. If it has an env block too, add the lines to that one, in \
-                place of any with the same name.
+                The telemetry of Claude Code has every request, also those of its own that the \
+                plugin does not see. To send it here, copy these lines into ~/.claude/settings.json. \
+                If the file exists already, put the env block inside the braces that are there. If \
+                it has an env block too, add the lines to that one, in place of any with the same name.
                 """
         case .wired:
             guard let lastCounted else {
@@ -161,26 +167,26 @@ enum TokenText {
                     Code reads them when a session starts, and sends its counts once a minute.
                     """
             }
-            return "Claude Code sends its counts here. The last count came \(lastCounted)."
+            return "Claude Code sends its telemetry here, with every request. The last count came \(lastCounted)."
         case .incomplete(let names):
             return """
-                The lines in ~/.claude/settings.json are not complete, so tokens are not counted. \
+                The lines in ~/.claude/settings.json are not complete, so no telemetry comes. \
                 Missing or different: \(list(names)). Copy them again.
                 """
         case .foreign(let names):
             return """
                 Claude Code sends telemetry to somewhere else (\(list(names))). It can send it to \
-                one place only, so coffee-bar leaves that alone and its tokens are not counted.
+                one place only, so coffee-bar leaves that alone. The plugin still counts.
                 """
         case .managed(let names):
             return """
                 Your organisation decides about the telemetry of Claude Code (\(list(names))). \
-                Lines of yours would change nothing, so its tokens are not counted.
+                Lines of yours would change nothing. The plugin still counts.
                 """
         case .unreadable(let name):
             return """
                 \(name.isEmpty ? "A settings file" : name) could not be read, so coffee-bar cannot \
-                tell where Claude Code sends telemetry. Its tokens are not counted.
+                tell where Claude Code sends telemetry. The plugin still counts.
                 """
         case .ownUnreadable:
             return """
@@ -203,8 +209,6 @@ enum TokenText {
     }
 
     private static func list(_ names: [String]) -> String { names.joined(separator: ", ") }
-
-    static let cursorNote = "Cursor does not report its tokens on this Mac."
 }
 
 /// One line of a list: a name and what is known about it.

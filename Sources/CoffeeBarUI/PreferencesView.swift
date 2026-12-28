@@ -13,8 +13,8 @@ import CoffeeBarCore
 
 /// The Preferences window's whole content.
 ///
-/// One scrolling page with headed sections rather than tabs: Power, Focus and
-/// Agent tools do not earn a second navigation layer.
+/// One scrolling page with headed sections rather than tabs: Your agents, Power
+/// and Focus do not earn a second navigation layer.
 ///
 /// The sections are NAMED here rather than counted. This sentence said "four
 /// short groups" while the window held two, which is what a number in prose
@@ -45,6 +45,11 @@ public struct PreferencesView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                // First, because without an agent there is nothing to keep the Mac
+                // awake for. The way by hand is right below it, folded.
+                YourAgents(model: model)
+                AgentsByHand(model: model)
+
                 // The two questions about power, together, because they are
                 // read together: how long a hold may last, and whether it
                 // covers the screen. They arrived here from the panel, which
@@ -187,9 +192,8 @@ public struct PreferencesView: View {
                 // Arming needs root and coffee-bar never elevates its own
                 // privilege (SECURITY.md, design §6.3), so a switch here would
                 // have to grow an authorization prompt — the one thing the
-                // security posture rules out. Same posture as the Agent tools
-                // section below, which prints a snippet and refuses to write
-                // the file.
+                // security posture rules out. Same posture as Your agents above,
+                // which shows a command and refuses to write the file.
                 //
                 // BELOW THE TWO SLIDERS, because a paragraph above a slider
                 // reads as instructions for that slider. The button that arms
@@ -525,133 +529,6 @@ public struct PreferencesView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                // The remedy, beside the complaint. The panel already tells the
-                // user which hook file it cannot confirm; until now that was
-                // advice with nothing to act on, and the action it implied was
-                // hand-editing JSON copied off a documentation page.
-                //
-                // PRINT, NEVER WRITE — design §6, and the one rule this section
-                // exists under. Each of these files is shared territory, and
-                // this workspace records a six-occurrence last-writer-wins
-                // clobber in exactly that kind of config: coffee-bar merging
-                // its own entry into a file another tool is also editing is how
-                // a user loses settings they never told anyone about. The
-                // snippet goes to the pasteboard, which IS the user's; the file
-                // is not. `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile`
-                // holds that line by reading this file.
-                Text("Agent tools").font(.headline)
-
-                // What the checkboxes below are for, rendered verbatim from the
-                // model with no text built here — M1 design §5.4 forbids
-                // asserting on rendered AppKit text, so a sentence composed in
-                // this file is a sentence no check reads.
-                //
-                // A row of ticks against three file paths says nothing on its
-                // own about what ticking one does, and the answer is not
-                // guessable: the selection decides which advisories appear, and
-                // it does nothing else whatever. Nothing is installed, moved or
-                // written by it.
-                Text(ServingModel.agentToolsLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                // The same sentence the panel carries, rendered verbatim from
-                // the model with no text built here — M1 design §5.4 forbids
-                // asserting on rendered AppKit text, so a sentence composed in
-                // this file is a sentence no check reads. It is repeated rather
-                // than moved: the panel is where the user notices the problem,
-                // and this window is where they can do something about it.
-                //
-                // Silent when every tool is wired, for the reason the panel's
-                // copy of it is silent.
-                if let advisory = model.hookAdvisory {
-                    Text(advisory)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let advice = model.interruptAdvice {
-                    Text(advice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                // Built over `AgentTool.allCases`, never over a list of tools
-                // named here. `hookAdvisory` above iterates the same cases, so
-                // a section naming two would advise a user about a third file
-                // and then offer them no way to fix it — and a fourth tool
-                // would arrive uncopyable with every check still green.
-                // `theCopyActionOffersEveryToolTheCheckerCanAdviseAbout` reads
-                // this loop out of `body`.
-                ForEach(AgentTool.hookTools, id: \.self) { tool in
-                    HStack {
-                        // THE ANSWER TO THE QUESTION coffee-bar used to guess at
-                        // (issue #51). Before this, the product decided which
-                        // tools to advise about by looking for their files, so a
-                        // user was told about tools they do not run and cannot
-                        // act on, and `HookHealthReader` carried a hard-coded
-                        // Claude Code exemption standing in for a question
-                        // nobody had asked.
-                        //
-                        // BOTH DIRECTIONS through the model, never a `@State`
-                        // mirror of it: the panel narrows its advisory on the
-                        // same answer, and a copy held here would disagree with
-                        // it the moment either changed.
-                        //
-                        // The label is the tool's own file path, which is what
-                        // this row already showed and what identifies the tool
-                        // without a second name for it to drift from.
-                        // `settingsPath(for:)` is the one place that says where
-                        // each tool keeps its file, and the checker, the
-                        // advisory and this label all read it. A path spelled
-                        // out here is a fourth spelling that can disagree with
-                        // the three.
-                        Toggle(isOn: Binding(get: { model.advises(tool) },
-                                             set: { model.setAdvises($0, for: tool) })) {
-                            Text("~/" + (HookHealth.settingsPath(for: tool) ?? ""))
-                                .font(.caption)
-                                .monospaced()
-                        }
-
-                        Spacer()
-
-                        // `json(for:)` is the only public entry point, and it
-                        // derives every event from `requiredEvents(for:)` — the
-                        // same source the health check reads. A snippet
-                        // composed here could tell the user to wire a set the
-                        // checker never looks for, leaving them correctly
-                        // pasted and permanently reported broken.
-                        //
-                        // `nil` means there is no advice to give for this tool,
-                        // and the button then does nothing rather than clearing
-                        // the pasteboard the user was holding something in.
-                        Button("Copy hook snippet") {
-                            guard let snippet = HookSnippet.json(for: tool) else { return }
-                            let board = NSPasteboard.general
-                            board.clearContents()
-                            board.setString(snippet, forType: .string)
-                        }
-
-                        // Finder, with the file selected, rather than opening
-                        // it in whatever owns the extension: the user has to
-                        // merge a fragment into a file that already holds their
-                        // own settings, and that is their editor's job, not
-                        // ours. Selecting a file that does not exist opens its
-                        // enclosing directory, which is the right answer for a
-                        // user who has not set that tool up yet.
-                        Button("Reveal") {
-                            if let url = HookHealthReader.defaultURL(for: tool) {
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
-                            }
-                        }
-                    }
-                }
-
-                AgentSetup()
-
                 // Issue #29, and the section that spends this application's one
                 // outbound request.
                 //
@@ -666,7 +543,7 @@ public struct PreferencesView: View {
                 // replaced its own bundle inside the Homebrew prefix would
                 // desynchronise Homebrew's manifest and the next `brew upgrade`
                 // would fight it. Same posture as the lid-closed paragraph above
-                // and the Agent tools section below: coffee-bar says what is
+                // and Your agents at the top: coffee-bar says what is
                 // true and leaves the doing to the user.
                 //
                 // THE PANEL NOW CARRIES ITS OWN COPY of the verdict, the time

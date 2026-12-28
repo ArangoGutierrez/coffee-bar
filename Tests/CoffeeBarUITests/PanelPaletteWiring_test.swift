@@ -366,7 +366,7 @@ func indicatorComesFromTheModel() throws {
 ///
 ///   `neutralOnly` — advisories that never carried the pigment and are
 ///   deliberately QUIETER than the panel's copy of the same sentence.
-///   `PreferencesView.swift` states the reason on its `hookAdvisory`: the panel
+///   The reason, for `hookAdvisory` in `YourAgents.swift`: the panel
 ///   is where the user notices the problem and this window is where they act on
 ///   it, so the window restates it in `.secondary` rather than shouting it
 ///   twice. They are still held to the no-pigment half — that rule is about
@@ -383,6 +383,9 @@ private let advisorySurfaces: [(file: String, throughTheRow: [String], neutralOn
      neutralOnly: []),
     (file: "PreferencesView.swift",
      throughTheRow: ["model.staleHelperAdvisory("],
+     neutralOnly: []),
+    (file: "YourAgents.swift",
+     throughTheRow: [],
      neutralOnly: ["model.hookAdvisory"]),
 ]
 
@@ -545,7 +548,9 @@ func advisoriesCarryShapeRatherThanColour() throws {
     // exists to catch is not "an advisory went orange" — it is "an advisory went
     // orange somewhere this guard does not read". Shrinking the table back to
     // one file is that defect, and it would otherwise be a silent edit.
-    #expect(advisorySurfaces.map(\.file).sorted() == ["PanelView.swift", "PreferencesView.swift"], """
+    #expect(advisorySurfaces.map(\.file).sorted() == [
+        "PanelView.swift", "PreferencesView.swift", "YourAgents.swift",
+    ], """
         this guard reads \(advisorySurfaces.map(\.file).sorted()). Issue #30's \
         remainder was a FIFTH orange advisory in PreferencesView.swift that \
         survived a change whose whole purpose was removing them, because the \

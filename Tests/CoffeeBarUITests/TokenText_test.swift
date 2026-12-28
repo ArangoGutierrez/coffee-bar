@@ -125,10 +125,13 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
                            (.managed(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.unreadable("managed-settings.json"), "managed-settings.json")] {
         #expect(say(wiring).contains(name), "\(wiring)")
-        #expect(say(wiring).contains("not counted"), "\(wiring)")
+        // The plugin counts whatever happens to the telemetry.
+        #expect(!say(wiring).contains("not counted"), "\(wiring)")
     }
     #expect(say(.managed([])).contains("organisation"))
     #expect(say(.foreign([])).contains("one place"))
+    #expect(say(.foreign([])).hasSuffix("The plugin still counts."))
+    #expect(say(.managed([])).hasSuffix("The plugin still counts."))
     #expect(say(.unreadable("")).hasPrefix("A settings file could not be read"))
     #expect(say(.ownUnreadable).hasPrefix("~/.claude/settings.json could not be read"))
     #expect(say(.ownUnreadable).contains("braces"), "a paste is what breaks it most often")
@@ -155,6 +158,14 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     for other in [TapWiring.wired, .foreign(["A"]), .managed(["A"]), .unreadable("a")] {
         #expect(!TokenText.offersClaudeLines(other), "\(other)")
     }
+}
+
+@Test func theScreenSaysWhatThePluginDoesNotSee() {
+    #expect(TokenText.ownRequests == """
+        Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
+        Its plugin does not see them, so they are not counted. In a short session they can be half of the tokens. \
+        For a full count, see Set up by hand in Settings.
+        """)
 }
 
 @Test func whatIsKeptNamesTheBatteryToo() {

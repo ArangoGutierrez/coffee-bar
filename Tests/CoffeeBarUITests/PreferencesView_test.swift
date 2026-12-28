@@ -412,13 +412,10 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
         // page: an unflippable control over an installed launch agent is an
         // install with no uninstall.
         (needle: "$model.launchAtLogin", braces: 0, control: "the Open at login toggle", enclosing: "nothing"),
-        // Issue #51's control, and the two braces are its row rather than a
-        // condition: the `ForEach` closure over `AgentTool.hookTools`, then the
-        // `HStack` that carries the path and the buttons. `Toggle(isOn:` and not
-        // `Toggle(`, because the Quiet everything else toggle above spells its
-        // label first and `braceDepth(atFirst:)` would find that one.
-        (needle: "Toggle(isOn:", braces: 2, control: "the agent tool selection",
-         enclosing: "its ForEach row and that row's HStack"),
+        // The agents, which have a file of their own. `everyPartOfTheAgentsIsDrawn`
+        // looks inside.
+        (needle: "YourAgents(model: model)", braces: 0, control: "the agents", enclosing: "nothing"),
+        (needle: "AgentsByHand(model: model)", braces: 0, control: "the way by hand", enclosing: "nothing"),
     ]
 
     for control in allowedNesting {
@@ -512,18 +509,19 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // for the reason this file reuses the lexer and the brace reader: a second
     // list disagrees with the first eventually, and then two guards argue about
     // what a write is.
-    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let prefs = try ["PreferencesView.swift", "YourAgents.swift", "AgentSetup.swift", "CopyLines.swift"]
+        .map(surfaceCode).joined()
 
     for call in forbiddenWriteCalls {
         #expect(!prefs.contains(call), """
-            PreferencesView.swift names \(call). Design §6 forbids this window \
+            The Preferences window names \(call). Design §6 forbids this window \
             putting bytes into an agent tool's settings file: print the snippet \
             to the pasteboard and let the user paste it.
             """)
     }
 
     // DISCRIMINATES. Without this half the guard passes over a window with no
-    // Agent tools section at all — including this very window as it stood
+    // agents section at all — including this very window as it stood
     // before this task, which wrote nothing because it did nothing. A guard
     // that holds over the empty case is not holding anything.
     #expect(prefs.contains("NSPasteboard"), """
@@ -550,13 +548,13 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // list. Scoped to `body` with the two `braceBlock` calls the version guard
     // above uses, and for the same reason — a `contains` over the whole file is
     // satisfied by a helper that no rendered surface reaches.
-    let code = try surfaceCode(named: "PreferencesView.swift")
-    let declared = try #require(braceBlock(after: "struct PreferencesView: View", in: code), """
-        PreferencesView.swift declares no `struct PreferencesView: View`, so \
+    let code = try surfaceCode(named: "YourAgents.swift")
+    let declared = try #require(braceBlock(after: "struct AgentsByHand: View", in: code), """
+        YourAgents.swift declares no `struct AgentsByHand: View`, so \
         this guard names a surface the package no longer has.
         """)
     let body = try #require(braceBlock(after: "var body: some View", in: declared.block),
-                            "PreferencesView declares no body to render a section into.")
+                            "AgentsByHand declares no body to render a section into.")
 
     // Each seam is the ONLY public route to what it provides, so naming it is
     // not a stylistic preference. `HookSnippet.command(for:)` is internal to
@@ -567,7 +565,7 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
                  "HookSnippet.json(for:",
                  "HookHealthReader.defaultURL(for:"] {
         #expect(body.block.contains(seam), """
-            PreferencesView.body does not name \(seam), so the Agent tools \
+            AgentsByHand.body does not name \(seam), so that \
             section is not built over the tool list the advisory beside it is \
             built over. A section naming its tools one at a time leaves the \
             next tool uncopyable and nothing here would see it.
@@ -595,30 +593,62 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // satisfied by a helper no rendered surface reaches.
     // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` holds
     // the reachability half, through the entry this task adds to its table.
-    let code = try surfaceCode(named: "PreferencesView.swift")
-    let declared = try #require(braceBlock(after: "struct PreferencesView: View", in: code), """
-        PreferencesView.swift declares no `struct PreferencesView: View`, so \
+    let code = try surfaceCode(named: "YourAgents.swift")
+    let declared = try #require(braceBlock(after: "struct AgentsByHand: View", in: code), """
+        YourAgents.swift declares no `struct AgentsByHand: View`, so \
         this guard names a surface the package no longer has.
         """)
     let body = try #require(braceBlock(after: "var body: some View", in: declared.block),
-                            "PreferencesView declares no body to render a section into.")
+                            "AgentsByHand declares no body to render a section into.")
 
     #expect(body.block.contains("model.advises("), """
-        PreferencesView.body never reads which tools the user runs, so the \
+        AgentsByHand.body never reads which tools the user runs, so the \
         selection control shows a state the panel does not act on.
         """)
     #expect(body.block.contains("model.setAdvises("), """
-        PreferencesView.body never records the user's choice, so the only way \
+        AgentsByHand.body never records the user's choice, so the only way \
         to reach the setting issue #51 adds is `defaults write`.
         """)
     #expect(body.block.contains("ServingModel.agentToolsLabel"), """
-        PreferencesView.body composes its own sentence about the selection. M1 \
+        AgentsByHand.body composes its own sentence about the selection. M1 \
         design §5.4 rules out asserting on rendered AppKit text, so a sentence \
         written here is a sentence no check reads.
         """)
 }
 
-/// The label the copy button carries, read out of `PreferencesView.body`.
+@Test func everyPartOfTheAgentsIsDrawn() throws {
+    // Named bug this catches: a section that is there and shows nothing, or shows
+    // it only in Settings, or never notices that the user came back from the
+    // terminal.
+    let code = try surfaceCode(named: "YourAgents.swift")
+    let agents = try #require(braceBlock(after: "struct YourAgents: View", in: code)).block
+    let rows = try #require(braceBlock(after: "var body: some View", in: agents)).block
+    for part in ["ForEach(model.agentRows(folder: folder, home: home), id: \\.tool)", "AgentText.intro",
+                 "tokens.missesOwnRequests", "TokenText.ownRequests",
+                 "NSApplication.didBecomeActiveNotification", "model.refresh()"] {
+        #expect(rows.contains(part), "YourAgents does not name \(part)")
+    }
+    // Everything a row can offer has a button.
+    let row = try #require(braceBlock(after: "struct AgentRowView: View", in: code)).block
+    for part in ["case .run(let command)", "case .copyHooks", "case .details", "row.mark.spoken",
+                 "TokenDetailsWindow.shared.show(", "Text(verbatim: command)"] {
+        #expect(row.contains(part), "AgentRowView does not name \(part)")
+    }
+    // The way by hand is folded, and whole.
+    let byHand = try #require(braceBlock(after: "struct AgentsByHand: View", in: code)).block
+    let folded = try #require(braceBlock(after: "DisclosureGroup(AgentText.byHand)", in: byHand)).block
+    for part in ["AgentSetup()", "ClaudeTelemetry(tap: tokens)", "model.hookAdvisory", "ForEach(AgentTool.hookTools"] {
+        #expect(folded.contains(part), "the way by hand has no \(part)")
+    }
+
+    // The first thing in the window, before any setting of the app itself.
+    let prefs = try surfaceCode(named: "PreferencesView.swift")
+    let first = try #require(prefs.range(of: "YourAgents(model: model)"))
+    let power = try #require(prefs.range(of: "Text(\"Power\")"))
+    #expect(first.lowerBound < power.lowerBound)
+}
+
+/// The label the copy button carries, read out of `AgentsByHand.body`.
 ///
 /// **Derived, never restated.** The point of the guard below is that the
 /// DOCUMENTS follow the WINDOW, so the window's own literal is the only
@@ -672,13 +702,13 @@ private func copyButtonLabel(in body: String) throws -> String {
     // is explained at length in `PreferencesView.swift`'s own comments, and a
     // raw read would find the label in prose describing a button that had been
     // deleted.
-    let code = try surfaceCode(named: "PreferencesView.swift")
-    let declared = try #require(braceBlock(after: "struct PreferencesView: View", in: code), """
-        PreferencesView.swift declares no `struct PreferencesView: View`, so \
+    let code = try surfaceCode(named: "YourAgents.swift")
+    let declared = try #require(braceBlock(after: "struct AgentsByHand: View", in: code), """
+        YourAgents.swift declares no `struct AgentsByHand: View`, so \
         this guard names a surface the package no longer has.
         """)
     let body = try #require(braceBlock(after: "var body: some View", in: declared.block),
-                            "PreferencesView declares no body to render a section into.")
+                            "AgentsByHand declares no body to render a section into.")
 
     let label = try copyButtonLabel(in: body.block)
 
@@ -688,7 +718,7 @@ private func copyButtonLabel(in body: String) throws -> String {
     for page in ["docs/QUICKSTART.md", "site/install.html"] {
         let text = try String(contentsOf: packageRoot.appending(path: page), encoding: .utf8)
         #expect(text.contains(label), """
-            \(page) never names "\(label)", the button PreferencesView offers \
+            \(page) never names "\(label)", the button Preferences offers \
             beside each agent tool's settings file. The page therefore teaches \
             hand-editing as the only route, and the button emits the events the \
             health check actually looks for and the endpoint for the tool the \

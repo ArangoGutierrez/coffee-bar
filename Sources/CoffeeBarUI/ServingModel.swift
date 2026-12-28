@@ -355,6 +355,21 @@ public final class ServingModel {
         return hookHealths[tool] != nil
     }
 
+    /// The tools an event came from since the app started.
+    private var heard: Set<AgentTool> = []
+
+    /// What "Your agents" shows, for an app whose programs are in `folder`.
+    func agentRows(folder: String?, home: String, now: Date = Date(),
+                   zone: TimeZone = .autoupdatingCurrent) -> [AgentRow] {
+        let path = folder.flatMap(ControlSnippet.lastingPath(ofCommandIn:))
+        return AgentTool.hookTools.map { tool in
+            AgentRow(tool, AgentState(
+                hooks: hookHealths[tool], isHeard: heard.contains(tool),
+                count: tokens?.state(of: tool, now: now, zone: zone) ?? .unknown,
+                command: path.flatMap { ControlSnippet.pluginLine(for: tool, command: $0, home: home) }))
+        }
+    }
+
     /// Records that the user does or does not run `tool`.
     ///
     /// **It freezes the whole answer, not the one tool it was handed.** Until
@@ -558,7 +573,7 @@ public final class ServingModel {
             return "Cannot read \(file), so coffee-bar cannot confirm its "
                  + "hooks are installed. Agent sessions may not arrive."
         case .strandedPlugin:
-            return "The Claude Code plugin does not find coffee-bar, so no session arrives. "
+            return "The \(TokenText.name(of: tool)) plugin does not find coffee-bar, so no session arrives. "
                  + "Move CoffeeBar.app to Applications."
         }
     }
@@ -2200,7 +2215,7 @@ public final class ServingModel {
     ///
     /// **The sentence that earns this control the right to write a file at all.**
     /// Everywhere else this product prints a command and refuses to touch the
-    /// user's files — the Agent tools section copies a snippet to the pasteboard
+    /// user's files — Your agents copies a command to the pasteboard
     /// and says so, and lid-closed mode prints a root command it will not run.
     /// This one puts a file in the user's home directory, so the surface names
     /// the file, in a form the user can go and look at, and says plainly that
@@ -2295,7 +2310,7 @@ public final class ServingModel {
         quickStartDeferred = true
     }
 
-    /// What the page says it is for, above the three questions.
+    /// What the page says it is for.
     ///
     /// Here rather than in the view, for the reason `quietOthersLabel` is:
     /// design §5.4 rules out asserting on rendered AppKit text, so a sentence
@@ -2305,8 +2320,8 @@ public final class ServingModel {
     /// It promises the answers can be changed later, because they can: every one
     /// of them is a control in this same window once the page is done with.
     static let quickStartIntro = """
-        Three questions, and coffee-bar is set up. Every answer is a setting in \
-        this window, so anything here can be changed later.
+        Connect the agents you use, and answer two questions. All of it is in this window too, so it can be \
+        changed later.
         """
 
     /// The display question.
@@ -2330,21 +2345,6 @@ public final class ServingModel {
     static let quickStartFloorQuestion =
         "At or below this charge on battery, coffee-bar releases its wake holds in every mode. "
         + floorSleepRule
-
-    /// The agent-tools question.
-    ///
-    /// It NAMES NO TOOL, for the reason `agentToolsLabel` names none:
-    /// `AgentTool.allCases` is the one place that list lives, and a sentence
-    /// spelling it out would still say three when a fourth arrived, with nothing
-    /// able to see it.
-    ///
-    /// It promises no installation. Design §6 is print-never-touch for every one
-    /// of those files, and answering this question writes nothing but the
-    /// selection itself.
-    static let quickStartToolsQuestion = """
-        Which agent tools do you run? coffee-bar reports hook health for the ones \
-        you pick, and installs nothing.
-        """
 
     /// The label on the exit that records the page as shown.
     static let quickStartFinishLabel = "Done"
@@ -3039,8 +3039,13 @@ public final class ServingModel {
         // `assumedAgentTools`, which is what makes a user who has never opened
         // Preferences see exactly what they saw before the key existed.
         if forceAdvisory || !hasAdvisorySnapshot {
-            hookHealths = health.statuses(
-                advising: selectedAgentTools ?? Self.assumedAgentTools)
+            var found = health.statuses(advising: selectedAgentTools ?? Self.assumedAgentTools)
+            // Whoever set up another agent, and never chose, need not have Claude Code.
+            if selectedAgentTools == nil,
+               found.contains(where: { !Self.assumedAgentTools.contains($0.key) && $0.value == .wired }) {
+                found = health.statuses(advising: [])
+            }
+            hookHealths = found
             // A file that cannot be read keeps the last answer. Another program
             // may be half way through writing it.
             if let reported = health.reportsInterrupts() {
@@ -3164,7 +3169,7 @@ public final class ServingModel {
 
         // The clock that counts sleep, and not `moment.awake`: what the battery
         // loses while the Mac sleeps belongs to nobody's work.
-        if forceAdvisory { tokens?.readSettings() }
+        if forceAdvisory { tokens?.readSettings(reporters: health.tokenReporters()) }
         tokens?.tick(sessions: sessions, working: Set(working.map(\.id)),
                      source: reading.source, at: monotonicNow())
     }
@@ -3381,6 +3386,7 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
+        if !heard.contains(tool) { heard.insert(tool) }
         // What a request cost says nothing about who works, and it comes many
         // times in a turn.
         if event.usage != nil {
@@ -3489,7 +3495,7 @@ public final class ServingModel {
         }
 
         // Before the line below can throw: the two sockets are independent.
-        tokens?.readSettings()
+        tokens?.readSettings(reporters: health.tokenReporters())
 
         guard !listenerStarted else { return }
         try startListening()

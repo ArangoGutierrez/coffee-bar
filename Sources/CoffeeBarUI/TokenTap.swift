@@ -51,8 +51,8 @@ public final class TokenTap {
     private var isOnDisk = false
     /// Whether Claude Code sends here, as far as its settings could be read.
     private(set) var claudeSendsHere = false
-    /// The tools whose plugin is installed.
-    private var plugins: Set<AgentTool> = []
+    /// The tools that are set up to report each request.
+    private var reporters: Set<AgentTool> = []
     /// The tools that reported a request.
     private var heard: Set<AgentTool> = []
     private var misread: Set<AgentTool> = []
@@ -114,10 +114,10 @@ public final class TokenTap {
     /// Reads who wants to be counted, and opens or closes the receivers. A
     /// receiver that failed is tried again.
     ///
-    /// `plugins` are the tools whose plugin is installed, and `nil` when the
-    /// caller does not know.
-    public func readSettings(plugins: Set<AgentTool>? = nil) {
-        if let plugins, plugins != self.plugins { self.plugins = plugins }
+    /// `reporters` are the tools that are set up to report each request, and `nil`
+    /// when the caller does not know.
+    public func readSettings(reporters: Set<AgentTool>? = nil) {
+        if let reporters, reporters != self.reporters { self.reporters = reporters }
         let answer = readWiring(), sentHere = claudeSendsHere
         if answer != wiring { wiring = answer }
         switch wiring {
@@ -190,9 +190,17 @@ public final class TokenTap {
 
     var isCounting: Bool { isWanted && ownership == .mine }
     /// Whether the counts of this tool come here, as far as anybody can tell.
-    func isCounted(_ tool: AgentTool) -> Bool {
-        isOn && (plugins.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere))
+    func isCounted(_ tool: AgentTool) -> Bool { isOn && isReported(tool) }
+    private func isReported(_ tool: AgentTool) -> Bool {
+        reporters.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere)
     }
+    func state(of tool: AgentTool, now: Date, zone: TimeZone) -> AgentState.Count {
+        guard isOn else { return .off }
+        guard isReported(tool) else { return .notReported }
+        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone)) } ?? .nothingYet
+    }
+    /// Whether the counts of Claude Code lack the requests its plugin does not see.
+    var missesOwnRequests: Bool { isCounted(.claudeCode) && !claudeSendsHere }
     /// Also true for a copy that was set aside, which no other thing shows.
     var canDelete: Bool { isOnDisk || !isEmpty }
     var isEmpty: Bool { ledger.isEmpty }
@@ -250,7 +258,7 @@ public final class TokenTap {
     // MARK: - Inside
 
     private var isWanted: Bool {
-        isOn && (claudeSendsHere || !plugins.isEmpty || !heard.isEmpty)
+        isOn && (claudeSendsHere || !reporters.isEmpty || !heard.isEmpty)
     }
 
     /// Does what the settings ask for, once this copy of the app may.

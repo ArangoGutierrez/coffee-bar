@@ -53,10 +53,8 @@ struct TokenDetailsView: View {
                 }
             }
 
-            Text(TokenText.batteryNote)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Caption(TokenText.batteryNote)
+            if tap.missesOwnRequests { Caption(TokenText.ownRequests) }
 
             if exportFailed { AdvisoryRow(line: TokenText.notExported) }
 

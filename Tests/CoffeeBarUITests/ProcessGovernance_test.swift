@@ -808,6 +808,7 @@ private struct FixedPower: PowerReadingProviding {
 /// different health on every developer's machine — and would read a file these
 /// checks have no business opening.
 private struct WiredHooks: HookHealthProviding {
+    func tokenReporters() -> Set<AgentTool> { [] }
     func status() -> HookHealthStatus { .wired }
     func reportsInterrupts() -> Bool? { false }
     /// The selection is IGNORED here, and visibly so: nothing in this file turns

@@ -11,8 +11,7 @@ public enum HookHealthStatus: Equatable, Sendable {
     /// telling the user to paste entries that are already there is how a
     /// settings file gets clobbered.
     case unreadable
-    /// The Claude Code plugin is on and does not find the app, so its hooks send
-    /// nothing.
+    /// The plugin is on and does not find the app, so its hooks send nothing.
     case strandedPlugin
 }
 
@@ -230,15 +229,30 @@ public enum HookHealth {
     /// malformed shape has to reach a verdict rather than an error the panel
     /// would have to handle.
     ///
-    /// - Parameter pluginFindsApp: whether the plugin would find the app. The
-    ///   plugin drops every event in silence when it does not.
-    public static func status(of data: Data?, for tool: AgentTool, pluginFindsApp: Bool = true) -> HookHealthStatus? {
+    /// - Parameters:
+    ///   - pluginInstalled: whether the plugin of a tool is there whose hook file
+    ///     does not say so. The settings of Claude Code do.
+    ///   - pluginFindsApp: whether the plugin would find the app. The plugin drops
+    ///     every event in silence when it does not.
+    public static func status(of data: Data?, for tool: AgentTool, pluginInstalled: Bool = false,
+                              pluginFindsApp: Bool = true) -> HookHealthStatus? {
         guard let required = requiredEvents(for: tool) else { return nil }
-        guard let data, let root = decodeObject(data) else { return .unreadable }
-
-        let status = statusOfHooks(in: root, for: tool, required: required)
-        guard tool == .claudeCode, hasPlugin(root), status != .wired else { return status }
+        let root = data.flatMap(decodeObject)
+        let status = root.map { statusOfHooks(in: $0, for: tool, required: required) } ?? .unreadable
+        let hasPlugin = pluginInstalled || (tool == .claudeCode && root.map(hasPlugin) == true)
+        guard hasPlugin, status != .wired else { return status }
         return pluginFindsApp ? .wired : .strandedPlugin
+    }
+
+    /// Whether the hooks in this file report what each request to a model cost.
+    ///
+    /// Claude Code has no such event. Its plugin reports it by itself.
+    public static func reportsTokens(in data: Data?, for tool: AgentTool) -> Bool {
+        guard let root = data.flatMap(decodeObject) else { return false }
+        if tool == .claudeCode { return hasPlugin(root) }
+        let event = RequestUsage.eventName
+        guard advisedEvents(for: tool).contains(event), let hooks = root["hooks"] as? [String: Any] else { return false }
+        return isWired(hooks[event], event: event, nesting: nesting(of: tool))
     }
 
     private static func statusOfHooks(in root: [String: Any], for tool: AgentTool,

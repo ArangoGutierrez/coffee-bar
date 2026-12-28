@@ -448,7 +448,7 @@ let forbiddenWriteCalls = [
     // tool's real settings file, and the full suite stayed green.
     //
     // That is design §6 phase 2 — "print, never write" — shipping with every
-    // check green, on the one invariant the Agent tools section exists to
+    // check green, on the one invariant the agents section exists to
     // protect. `Process(` is the only way a Swift process starts a subprocess
     // without an explicit `import Darwin`, so it is where that route has to be
     // refused.
@@ -555,7 +555,7 @@ let pathReachingTokens = [
     // slip past this anchor is how the next file that really does write one
     // gets in.
     //
-    // `PreferencesView.swift` joined when this scan started keying on the
+    // `YourAgents.swift`, then a part of `PreferencesView.swift`, joined when this scan started keying on the
     // ACCESSORS rather than on the spelling, and it is the file the widening
     // exists for. It names `HookHealth.settingsPath(for:)` to LABEL each tool's
     // row and `HookHealthReader.defaultURL(for:)` to hand Finder something to
@@ -566,27 +566,18 @@ let pathReachingTokens = [
     // It is also what stops the widening being undone quietly. Delete the label
     // and the Reveal button and this window drops out of the scan; the equality
     // below then goes RED rather than letting a file leave the loop in silence.
-    // `QuickStartView.swift` joined with issue #52, for the first half of the
-    // reason `PreferencesView.swift` is here and NOT the second: it names
-    // `HookHealth.settingsPath(for:)` to label each tool's row, and it
-    // deliberately offers no Reveal button and no Copy button at all. A
-    // first-run page is where "coffee-bar could just write this for you" is most
-    // tempting and least examined — the user has three unwired files in front of
-    // them and no idea what to do next — so the no-write line is held over this
-    // surface from the day it lands rather than after somebody reaches for it.
     // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
     // reports its token counts here, and `TapSnippet.swift` prints the lines.
     // `TokenText.swift` tells the user which file to paste them into.
     #expect(knowsThePath.sorted() == ["HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
-                                      "PreferencesView.swift",
-                                      "QuickStartView.swift",
                                       "ServingModel.swift",
                                       "TapSnippet.swift",
                                       "TapWiringReader.swift",
                                       "TelemetryRecon.swift",
-                                      "TokenText.swift"],
+                                      "TokenText.swift",
+                                      "YourAgents.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
 }
 
@@ -629,4 +620,59 @@ func aPluginThatDoesNotFindTheAppIsNotWired(mode: Int?) throws {
     #expect(ServingModel.advisory(for: .claudeCode, status: .strandedPlugin) == """
         The Claude Code plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
         """)
+    #expect(ServingModel.advisory(for: .codex, status: .strandedPlugin) == """
+        The Codex plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
+        """)
+}
+
+// MARK: - The plugin of Codex
+
+/// A home folder of Codex, with the plugin or without.
+private func codexHome(plugin: Bool, hooks: String? = nil, app: Bool = true) throws -> HookHealthReader {
+    let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "coffee-bar-codex-\(UUID().uuidString)")
+    let programs = folder.appending(path: "CoffeeBar.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+    if app {
+        #expect(FileManager.default.createFile(atPath: programs.appending(path: "coffeebar").path, contents: Data(),
+                                               attributes: [.posixPermissions: 0o755]))
+    }
+    // As `codex plugin add` leaves it. `codex plugin remove` takes the last two folders.
+    let place = "plugins/cache/coffee-bar" + (plugin ? "/coffee-bar/0.4.0" : "")
+    try FileManager.default.createDirectory(at: folder.appending(path: place), withIntermediateDirectories: true)
+    let file = folder.appending(path: "hooks.json")
+    if let hooks { try Data(hooks.utf8).write(to: file) }
+    return HookHealthReader(hookFiles: [.codex: file], pluginPlaces: ["/nowhere", folder.path])
+}
+
+@Test func anInstalledCodexPluginIsWiredWithoutAHookFile() throws {
+    let reader = try codexHome(plugin: true)
+    #expect(reader.statuses() == [.codex: .wired])
+    #expect(reader.tokenReporters() == [.codex])
+    let gone = try codexHome(plugin: false)
+    #expect(gone.statuses() == [:])
+    #expect(gone.statuses(advising: [.codex]) == [.codex: .unreadable])
+    #expect(gone.tokenReporters() == [])
+}
+
+@Test func hooksOfSomebodyElseBesideTheCodexPluginAreNoFault() throws {
+    let others = #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#
+    #expect(try codexHome(plugin: true, hooks: others).statuses() == [.codex: .wired])
+    #expect(try codexHome(plugin: true, hooks: others, app: false).statuses() == [.codex: .strandedPlugin])
+    guard case .missing(let events) = try codexHome(plugin: false, hooks: others).status(for: .codex) else {
+        Issue.record("a file without our hooks reached another verdict")
+        return
+    }
+    #expect(events.count == 5)
+}
+
+@Test func whoReportsTokensIsReadFromTheHooks() throws {
+    let snippet = try #require(HookSnippet.json(for: .codex))
+    #expect(try codexHome(plugin: false, hooks: snippet).tokenReporters() == [.codex])
+    // What an earlier version printed.
+    let older = snippet.replacing("PostModelRequest", with: "Other")
+    #expect(try codexHome(plugin: false, hooks: older).statuses() == [.codex: .wired])
+    #expect(try codexHome(plugin: false, hooks: older).tokenReporters() == [])
+    #expect(try pluginOn(command: 0o755).tokenReporters() == [.claudeCode])
+    // The hooks of Claude Code have no such event. Only its plugin does.
+    #expect(HookHealthReader(settingsURL: fixtures.appending(path: "wired.json")).tokenReporters() == [])
 }

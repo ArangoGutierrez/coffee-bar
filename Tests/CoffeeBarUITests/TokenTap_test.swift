@@ -415,7 +415,7 @@ final class TokenBench {
     #expect(bench.store.saves == 0)
 
     // The drop from while it was off is not counted afterwards either.
-    bench.tap.readSettings(plugins: [.codex])
+    bench.tap.readSettings(reporters: [.codex])
     bench.tick(after: 60, working: [session.id], source: .battery)
     bench.tap.setOn(false)
     bench.tick(after: 1, working: [session.id], source: .battery)
@@ -535,7 +535,7 @@ private func oldLedger() -> TokenLedger {
     #expect(bench.tap.notices == [TokenText.anotherCopyCounts])
     #expect(!bench.tap.isCounting)
     #expect(!bench.tap.canDelete)
-    bench.tap.readSettings(plugins: [.codex])
+    bench.tap.readSettings(reporters: [.codex])
     #expect(bench.tap.notices == [TokenText.anotherCopyCounts], "said once for both")
     bench.sessions = [bench.session(in: "/Users/x/src/coffee-bar")]
     bench.tick(working: [bench.sessions[0].id], source: .battery)

@@ -185,7 +185,7 @@ private final class Places {
 @Test func theQuickStartHasTheLineOfTheAppAndItsConditions() throws {
     let page = try String(contentsOf: repository.appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
     let line = try #require(ControlSnippet.pluginLine(
-        command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+        for: .claudeCode, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
     #expect(line == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
     #expect(page.contains("```bash\n\(line)\n```"))
     // An older one refuses the hook that it does not know.
@@ -195,7 +195,15 @@ private final class Places {
     }
 }
 
+@Test func codexGetsALineOfItsOwnAndCursorNone() {
+    let app = "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar"
+    #expect(ControlSnippet.pluginLine(for: .codex, command: app, home: "/Users/a")
+            == "codex plugin marketplace add ArangoGutierrez/coffee-bar && codex plugin add coffee-bar@coffee-bar")
+    #expect(ControlSnippet.pluginLine(for: .cursor, command: app, home: "/Users/a") == nil)
+    #expect(ControlSnippet.pluginLine(for: .codex, command: "/Users/a/build/coffeebar", home: "/Users/a") == nil)
+}
+
 @Test(arguments: ["/Applications/Other/CoffeeBar.app", "/Applications/CoffeeBar 2.app", "/Users/b/Applications/CoffeeBar.app"])
 func anAppThatThePluginWouldNotFindGetsNoLine(app: String) {
-    #expect(ControlSnippet.pluginLine(command: "\(app)/Contents/MacOS/coffeebar", home: "/Users/a") == nil)
+    #expect(ControlSnippet.pluginLine(for: .claudeCode, command: "\(app)/Contents/MacOS/coffeebar", home: "/Users/a") == nil)
 }
