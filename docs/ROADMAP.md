@@ -280,7 +280,7 @@ without it, so the counter goes on and only the count of every request is not of
 What changed is the evidence. The table below fears that coffee-bar writes
 telemetry settings which managed ones silently override. coffee-bar writes none:
 the user pastes them, and `TapWiringReader` reads every managed source again at
-each refresh and says in Preferences which names decided. So nothing breaks in
+each refresh and says in Settings which names decided. So nothing breaks in
 silence, and a managed file about something else would have turned the counter off
 for no reason. The rest of this section is the earlier decision, kept as it was.
 

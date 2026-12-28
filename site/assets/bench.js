@@ -203,7 +203,7 @@ function mount() {
   function trackSentence(state) {
     const working = resolve({ ...state, sessionsActive: true }, table, meta);
     const waiting = resolve({ ...state, sessionsActive: false }, table, meta);
-    const opening = 'With Serving on ' + INTENT_LABEL[state.intent]
+    const opening = 'With the switch on ' + INTENT_LABEL[state.intent]
       + ' and the Mac ' + powerPhrase(state) + ', coffee-bar ';
     if (working.system && waiting.system) return opening + 'holds it unbroken as well.';
     if (!working.system && !waiting.system) return opening + 'holds nothing at all.';
@@ -212,8 +212,8 @@ function mount() {
   }
 
   function paintReadout(state, row) {
-    stateLine.textContent = 'Serving is on ' + INTENT_LABEL[state.intent]
-      + ', the display setting is ' + (state.displayOptIn ? 'Stays on' : 'Sleeps')
+    stateLine.textContent = 'The switch is on ' + INTENT_LABEL[state.intent]
+      + ', the screen is set to ' + (state.displayOptIn ? 'Stays on' : 'Sleeps')
       + ', the Mac is ' + powerPhrase(state)
       + ', and ' + (state.sessionsActive
         ? 'an agent is working.'

@@ -120,13 +120,13 @@ holds as a working agent does, and so does a permission prompt for a while.
 
 <form class="bench-controls" id="bench-controls" hidden>
   <fieldset>
-    <legend>Serving</legend>
+    <legend>Keep the Mac awake</legend>
     <label class="bench-opt"><input type="radio" name="intent" value="stop"> Off</label>
     <label class="bench-opt"><input type="radio" name="intent" value="auto" checked> Auto</label>
     <label class="bench-opt"><input type="radio" name="intent" value="serve"> On</label>
   </fieldset>
   <fieldset>
-    <legend>Display</legend>
+    <legend>Screen</legend>
     <label class="bench-opt"><input type="radio" name="display" value="off" checked> Sleeps</label>
     <label class="bench-opt"><input type="radio" name="display" value="on"> Stays on</label>
   </fieldset>
@@ -178,7 +178,7 @@ holds as a working agent does, and so does a permission prompt for a while.
 </p>
 
 <div class="bench-readout" id="bench-readout" role="status" aria-live="polite">
-  <p id="bench-state">Serving is on Auto, the display setting is Sleeps, the Mac is on AC power, and an agent is working.</p>
+  <p id="bench-state">The switch is on Auto, the screen is set to Sleeps, the Mac is on AC power, and an agent is working.</p>
   <ul class="bench-holds" id="bench-holds">
     <li>macOS holds <code>PreventUserIdleSystemSleep</code>.</li>
   </ul>
@@ -187,10 +187,10 @@ holds as a working agent does, and so does a permission prompt for a while.
 
 <p class="bench-floor">
 The battery floor is a limit on the machine, not on one control position: on
-battery at or below 15%, coffee-bar releases the hold even when Serving is on
+battery at or below 15%, coffee-bar releases the hold even when the switch is on
 On. In Auto and On, if nobody has used the Mac for 5 minutes, it then shows a
 60-second countdown and asks macOS to sleep. Off is absolute in the other direction and outranks every session. The bench
-models the floor where it ships; the Preferences window has a control that
+models the floor where it ships; <strong>Battery floor</strong> in Settings, under Power,
 moves it, and <a href="docs.html">the Docs page defines it</a>.
 </p>
 
@@ -201,8 +201,8 @@ moves it, and <a href="docs.html">the Docs page defines it</a>.
 <caption>The full decision table. Every combination of the four inputs on the bench, and what coffee-bar does with it. These 24 rows are the data the bench reads.</caption>
 <thead>
 <tr>
-<th scope="col">Serving</th>
-<th scope="col">Display</th>
+<th scope="col">Switch</th>
+<th scope="col">Screen</th>
 <th scope="col">On battery at or below 15%</th>
 <th scope="col">An agent is working</th>
 <th scope="col">Holds the system awake</th>
@@ -310,15 +310,15 @@ has an offer for you: to make room for an agent, or to open those apps again.
 <h2 class="eyebrow">What it actually does</h2>
 <ul class="does">
   <li>Under <code>Auto</code>, holds <code>PreventUserIdleSystemSleep</code> while an agent works: from your prompt on, through a tool call that says nothing for hours, and while a build that it left behind still runs.</li>
-  <li><strong>Holds no display assertion by default.</strong> The screen still sleeps while the work continues. A Display control in the Preferences window opts in when you do want the screen kept on.</li>
+  <li><strong>Holds no display assertion by default.</strong> The screen still sleeps while the work continues. <strong>Screen while the Mac is kept awake</strong> in Settings, under Power, keeps the screen on when you want that.</li>
   <li>Under <code>Auto</code>, releases when every agent waits for your next message and left nothing running. A permission prompt holds for 15 minutes, in case you are close, and longer if you use the Mac meanwhile.</li>
-  <li>Shows how many sessions are working, and which ones are waiting on you.</li>
+  <li>Says whether the Mac is kept awake and why, and lists your sessions: which wait on you, which work, and which are done.</li>
   <li>Every hold under <code>Auto</code> has an end, so an agent that crashed cannot pin the machine awake for ever.</li>
   <li><strong><a href="docs.html#agents">Lets an agent ask</a>.</strong> It can hold the Mac for up to 4 hours with a reason that you see, and read whether there is room for heavy work before it starts. You can revoke a request, and Off and the battery floor always win.</li>
   <li><strong><a href="docs.html#tokens">Counts the tokens</a></strong> that Claude Code and Codex use, on this Mac. The plugin reports them, and a switch turns that off.</li>
   <li><strong><a href="docs.html#room">Makes room</a>.</strong> When memory runs low while an agent works, the panel offers to quit apps that you listed and are not using, and to open them again afterwards. Nothing quits without a click.</li>
   <li>Three positions: Off, Auto, On. <strong>Off is an absolute veto</strong> on everything the app holds. Only an armed lid-closed mode goes on, because a helper holds that.</li>
-  <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. In Auto and On, when nobody is there, it also puts the Mac to sleep, after 5 minutes without input and a 60-second countdown. The Preferences window lets you move the floor and turn that sleep off.</li>
+  <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. In Auto and On, when nobody is there, it also puts the Mac to sleep, after 5 minutes without input and a 60-second countdown. <strong>Battery floor</strong> in Settings, under Power, moves the floor, and <strong>Sleep at the floor</strong> below it turns that sleep off.</li>
 </ul>
 
 <div class="note">
@@ -342,7 +342,7 @@ asks macOS to install a small helper for that, and <strong>macOS runs the
 helper, not coffee-bar</strong> — only once you have approved it yourself under
 System Settings › General › Login Items &amp; Extensions. There is no prompt to
 dismiss and still no password. The hold lasts until its time is up, the battery
-runs low or the Mac gets hot. The Preferences window removes the helper again when
+runs low or the Mac gets hot. Settings removes the helper again when
 you are done, ending the hold before it unregisters.
 <a href="docs.html">How lid-closed mode works</a>.
 </p>

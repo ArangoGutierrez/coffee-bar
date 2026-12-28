@@ -114,9 +114,9 @@ agent, and the battery that went meanwhile, for 90 days. A file that it cannot
 read is not overwritten: it is kept beside the new one as
 `tokens-set-aside-<day>.json`, also for 90 days. `tokens.lock` is an empty file
 that keeps a second copy of the app from writing. None of them exists before you
-set up an agent that reports tokens, and **Count tokens** in Preferences turns the
-counting off. **Delete all token counts**, in Preferences and in the
-details, removes every count and every file that was set aside.
+set up an agent that reports tokens, and **Count tokens** in Settings, under
+**Tokens**, turns the counting off. **Delete all token counts** on the same page
+removes every count and every file that was set aside.
 
 This is a privacy commitment and it binds future work.
 
@@ -132,7 +132,8 @@ else.
 
 **It tells you. It does not update itself.** Nothing is downloaded but that
 file, no bundle is replaced, and no installer runs. The whole outcome of a check
-is a sentence — in the panel, and in the Preferences window beside the interval. That is why the Sparkle appcast this
+is a sentence in Settings, under General, beside the interval, and a line in the panel
+when there is a newer version. That is why the Sparkle appcast this
 section used to hold on record was narrowed away rather than built: `brew
 install coffee-bar` puts the app inside the Homebrew prefix, so an app that
 replaced its own bundle would desynchronise Homebrew's manifest and the next
@@ -192,10 +193,10 @@ the reason.
 **How often, and how to see it.** At most once a day, and only when coffee-bar
 starts. There is no timer: a coffee-bar sitting in the menu bar all week makes
 one request, not seven, because the interval is enforced against a stamp in your
-preferences rather than by anything this process holds. The panel says what the
-last check concluded and when it ran, and carries a Check now button that makes
-one on demand; the Preferences window says the same and states the interval
-beside it. The "no hidden durations" rule in `docs/ROADMAP.md` is why both the
+preferences rather than by anything this process holds. Settings, under General, says
+what the last check concluded, when it ran and how often it does, and has a Check now
+button that makes one on demand. The panel has a line only when there is a newer
+version. The "no hidden durations" rule in `docs/ROADMAP.md` is why both the
 period and the timestamp are on the surface rather than only in this file.
 
 If you find a second outbound request, or an identifier on this one, that is a
@@ -311,7 +312,8 @@ That is measured on the wire rather than argued from the source, by
 returns coffee-bar's own state as JSON: a schema version, the version string the
 panel shows, the control position you chose and the one that applies when On
 ends, whether an assertion is held right now and why, how many sessions are
-working, how many are waiting on you, the power source, the charge and the
+working, how many wait on you, how many are done, the last two in one number as
+before 0.4.0, the power source, the charge and the
 battery floor, how short macOS says memory is, how busy the processors are and how
 hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
 awake with the time each has left, one word for the hook health of each tool, and whether
@@ -340,7 +342,7 @@ bounds it now:
   hours. The panel shows each one with its reason and a **Revoke** button. There
   can be 16 at once.
 - **Off is absolute, and so is the battery floor.** Each refuses new requests and
-  ends the ones there are. No request can change the position of the control, the
+  ends the ones there are. No request can change the position of the switch, the
   floor or any other setting, start the lid hold, or put the Mac to sleep.
 - **Revoke** ends one request and refuses every new one for an hour, whatever name
   it comes under. **Allow** in the panel ends that early.
@@ -370,7 +372,7 @@ quoted and named as theirs in the answer of `power_status`. That makes it harder
 not impossible for one agent to mislead another through a reason.
 
 **The plugin is text, one short script and one short module.** You install it with a
-command of Claude Code or Codex. Preferences shows you that command, and coffee-bar
+command of Claude Code or Codex. Settings shows you that command, and coffee-bar
 never runs it. The plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
 app in four fixed folders and becomes the `coffeebar` command in it. `/Applications`
 comes first and the `Applications` folder in your home last, because any program you run
@@ -431,7 +433,7 @@ is a new commitment and it is written here first.
 
 ### It touches other apps only from your list, and quits none without a click
 
-Under **Focus** in Preferences you can list apps that may make room for an agent. The
+In Settings, under **Make room**, you can list apps that may do so for an agent. The
 list is empty until you add one, and nothing that comes through a socket can read or
 change it. It is a preference of the app, so any program that runs as you can. This is what coffee-bar does with it, and its limits:
 
@@ -462,8 +464,8 @@ change it. It is a preference of the app, so any program that runs as you can. T
   Mac.
 
 Without an app on the list, coffee-bar follows none of this: a test holds that it does
-not even remember which app was in front. The menu in Preferences from which you add an
-app shows what is open, so it reads that while the window is there.
+not even remember which app was in front. The menu from which you add an app shows what
+is open, so coffee-bar reads that while the page **Make room** is there.
 
 ### It never elevates its own privilege
 
@@ -524,7 +526,7 @@ the command for you to run — the same posture it already takes with hook
 configuration, where it prints the snippet and refuses to write
 `~/.claude/settings.json` for you.
 
-**Open coffee-bar at login writes one file outside its own folder**, as you and for
+**Open at login writes one file outside its own folder**, as you and for
 you alone: `~/Library/LaunchAgents/com.coffeebar.loginitem.plist`. It holds the path of
 the app. Turning the switch off removes it. Deleting the app does not.
 
@@ -616,8 +618,8 @@ policy:
   This section used to say the model was *scheduled* to change, toward a hold
   that continued indefinitely on AC. It does not do that. An unbounded hold on
   a privileged process is a bound this document could not state, so the hold
-  stays bounded and the bound became yours to choose: the Preferences window
-  offers any length up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
+  stays bounded and the bound became yours to choose: Settings, under Lid closed,
+  offers lengths up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
 - **On the command route, the length you choose never reaches this process.** With
   the button it does, over the XPC channel and clamped there, as said above. Without
   a signed build, coffee-bar renders it

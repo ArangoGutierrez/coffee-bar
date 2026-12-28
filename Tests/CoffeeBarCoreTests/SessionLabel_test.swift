@@ -257,7 +257,7 @@ private let pathCases: [PathCase] = [
 // MARK: - The fallback, which is load-bearing
 
 @Test func aSessionWithNoWorkingDirectoryStillNamesItsSessionID() {
-    // The property `AttentionListView` documents and must keep: a row with no
+    // The property the list of sessions documents and must keep: a row with no
     // name at all is a row the user cannot act on. Every recorded payload
     // carries `cwd`, but the decoder allows it to be absent, so this path is
     // reachable from the wire.

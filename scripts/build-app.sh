@@ -39,7 +39,7 @@ PRODUCT="coffee-bar"
 # to the layout this script builds.
 #
 # `coffeebar` is what an agent runs to ask for the Mac, and the line that
-# Preferences prints for it names this folder.
+# Settings prints for it names this folder.
 #
 # SIGNING: every one of these needs its own signature. `codesign` on the bundle
 # signs the main executable and seals the rest; a second Mach-O in Contents/MacOS

@@ -5,7 +5,7 @@ import Testing
 import Foundation
 @testable import CoffeeBarCore
 
-// `HookSnippet` is what the Preferences window's "Copy hook snippet" button puts
+// `HookSnippet` is what the settings window's "Copy hook snippet" button puts
 // on the pasteboard. These checks PARSE the snippet and assert on its structure
 // rather than searching the text for substrings, because a snippet can name
 // every required event, be valid JSON, carry our socket path, and still be inert

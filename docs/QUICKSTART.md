@@ -42,10 +42,10 @@ Homebrew prefix and the install prints the one command that links it there.
 
 ## 2. Connect your agents
 
-**One command for each agent.** The app shows them at its first start, and later as the
-first section of Preferences, **Your agents**. Each row says how it stands with that
-agent and what to do next, and has a button that copies the command. You run it:
-coffee-bar writes to no settings file.
+**One command for each agent.** The app shows them at its first start, and later in
+Settings, under **Agents**. Each row says how it stands with that agent and what to do
+next, and has a button that copies the command. You run it: coffee-bar writes to no
+settings file.
 
 The plugin brings the hooks, so there is nothing to paste. It also
 [counts the tokens](#count-tokens) and brings [the tools](#let-an-agent-ask) with which
@@ -127,8 +127,8 @@ its tokens on this Mac.
 
 ### Or copy the hooks into your settings
 
-**Let coffee-bar write the entries for you.** Open Preferences… from the foot of
-the panel, or press ⌘, while coffee-bar is frontmost. Below **Your agents**, open
+**Let coffee-bar write the entries for you.** Open Settings with the gear at the foot
+of the panel, or press ⌘, while the panel is open. Under **Agents**, open
 **Set up by hand**. Each settings file is listed there with a **Copy hook snippet**
 button beside it. Click the one next to `~/.claude/settings.json` and the whole block
 is on your pasteboard, ready to merge into the file.
@@ -297,9 +297,9 @@ all of them except `Interrupt` before it reports the install as complete.
 
 ### If you wired an earlier version
 
-Versions before 0.4.0 asked for five of these. The panel names what your file
-lacks, all but `Interrupt`: Claude Code knows that one only from 2.1.335 on, so
-only Preferences mentions it. Copy the snippet again and add the missing entries:
+Versions before 0.4.0 asked for five of these. The panel says when your file lacks
+some, and **Show** beside it opens the page that names them. `Interrupt` is named only
+there, because Claude Code does not know it before 2.1.335. Copy the snippet again and add the missing entries:
 
 | Entry | What it adds |
 |---|---|
@@ -310,9 +310,9 @@ only Preferences mentions it. Copy the snippet again and add the missing entries
 | `Interrupt` | So does stopping the agent yourself |
 | `SessionEnd` | A finished session leaves the list at once |
 
-Without `SessionEnd`, a finished session stays in the list for **4 hours**. Its
-last event is `Stop`, which leaves the session waiting on you, and a waiting
-session takes `blockedTimeout` (14400 seconds), not the 900-second working
+Without `SessionEnd`, a finished session stays under **Done** for **4 hours**. Its
+last event is `Stop`, which leaves the session waiting for your next message, and
+such a session takes `blockedTimeout` (14400 seconds), not the 900-second working
 timeout. It holds nothing while it waits, so the cost is a stale row. The
 exception is a last turn that left a command or a subagent running. That work
 ends with Claude Code, and the `curl` line does not say so, so the Mac stays awake
@@ -395,11 +395,10 @@ Then confirm the assertion behaves:
 
 While an agent is working you should see two lines: `PreventUserIdleSystemSleep`
 named `"coffee-bar is serving"`, and `NetworkClientActive` named
-`"coffee-bar is keeping the network up"`. With the Display control in the
-Preferences window on its default position you should see **no** display
-assertion from coffee-bar. Move that control to the other position and a third
-line appears while an agent works:
-`PreventUserIdleDisplaySleep`, named
+`"coffee-bar is keeping the network up"`. In Settings, under **Power**, the row
+**Screen while the Mac is kept awake** is on **Sleeps** unless you changed it, and then
+you should see **no** display assertion from coffee-bar. Set it to **Stays on** and a
+third line appears while an agent works: `PreventUserIdleDisplaySleep`, named
 `"coffee-bar is keeping the display awake"`.
 
 ## What Auto holds for
@@ -430,11 +429,11 @@ reported:
   the hold goes on with it.
 - A turn that ends in an error or with Esc does not say what still runs. Work
   that the turn before it left may be over, so it holds for 1 hour and not for 4.
-- When a session has been silent for more than 15 minutes, the panel says why it
-  still holds and until when.
-- A permission prompt is under **Waiting on you** at once. Nothing reports that
-  you approved it. If somebody used the keyboard or the pointer of this Mac after
-  the prompt, coffee-bar takes the call as running. An approval from your phone
+- When a session has been silent for more than 15 minutes, the panel says under its
+  name why it still holds and until when.
+- A session at a permission prompt is under **Waiting on you** at once. Nothing reports
+  that you approved it. If somebody used the keyboard or the pointer of this Mac after
+  the prompt, coffee-bar takes the call as running and lists it under **Working**. An approval from your phone
   leaves no such trace, so that call holds for 15 minutes only. A question from
   an MCP server is treated in the same way until you answer it.
 - Codex reports no interrupts, so its tool calls have the 1-hour limit. For
@@ -452,7 +451,8 @@ starts something large.
 ### Give your agent the tools
 
 The [plugin](#2-connect-your-agents) brings them to Claude Code and Codex. Without it,
-Preferences has the lines under **Set up by hand**, with the path of your copy. For Claude Code it is one command:
+Settings has the lines under **Agents**, **Set up by hand**, with the path of your copy.
+For Claude Code it is one command:
 
 ```bash
 claude mcp add --scope user coffee-bar -- /Applications/CoffeeBar.app/Contents/MacOS/coffeebar mcp
@@ -513,7 +513,7 @@ from there: agents start their MCP servers outside of that sandbox.
   there are. Off also counts while you have switched to On for a while.
 - **Revoke** in the panel ends one request and refuses new ones for an hour.
   **Allow** ends that early.
-- A request never changes the lid, the floor or the position of the control. It
+- A request never changes the lid, the floor or the position of the switch. It
   does count as an agent at work, so it can bring up the offer to
   [make room](#optional-make-room-for-the-agents), and with **Quiet everything
   else** on, the apps you listed are slowed down while it lasts and the Mac is on
@@ -521,10 +521,10 @@ from there: agents start their MCP servers outside of that sandbox.
 
 ## Optional: make room for the agents
 
-A build on a Mac that is short of memory is slow for everybody. Under **Focus** in
-Preferences, list the apps that you can do without while an agent works. Open the
+A build on a Mac that is short of memory is slow for everybody. In Settings, under
+**Make room**, list the apps that you can do without while an agent works. Open the
 app, then pick it from **Add an app**. The list is empty until you do, and no request
-to coffee-bar can read or change it. It is an ordinary preference of the app, so a
+to coffee-bar can read or change it. It is an ordinary setting of the app, so a
 program that runs as you can, as with every app.
 
 Finder and other parts of macOS cannot be listed, and neither can the terminals,
@@ -566,8 +566,8 @@ still sleeps it: a power assertion does not survive the lid, and overriding it
 means changing a system setting. That is the one part of coffee-bar that needs
 root, and it is opt-in. Everything above needs none.
 
-**On a signed build, the notarised DMG, it is one button.** Open Preferences…
-from the foot of the panel and, under **Power**, click
+**On a signed build, the notarised DMG, it is one button.** Open Settings with the
+gear at the foot of the panel and, under **Lid closed**, click
 **Arm lid-closed mode**. coffee-bar asks macOS to install a small privileged
 helper, and the app itself never elevates: **macOS runs that helper, not
 coffee-bar**, and it takes no credentials from you to do it.
@@ -579,9 +579,9 @@ that switch the helper is installed and will not run, and the button reports a
 refusal that reads like a bug and is not one. **Then click the button again.**
 The first click armed nothing, and the switch alone arms nothing either.
 
-The window then tells you the hold is armed and for how long, taken from what
-the helper recorded rather than from the slider you set. **While the hold is on, the
-panel and this window show how much time is left.** **Start again** ends it and arms
+The page then says that the mode is on and until when, taken from what the helper
+recorded rather than from the length you chose. **While the hold is on, the
+panel and this page show how much time is left.** **Start again** ends it and arms
 it for the time that is set now. The screen goes dark as it did the first time, and
 sleep is on for a moment in between, so do it with the lid open.
 
@@ -592,8 +592,8 @@ Whether there is one is something you can ask as yourself:
 
 One line of the answer says whether closing the lid puts the Mac to sleep.
 
-**To end it before its time**, use **End lid-closed mode** in the same window, or
-**End** in the panel. The helper stays for the next time.
+**To end it before its time**, use **End** on the same page or in the panel. The helper
+stays for the next time.
 
 **To take it away**, use **Remove the helper** there. It ends the
 hold first and unregisters second, so your sleep setting is never left changed
@@ -637,8 +637,8 @@ With `report` in place of `arm`, the same command says what is held and for how
 long, and `revert` ends it.
 
 A Homebrew install does not land in `/Applications`, so take the source path
-from the Preferences window rather than from this page: it asks the running app
-where it actually is, and this page cannot.
+from Settings, under **Lid closed**, rather than from this page: it asks the running
+app where it actually is, and this page cannot.
 [How coffee-bar works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 explains both routes in full.
 
@@ -647,7 +647,7 @@ explains both routes in full.
 The plugins of Claude Code and Codex report how many tokens each request used, so there
 is nothing more to set up. coffee-bar adds the counts up by day, tool, model and
 repository, and puts beside them the battery the Mac lost while an agent worked.
-**Count tokens** in Preferences turns that off.
+**Count tokens** in Settings, under **Tokens**, turns that off.
 
 ### What the plugin of Claude Code does not see
 
@@ -668,7 +668,8 @@ Its telemetry has all of them, those you stop too. With the lines below, both re
 no request is counted twice: of each session coffee-bar takes the larger of the two
 counts, and adds what Claude Code asked for itself.
 [Two limits](ACCEPTED-RISKS.md#token-counts-can-be-invented-and-can-be-missing-v040) are
-known. **Set up by hand** in Preferences has the lines with your own path in them. They go into
+known. Settings has the lines with your own path in them, under **Agents**,
+**Set up by hand**. They go into
 `~/.claude/settings.json`. If the file has settings already, leave the outer braces
 away, and if it has an `env` block, add the lines inside that one. Claude Code does not
 expand `$HOME` or `~` here, so the path has to be written out:
@@ -700,8 +701,8 @@ same.
 
 ### What to know about the numbers
 
-- The panel shows today. **Details…** shows up to 90 days, writes a CSV file, and
-  deletes everything.
+- The panel shows today at its foot. A click on it opens the **Tokens** page of
+  Settings, which shows up to 90 days, writes a CSV file, and deletes everything.
 - A count goes to the folder its session started in, wherever the agent changes
   to. Work in your home folder has no repository.
 - The battery is what the whole Mac lost while an agent worked, screen included.
@@ -744,7 +745,8 @@ curl --silent --show-error --unix-socket "$SOCKET" -X POST \
   http://localhost/event/activity
 ```
 
-The event names mean session starting, active work, waiting for input, and done.
+The event names mean session starting, active work, the turn is over, and session
+ended.
 A start alone does not keep the Mac awake, so report work when it begins.
 With a `tool_use_id`, the work holds the Mac for up to 1 hour without another
 event. Without one, for 15 minutes. For longer work, send `PreToolUse` again
@@ -752,18 +754,18 @@ with the same id before that time is over. `Stop` ends every call at once.
 The bridge stores the session ID and optional working directory. Do not send
 prompt text, replies, file contents, commands, or other private content.
 
-If an app cannot send task events, select **Hold for 30 minutes** in the panel.
+If an app cannot send task events, click **Keep awake for 30 minutes** in the panel.
 The hold ends automatically and restores the previous Off or Auto position.
-Select **End manual hold** to end it sooner. A mode change or a power safety
+**End** ends it sooner. A change of Off, Auto and On or a power safety
 condition cancels the timer. Valid battery data does not restart a cancelled
-manual hold. Auto can resume when valid data and an active task are present.
+hold. Auto can resume when valid data and an active task are present.
 
 ## Where to look in the UI
 
 coffee-bar has no Dock icon and no main window. It is a menu-bar app, so after
 it starts, look for the cup at the right end of the menu bar, near the clock.
-Click the cup to open the panel. Two windows open by themselves: the quick start
-at the first launch, and the countdown at the battery floor.
+Click the cup to open the panel. Two windows open by themselves: Settings with the
+first steps at the first launch, and the countdown at the battery floor.
 
 ### The cup does not appear
 
@@ -799,24 +801,36 @@ need nothing installed:
 `MenuBarExtra` gives an app no say in where its item lands, so there is nothing
 coffee-bar can change here. It is documented rather than fixed.
 
-The panel holds the Serving control, a battery line, the Waiting on you list,
-the version, Preferences…, and Quit. A dot on the cup means that it also holds an
+The panel says first whether the Mac is kept awake, and why. Below that are the switch
+with Off, Auto and On, whatever needs you, and your sessions in three groups:
+
+| Group | What is in it |
+|---|---|
+| **Waiting on you** | A session at a permission prompt, or one that an error stopped |
+| **Working** | A session whose turn runs, or that left a build or a subagent running |
+| **Done** | A session whose turn is over, with the time it ended |
+
+At the foot are the battery, the tokens of today, a gear that opens Settings, and the
+power symbol that quits coffee-bar. A dot on the cup means that the panel also holds an
 [offer to make room](#optional-make-room-for-the-agents).
 
-Display, Battery floor and Quiet everything else live in the Preferences window.
-Open it with Preferences… at the foot of the panel, or with ⌘, once coffee-bar is
-frontmost.
+Everything that you decide once is in Settings, on six pages. Open it with the gear, or
+with ⌘, while the panel is open. A dot beside a page means that something there needs
+you.
 
 | Control | Where it lives | What it decides |
 |---|---|---|
-| Serving | The panel | Whether to hold at all. Off is an absolute veto. |
-| Display | Preferences | Whether a hold covers the screen as well as the machine. |
-| Battery floor | Preferences | How much battery a hold may spend. |
-| The list under Focus | Preferences | Which apps coffee-bar may offer to quit or slow down. Empty until you add one. |
-| Put an idle Mac to sleep at the battery floor | Preferences | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
-| Quiet everything else | Preferences | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
-| Arm lid-closed mode | Preferences | Whether the Mac may stay awake with the lid shut. Signed builds only. |
-| Start again, End | The panel, while lid-closed mode is on | Whether the mode starts again for the time that is set in Preferences, or ends now. |
+| Off, Auto, On | The panel | Whether to hold at all. Off is an absolute veto. |
+| Keep awake for 30 minutes | The panel | Holds for that long, then goes back to Off or Auto. |
+| Start again, End | The panel, while lid-closed mode is on | Whether the mode starts again for the time that is set in Settings, or ends now. |
+| Open at login | Settings, under General | Whether coffee-bar starts with the Mac. Off until you turn it on. |
+| Screen while the Mac is kept awake | Settings, under Power | Whether a hold covers the screen as well as the machine. |
+| Battery floor | Settings, under Power | How much battery a hold may spend. |
+| Sleep at the floor | Settings, under Power | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
+| Arm lid-closed mode | Settings, under Lid closed | Whether the Mac may stay awake with the lid shut. Signed builds only. |
+| Add an app | Settings, under Make room | Which apps coffee-bar may offer to quit or slow down. None until you add one. |
+| Quiet everything else | Settings, under Make room | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
+| Count tokens | Settings, under Tokens | Whether the tokens of your agents are counted. |
 
 The Battery floor control ships at 15%.
 On battery, coffee-bar does not hold at or below 15%. It releases its holds at
@@ -832,7 +846,7 @@ button puts the sleep off for 15 minutes and keeps nothing awake. After a wake,
 the 5 minutes start again. coffee-bar learns how long ago the last input was and
 nothing about what it was, so macOS asks you for no permission.
 
-**Put an idle Mac to sleep at the battery floor** in Preferences turns this off.
+**Sleep at the floor** in Settings, under **Power**, turns this off.
 The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than
 that, so look at your number when you update: an idle Mac now goes to sleep there.
 
@@ -845,9 +859,8 @@ user is on the screen, coffee-bar cannot tell whether anybody is there, so it
 releases its holds and does not ask for sleep.
 
 The floor applies when you release the slider. Move it up if you want the
-machine to sleep sooner, or down if you are beside a charger. The floor governs every Serving position, including Auto, and it
-outranks the Display control — a screen held below the floor drains the battery
-faster than the hold the floor has just refused.
+machine to sleep sooner, or down if you are beside a charger. The floor governs Off,
+Auto and On, and it outranks the choice for the screen: a screen held below the floor
+drains the battery faster than the hold the floor has just refused.
 
-Your choice is remembered across launches, and so is Serving when you leave it at
-Off or Auto. On is not.
+Your choices are remembered across launches, and so are Off and Auto. On is not.

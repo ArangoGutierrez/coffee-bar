@@ -153,7 +153,7 @@ coffee-bar never writes your settings file for you.</p>
 <h3>Install the plugin</h3>
 
 <p>This is the route to prefer. The app shows the command for each agent, at its
-first start and under <strong>Your agents</strong> in Preferences. For Claude Code,
+first start and later in Settings, under <strong>Agents</strong>. For Claude Code,
 run this in a terminal and start a new session:</p>
 
 <pre>claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar</pre>
@@ -177,8 +177,8 @@ how to stay with one release instead.</p>
 
 <h3>Or let coffee-bar write the entries</h3>
 
-<p>Open Preferences… from the foot of the panel, or press ⌘, while coffee-bar
-is frontmost. Below <strong>Your agents</strong>, open
+<p>Open Settings with the gear at the foot of the panel, or press ⌘, while the panel
+is open. Under <strong>Agents</strong>, open
 <strong>Set up by hand</strong>. Each settings file is listed there with a
 <strong>Copy hook snippet</strong> button beside it. Click the one next
 to <code>~/.claude/settings.json</code> and the whole block is on your
@@ -345,8 +345,8 @@ hooks you already run.</p>
 ones out, or add the other six: <code>UserPromptSubmit</code>,
 <code>PostToolUseFailure</code>, <code>Notification</code>, <code>StopFailure</code>,
 <code>Interrupt</code> and <code>SessionEnd</code>. Without them the hold begins late,
-and it does not end when you stop the agent. The panel names five of them if they are
-missing. Only Preferences mentions <code>Interrupt</code>, because Claude Code does not
+and it does not end when you stop the agent. The panel says so when one of five is
+missing, and Settings names it. Only Settings mentions <code>Interrupt</code>, because Claude Code does not
 know it before 2.1.335.</p>
 
 <h2 class="eyebrow">First run</h2>
@@ -355,14 +355,13 @@ know it before 2.1.335.</p>
 session, because the app creates the socket. If it does not run, the plugin says
 nothing, and the pasted hooks make Claude Code report an error on every event.</p>
 
-<p>Then open the panel and read its advisory lines. The panel names any hook it
-needs and cannot find in <code>~/.claude/settings.json</code>, and it says separately when
+<p>Then open the panel and read its warnings. The panel says when a hook that it needs
+is not in <code>~/.claude/settings.json</code>, and it says separately when
 this copy of coffee-bar is not listening on its socket. Those are two different
 questions, so the panel answers them on two different lines.</p>
 
-<p>coffee-bar has no main window, and a Dock icon only while Preferences or the window
-with the token counts is open. Two windows open by themselves:
-a quick start at the first launch, and the countdown before coffee-bar puts the Mac
+<p>coffee-bar has no main window, and a Dock icon only while Settings is open. Two
+windows open by themselves: Settings with the first steps at the first launch, and the countdown before coffee-bar puts the Mac
 to sleep on a low battery. Look for the cup at the right end of the menu bar, near the clock, and click it to open the panel. If
 you cannot see the cup, the app is almost certainly running: on a full menu bar
 the cup is there and you cannot see it, and on a MacBook with a notch it is
@@ -370,8 +369,8 @@ usually behind the notch.</p>
 
 <div class="note">
 <p>Read <a href="docs.html">the Docs page</a> next. It defines all three
-controls — Serving in the panel, Display and Battery floor in the Preferences
-window — what coffee-bar asks macOS for, and when it refuses to hold.</p>
+controls — the switch in the panel, and the screen and the battery floor in Settings,
+under Power — what coffee-bar asks macOS for, and when it refuses to hold.</p>
 </div>
 
 <h2 class="eyebrow">Requirements</h2>

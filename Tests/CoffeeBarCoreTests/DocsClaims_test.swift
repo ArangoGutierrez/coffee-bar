@@ -1117,21 +1117,29 @@ func codeContains(_ phrase: String, inSwiftUnder directory: URL) -> Bool {
 /// drifted in the first place.
 ///
 /// ORDERED, longest noun first, because ICU alternation is leftmost-first: with
-/// `[Pp]references` ahead of `[Pp]references window`, every claim about the
-/// window would be read as a claim about a bare `Preferences`.
+/// `[Pp]anel` ahead of `[Mm]enu bar panel`, a claim would be read by its shorter name.
 ///
-/// A bare `[Ss]ettings` is deliberately ABSENT. Every page here says "settings
-/// file" about `~/.claude/settings.json`, which is not a surface of this app at
-/// all, and a noun that matched it would turn pages of hook-wiring instructions
-/// into control claims.
+/// The settings window has a noun for each page and none for itself, because "in Settings"
+/// alone leaves a reader to search six pages. A bare `[Ss]ettings` is absent for another
+/// reason too: every page here says "settings file" about `~/.claude/settings.json`, which
+/// is not a surface of this app at all. `everyPageOfSettingsHasItsNoun` holds the titles
+/// against the app.
 private let surfaceNouns: [(noun: String, viewType: String)] = [
     ("[Mm]enu bar panel", "PanelView"),
-    ("[Pp]references window", "SettingsView"),
-    ("[Ss]ettings window", "SettingsView"),
     ("[Pp]anel", "PanelView"),
     ("[Mm]enu bar", "PanelView"),
-    ("[Pp]references", "SettingsView"),
+    (settingsNoun("General"), "GeneralPage"),
+    (settingsNoun("Agents"), "AgentsPage"),
+    (settingsNoun("Power"), "PowerPage"),
+    (settingsNoun("Lid closed"), "LidClosedPage"),
+    (settingsNoun("Make room"), "MakeRoomPage"),
+    (settingsNoun("Tokens"), "TokensPage"),
 ]
+
+/// How the documents name a page: "Settings, under Power", with or without emphasis.
+private func settingsNoun(_ title: String) -> String {
+    "Settings,\\s+under\\s+(?:\\*\\*)?\(title)"
+}
 
 /// The `View` types the vocabulary above names, sorted.
 ///
@@ -1147,21 +1155,21 @@ private let controlLabelPattern = "\"([A-Z][A-Za-z][A-Za-z '’-]{2,38})\""
 
 enum SurfaceScanError: Error, CustomStringConvertible {
     case noSuchView(String)
-    case noBody(String)
+    case unbalanced(String)
 
     var description: String {
         switch self {
         case .noSuchView(let type):
             return "no .swift file declares `struct \(type): View`, so nothing can say where a control renders"
-        case .noBody(let type):
-            return "`struct \(type): View` declares no `var body: some View`, so nothing says what it renders"
+        case .unbalanced(let type):
+            return "the declaration `struct \(type): View` has no end, so nothing says what it renders"
         }
     }
 }
 
 /// What each rendering surface actually draws, read out of Swift source.
 struct RenderedControls {
-    /// Every label-shaped phrase a surface's `body` renders, keyed by view type.
+    /// Every label-shaped phrase a surface renders, keyed by view type.
     let phrases: [String: Set<String>]
 
     /// The one surface that renders `phrase`, or `nil` when none does — or when
@@ -1189,23 +1197,21 @@ struct RenderedControls {
 /// Every label-shaped phrase each of `types` renders, read out of the Swift
 /// under `directory`.
 ///
-/// **How a surface is read.** `braceBlock(after:in:)` takes the declaration of
-/// `struct <type>: View` and then the first `var body: some View` inside it —
-/// the two composed calls `SettingsView_test.swift` already uses, and for
-/// its reason: `PanelView.swift` declares two `View`s and the first
-/// `var body: some View` in the file belongs to `MenuBarLabel`. Comments go
-/// first, so a surface that merely DESCRIBES a control in a doc comment does
-/// not count as rendering it — issue #40's discriminator, inherited rather than
-/// re-implemented.
+/// **How a surface is read.** The whole declaration of `struct <type>: View`, because a
+/// view draws parts of its `body` in functions beside it, and the declarations of the views
+/// that it names, because a page is made of them. Comments go first, so a surface that
+/// merely DESCRIBES a control in a doc comment does not count as rendering it: issue #40's
+/// discriminator, inherited rather than re-implemented.
 ///
 /// **String literals, and the constants that stand for them.** A phrase counts
-/// as rendered when the `body` block carries it as a literal, or carries the
-/// name of a constant declared with that literal somewhere under `directory`.
-/// The indirection is not optional: the quiet control is written
-/// `Toggle(ServingModel.quietOthersLabel, …)`, and a reader that saw only
+/// as rendered when one of these declarations carries it as a literal, or carries
+/// `Some.name` where `name` is a static constant with that literal somewhere under
+/// `directory`. The indirection is not optional: the quiet control is written
+/// `Text(ServingModel.quietOthersLabel)`, and a reader that saw only
 /// literals would report its name rendered by no surface at all, then skip
-/// every claim made about it — silently, which is the failure mode this whole
-/// file exists to end.
+/// every claim made about it, silently, which is the failure mode this whole
+/// file exists to end. The type in front is part of it: `model.floor` is a value, and only
+/// `SettingText.floor` is a name on the screen.
 ///
 /// Takes the directory rather than reading `Sources/` itself, so
 /// `aControlLocationClaimIsJudgedAgainstWhereTheControlRenders` can hand it
@@ -1229,29 +1235,36 @@ func renderedControls(ofViewTypes types: [String],
     var label: [String: String] = [:]
     for source in code.values {
         for m in try matches(
-            "\\b(?:let|var)\\s+([A-Za-z_][A-Za-z0-9_]{3,})\\s*(?::\\s*String\\s*)?=\\s*\(controlLabelPattern)",
+            "\\bstatic\\s+let\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*String\\s*)?=\\s*\(controlLabelPattern)",
             in: source, options: []) {
             declarations[m[1], default: 0] += 1
             label[m[1]] = m[2]
         }
     }
 
+    var views: [String: String] = [:]
+    for source in code.values {
+        for m in try matches("\\bstruct\\s+([A-Z][A-Za-z0-9]*)\\s*:\\s*View\\b", in: source, options: []) {
+            guard let declaration = braceBlock(after: m[0], in: source) else { throw SurfaceScanError.unbalanced(m[1]) }
+            views[m[1]] = declaration.block
+        }
+    }
+
     var phrases: [String: Set<String>] = [:]
     for type in types.sorted() {
-        guard let file = code.keys.sorted()
-            .first(where: { code[$0]?.contains("struct \(type): View") == true }),
-              let source = code[file]
-        else { throw SurfaceScanError.noSuchView(type) }
-
-        guard let declaration = braceBlock(after: "struct \(type): View", in: source),
-              let body = braceBlock(after: "var body: some View", in: declaration.block)
-        else { throw SurfaceScanError.noBody(type) }
-
-        var drawn = Set(try matches(controlLabelPattern, in: body.block, options: []).map { $0[1] })
-        for (name, text) in label where declarations[name] == 1 {
-            let mentioned = try matches("\\b\(NSRegularExpression.escapedPattern(for: name))\\b",
-                                        in: body.block, options: [])
-            if !mentioned.isEmpty { drawn.insert(text) }
+        var drawn: Set<String> = []
+        var read: Set<String> = []
+        var next = [type]
+        while let view = next.popLast() {
+            guard read.insert(view).inserted else { continue }
+            guard let source = views[view] else { throw SurfaceScanError.noSuchView(view) }
+            drawn.formUnion(try matches(controlLabelPattern, in: source, options: []).map { $0[1] })
+            for m in try matches("\\b[A-Z][A-Za-z0-9]*\\.([A-Za-z_][A-Za-z0-9_]*)\\b", in: source, options: [])
+            where declarations[m[1]] == 1 {
+                if let text = label[m[1]] { drawn.insert(text) }
+            }
+            next += try matches("\\b([A-Z][A-Za-z0-9]*)\\(", in: source, options: [])
+                .map { $0[1] }.filter { views[$0] != nil }
         }
         phrases[type] = drawn
     }
@@ -1275,16 +1288,16 @@ struct ControlLocationClaim {
 /// **Three shapes, each demanding an explicit LOCATING phrase** rather than
 /// mere proximity:
 ///
-///   1. `<control> … in the <surface>` — "a Display control in the Preferences
-///      window", "Serving in the panel", "… live in the Preferences window".
+///   1. `<control> … in <surface>`: "Sleep at the floor in Settings, under Power",
+///      "Serving in the panel".
 ///   2. `the <surface> holds … <control>` — the same claim written backwards.
 ///   3. `| <control> | <surface> |` — a Markdown table row, which is how the
 ///      quick start registers four controls at once.
 ///
 /// Proximity alone was tried and rejected, and there is a live sentence that
-/// settles it: "The panel holds the Serving control, a battery line, the
-/// Waiting on you list, the version, Preferences…, and Quit." names a control
-/// and a second surface noun a few characters apart and locates nothing about
+/// settled it: "The panel holds the Serving control, a battery line, the
+/// Waiting on you list, the version, Preferences…, and Quit." named a control
+/// and a second surface noun a few characters apart and located nothing about
 /// that noun. A proximity reader calls that a claim, fails on a correct
 /// document, and teaches everybody to route around this file.
 ///
@@ -1298,9 +1311,14 @@ func controlLocationClaims(in prose: String,
     var found: [ControlLocationClaim] = []
 
     for control in controls {
-        let name = NSRegularExpression.escapedPattern(for: control)
+        // The longest name wins: "Battery floor" is a setting, and "Battery" in it is not
+        // the column of that name on another page.
+        let name = NSRegularExpression.escapedPattern(for: control) + controls
+            .filter { $0.hasPrefix(control + " ") }
+            .map { "(?!\(NSRegularExpression.escapedPattern(for: String($0.dropFirst(control.count)))))" }
+            .joined()
         for pattern in [
-            "\(name)\\b[^.|\\n]{0,60}?\\b(?:in|on|under|inside)\\s+the\\s+(\(alternation))\\b",
+            "\(name)\\b[^.|\\n]{0,60}?\\b(?:in|on|under|inside)\\s+(?:the\\s+)?(\(alternation))\\b",
             "\\b[Tt]he\\s+(\(alternation))\\b[^.|\\n]{0,25}?\\b(?:holds|carries|has)\\b"
                 + "[^.|\\n]{0,40}?\\b\(name)\\b",
             "\\|\\s*\(name)\\s*\\|\\s*(?:[Tt]he\\s+)?(\(alternation))\\s*\\|",
@@ -1320,8 +1338,8 @@ func controlLocationClaims(in prose: String,
 
 /// The surface `noun` names, or `nil` when the vocabulary does not know it.
 ///
-/// Anchored at both ends, so `Preferences window` cannot answer to a bare
-/// `[Pp]references` entry that sits later in the list.
+/// Anchored at both ends, so `menu bar panel` cannot answer to a bare
+/// `[Pp]anel` entry that sits later in the list.
 private func viewType(named noun: String,
                       among nouns: [(noun: String, viewType: String)]) throws -> String? {
     for candidate in nouns {
@@ -1337,13 +1355,14 @@ private func viewType(named noun: String,
 /// **The defect, and it is issue #69.** `everyControlNamedExistsInTheProduct`
 /// above proves a named control EXISTS somewhere under `Sources/`. It says
 /// nothing about WHERE it renders, so a sentence that sends the reader to the
-/// menu bar panel for a control that lives in the Preferences window is green
+/// menu bar panel for a control that lives in the settings window was green
 /// in every guard this repository had. Eight sentences did exactly that, and
-/// the whole suite passed over all eight.
+/// the whole suite passed over all eight. Since the window has pages, the page
+/// counts as the place.
 ///
-/// The surface is resolved from SOURCE every run — the `body` block of the
-/// SwiftUI `View` that draws the control — so moving a control between the two
-/// surfaces turns every document that still names the old one red without
+/// The surface is resolved from SOURCE every run, from the declaration of the
+/// SwiftUI `View` that draws the control, so moving a control to another
+/// surface turns every document that still names the old one red without
 /// anybody remembering to update a list.
 ///
 /// **What this cannot do, stated rather than hidden.** It judges the claims it
@@ -1370,6 +1389,29 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
     }
 }
 
+/// The nouns for the settings window are the titles of its pages, and each stands for the
+/// view that the window shows under it. A page with a new title, or a seventh one, is a page
+/// whose claims nothing reads.
+@Test func everyPageOfSettingsHasItsNoun() throws {
+    let ui = repoRoot().appending(path: "Sources/CoffeeBarUI")
+    let pages = swiftCodeWithoutComments(
+        try String(contentsOf: ui.appending(path: "SettingsPage.swift"), encoding: .utf8))
+    let window = swiftCodeWithoutComments(
+        try String(contentsOf: ui.appending(path: "SettingsView.swift"), encoding: .utf8))
+    let titles = try #require(braceBlock(after: "var title: String", in: pages)).block
+    let named = try matches("case \\.([a-zA-Z]+): \"([^\"]+)\"", in: titles, options: [])
+    #expect(named.map { $0[2] } == ["General", "Agents", "Power", "Lid closed", "Make room", "Tokens"])
+
+    for page in named {
+        let shown = try #require(try matches("case \\.\(page[1]):[^\\n]*?\\b([A-Z][A-Za-z]*Page)\\(",
+                                             in: window, options: []).first,
+                                 "SettingsView shows no page for .\(page[1])")
+        for sentence in ["Settings, under \(page[2])", "Settings, under **\(page[2])", "Settings,\nunder  \(page[2])"] {
+            #expect(try viewType(named: sentence, among: surfaceNouns) == shown[1], "\(sentence)")
+        }
+    }
+}
+
 /// The sweep above is reading real claims, and would notice if it stopped.
 ///
 /// Every `@Test(arguments: documentedSurfaces)` above passes trivially when its
@@ -1385,11 +1427,12 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
     // NAMES, and deliberately no surfaces. WHICH surface renders each of these
     // is the answer the sweep computes; repeating it here would let the guard
     // agree with itself instead of with the product.
-    for control in ["Serving", "Display", "Battery floor", "Quiet everything else"] {
+    for control in ["Open at login", "Screen while the Mac is kept awake", "Battery floor", "Sleep at the floor",
+                    "Add an app", "Quiet everything else", "Count tokens"] {
         #expect(rendering.soleSurface(rendering: control) != nil, """
-            no single surface renders "\(control)", one of the four controls the \
+            no single surface renders "\(control)", one of the controls that the \
             quick start registers by name, so every claim about it is skipped \
-            in silence. Either its label left a `body` block or this reader \
+            in silence. Either its label left the page or this reader \
             stopped finding it. Read: \(rendering.phrases.mapValues { $0.sorted() })
             """)
     }
@@ -1460,7 +1503,17 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
     try """
         struct FixtureWindow: View {
             var body: some View {
+                foot
+            }
+            // Half of a view is beside its body, and half of that is in another view.
+            private var foot: some View {
+                FixtureRow(model: model)
+            }
+        }
+        struct FixtureRow: View {
+            var body: some View {
                 Toggle(FixtureLabels.grindLabel, isOn: $model.grind)
+                Text(verbatim: model.brewLabel)
             }
         }
         """.write(to: fixtures.appending(path: "FixtureWindow.swift"),
@@ -1470,6 +1523,8 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
         enum FixtureLabels {
             /// A comment naming "Cup strength" here must not move the control.
             static let grindLabel = "Grind fine"
+            /// A value of the same name in a view is not this one.
+            static let brewLabel = "Brew slowly"
         }
         """.write(to: fixtures.appending(path: "FixtureLabels.swift"),
                   atomically: true, encoding: .utf8)
@@ -1483,6 +1538,9 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
         \(rendering.soleSurface(rendering: "Grind fine") ?? "nothing"). Every claim \
         about a constant-labelled control would be skipped in silence.
         """)
+
+    #expect(rendering.soleSurface(rendering: "Brew slowly") == nil,
+            "a value called brewLabel was read as the constant of that name")
 
     let nouns = [(noun: "[Pp]references window", viewType: "FixtureWindow"),
                  (noun: "[Pp]anel", viewType: "FixturePanel")]
@@ -1505,6 +1563,18 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
         read as correct. That is the entire defect: the guard would stay green \
         over a document sending every reader to the wrong window.
         """)
+
+    // A page of Settings has no article in front of it.
+    let page = try controlLocationClaims(in: "**Grind fine** in Settings, under **Beans**, is off.",
+                                         forControls: rendering.unambiguous,
+                                         nouns: [(noun: settingsNoun("Beans"), viewType: "FixtureWindow")])
+    #expect(page.map(\.claimedViewType) == ["FixtureWindow"])
+
+    // A name that begins with another name is not a claim about the shorter one.
+    let longer = try controlLocationClaims(in: "Grind fine lives in the panel. Grind lives in the panel.",
+                                           forControls: ["Grind", "Grind fine"], nouns: nouns)
+    #expect(longer.map(\.sentence) == ["Grind lives in the panel", "Grind fine lives in the panel"])
+    #expect(longer.map(\.control) == ["Grind", "Grind fine"])
 
     // A control named near a surface noun that locates nothing. The live
     // sentence this mirrors lists Preferences… as an ITEM on the panel, a few
