@@ -238,18 +238,19 @@ Every open session is in exactly one group, the first that applies:
 
 | Group | Which | Below the name | At the right |
 |---|---|---|---|
-| Working | holds the Mac for any reason but a prompt, or its state is `working` | "in the background" where only that is left | how long the turn runs |
-| Waiting on you | its state is `awaitingPermission` | asks for permission | how long |
+| Waiting on you | at a permission prompt that nobody has answered | asks for permission | how long |
 | Waiting on you | its last turn failed | stopped by an error | how long |
+| Working | its state is `working`, or it holds the Mac | "in the background" where only that is left | how long the turn runs |
 | Done | its turn is over | "you stopped it" where that is so | the time it ended |
 
-Waiting on you stands first, then Working, then Done. Waiting and Working have the longest
-first, Done the newest.
+Waiting and Working have the longest first, Done the newest.
 
-The hold is asked before the state on purpose. Nothing reports that a prompt was answered,
-so the state says `awaitingPermission` until the call ends; the hold already knows better
-when somebody has used the Mac since. It is also the rule that the status and
-`coffeebar status` count by.
+Nothing reports that a prompt was answered, so the state says `awaitingPermission` until the
+call ends. What the session knows better: a call is open and `promptedAwake` is gone, which
+`SessionHub.expiring` does as soon as somebody has used the Mac since the prompt. Such a
+session is Working. One that has work of an earlier turn in the background and stands at a
+prompt waits, although the hold names the background. The status of the panel and `working`
+in `/status` count by these groups.
 
 "Done" is new for a finished turn. Today that session stands under "Waiting on you" with
 "waiting for you", like one that is stuck at a prompt. A session that only started, or is
