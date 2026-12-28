@@ -85,6 +85,9 @@ enum TokenText {
             ? "Battery used while working: \(percent(summary.batteryPercent))" : nil
     }
 
+    /// Beside a total, which would look like one that goes on.
+    static let switchedOff = "Counting tokens is switched off."
+
     static func panelRows(_ summary: TokenSummary) -> [TokenRow] {
         summary.repositories.prefix(3).map(row)
     }
@@ -140,8 +143,9 @@ enum TokenText {
 
     static let ownRequests = """
         Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
-        Its plugin does not see them, so they are not counted. In a short session they can be half of the tokens. \
-        For a full count, see Set up by hand in Settings.
+        Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
+        they can be half of the tokens. \
+        For a full count, see Set up by hand in Preferences.
         """
 
     static func offersClaudeLines(_ wiring: TapWiring) -> Bool {
@@ -151,49 +155,55 @@ enum TokenText {
         }
     }
 
-    static func claudeState(_ wiring: TapWiring, lastCounted: String?) -> String {
+    /// `last` is when telemetry came. `pluginCounts` is whether the plugin reports the
+    /// requests whatever the telemetry does.
+    static func claudeState(_ wiring: TapWiring, last: String?, isOn: Bool, pluginCounts: Bool) -> String {
+        let end = !isOn ? switchedOff : pluginCounts ? "The plugin still counts."
+            : "Its plugin would count here all the same. See Your agents."
+        let ifOff = isOn ? "" : " \(switchedOff)"
         switch wiring {
         case .notWired:
             return """
-                The telemetry of Claude Code has every request, also those of its own that the \
-                plugin does not see. To send it here, copy these lines into ~/.claude/settings.json. \
+                The telemetry of Claude Code also has the requests of its own that the plugin \
+                does not see. To send it here, copy these lines into ~/.claude/settings.json. \
                 If the file exists already, put the env block inside the braces that are there. If \
-                it has an env block too, add the lines to that one, in place of any with the same name.
+                it has an env block too, add the lines to that one, in place of any with the same name.\(ifOff)
                 """
         case .wired:
-            guard let lastCounted else {
+            guard isOn else { return "The lines are in place. \(switchedOff)" }
+            guard let last else {
                 return """
-                    The lines are in place. No count has arrived since coffee-bar started. Claude \
-                    Code reads them when a session starts, and sends its counts once a minute.
+                    The lines are in place, and nothing has come from them yet. Claude Code reads \
+                    them when a session starts, and sends its counts once a minute.
                     """
             }
-            return "Claude Code sends its telemetry here, with every request. The last count came \(lastCounted)."
+            return "Claude Code sends its telemetry here. It last came \(last)."
         case .incomplete(let names):
             return """
                 The lines in ~/.claude/settings.json are not complete, so no telemetry comes. \
-                Missing or different: \(list(names)). Copy them again.
+                Missing or different: \(list(names)). Copy them again.\(ifOff)
                 """
         case .foreign(let names):
             return """
                 Claude Code sends telemetry to somewhere else (\(list(names))). It can send it to \
-                one place only, so coffee-bar leaves that alone. The plugin still counts.
+                one place only, so coffee-bar leaves that alone. \(end)
                 """
         case .managed(let names):
             return """
                 Your organisation decides about the telemetry of Claude Code (\(list(names))). \
-                Lines of yours would change nothing. The plugin still counts.
+                Lines of yours would change nothing. \(end)
                 """
         case .unreadable(let name):
             return """
                 \(name.isEmpty ? "A settings file" : name) could not be read, so coffee-bar cannot \
-                tell where Claude Code sends telemetry. The plugin still counts.
+                tell where Claude Code sends telemetry. \(end)
                 """
         case .ownUnreadable:
             return """
                 ~/.claude/settings.json could not be read, so coffee-bar cannot tell whether \
                 Claude Code sends its counts here. If you have just pasted the lines, check that \
                 the file has one pair of outer braces and one env block, with a comma between \
-                two lines.
+                two lines.\(ifOff)
                 """
         }
     }

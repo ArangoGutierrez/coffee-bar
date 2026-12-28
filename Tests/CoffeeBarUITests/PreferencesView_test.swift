@@ -524,11 +524,14 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     // agents section at all — including this very window as it stood
     // before this task, which wrote nothing because it did nothing. A guard
     // that holds over the empty case is not holding anything.
-    #expect(prefs.contains("NSPasteboard"), """
-        PreferencesView.swift never reaches the pasteboard, so the no-write \
-        loop above is asserting over a window that offers no snippet to copy. \
-        It would hold just as well over an empty view.
-        """)
+    // It asks each view that has something to copy, because `CopyLines.swift` reaches
+    // the pasteboard whether or not anybody uses it.
+    for (file, call) in [("YourAgents.swift", "CopyLines.copy("), ("AgentSetup.swift", "CopyLines(text:")] {
+        #expect(try surfaceCode(named: file).contains(call), """
+            \(file) never names \(call), so the no-write loop above is asserting over a \
+            window that offers nothing to copy. It would hold just as well over an empty view.
+            """)
+    }
 }
 
 @Test func theCopyActionOffersEveryToolTheCheckerCanAdviseAbout() throws {
@@ -616,6 +619,24 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
         """)
 }
 
+/// Named bug this catches: a promise of the documents that is a string nobody shows.
+@Test func whatIsPromisedAboutTheCountsIsOnTheScreen() throws {
+    func body(of view: String, in file: String) throws -> String {
+        let code = try #require(braceBlock(after: "struct \(view): View", in: surfaceCode(named: file))).block
+        return try #require(braceBlock(after: "var body: some View", in: code)).block
+    }
+    // The gap beside the counts, and the switch that stops them.
+    #expect(try body(of: "TokenDetailsView", in: "TokenDetailsView.swift")
+        .contains("if tap.missesOwnRequests { Caption(TokenText.ownRequests) }"))
+    #expect(try body(of: "TokenPreferences", in: "TokenPreferences.swift")
+        .contains("Toggle(\"Count tokens\", isOn: Binding(get: { tap.isOn }, set: { tap.setOn($0) }))"))
+    #expect(try surfaceCode(named: "PreferencesView.swift").contains("TokenPreferences(tap: "))
+    // A total that no longer grows says so, in both places.
+    for (view, file) in [("TokenPanelSection", "TokenPanelSection.swift"), ("TokenDetailsView", "TokenDetailsView.swift")] {
+        #expect(try body(of: view, in: file).contains("if !tap.isOn { Text(TokenText.switchedOff)"), "\(view)")
+    }
+}
+
 @Test func everyPartOfTheAgentsIsDrawn() throws {
     // Named bug this catches: a section that is there and shows nothing, or shows
     // it only in Settings, or never notices that the user came back from the
@@ -624,13 +645,15 @@ private let versionSurfaces = [(file: "PanelView.swift", type: "PanelView"),
     let agents = try #require(braceBlock(after: "struct YourAgents: View", in: code)).block
     let rows = try #require(braceBlock(after: "var body: some View", in: agents)).block
     for part in ["ForEach(model.agentRows(folder: folder, home: home), id: \\.tool)", "AgentText.intro",
-                 "tokens.missesOwnRequests", "TokenText.ownRequests",
+                 "tokens.missesOwnRequests", "TokenText.ownRequests", "Caption(AgentText.whatThePluginIs)",
+                 ".task(id: copied)", "copied = nil",
                  "NSApplication.didBecomeActiveNotification", "model.refresh()"] {
         #expect(rows.contains(part), "YourAgents does not name \(part)")
     }
     // Everything a row can offer has a button.
     let row = try #require(braceBlock(after: "struct AgentRowView: View", in: code)).block
-    for part in ["case .run(let command)", "case .copyHooks", "case .details", "row.mark.spoken",
+    for part in ["case .run(let command)", "case .copyHooks", "case .details", "accessibilityLabel(row.spokenName)",
+                 "row.buttonTitle(isCopied: copied == row.tool)", "accessibilityLabel(title.spoken)",
                  "TokenDetailsWindow.shared.show(", "Text(verbatim: command)"] {
         #expect(row.contains(part), "AgentRowView does not name \(part)")
     }

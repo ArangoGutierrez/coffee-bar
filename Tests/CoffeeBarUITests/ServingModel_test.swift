@@ -1372,7 +1372,7 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
 /// wrong. Only a source whose reads differ can tell a DERIVED value from a
 /// separately-read one.
 private struct DisagreeingHealth: HookHealthProviding {
-    func tokenReporters() -> Set<AgentTool> { [] }
+    func setUps() -> [AgentTool: AgentSetUp] { [:] }
     /// What the collection says. `hookHealth` must be THIS.
     ///
     /// The selection is ignored: the disagreement this double exists to stage is
@@ -3438,7 +3438,7 @@ private final class CountingHealth: HookHealthProviding, @unchecked Sendable {
     private var count = 0
     var reads: Int { lock.lock(); defer { lock.unlock() }; return count }
     func status() -> HookHealthStatus { .unreadable }
-    func tokenReporters() -> Set<AgentTool> { [] }
+    func setUps() -> [AgentTool: AgentSetUp] { [:] }
     func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus] {
         lock.lock(); defer { lock.unlock() }
         count += 1

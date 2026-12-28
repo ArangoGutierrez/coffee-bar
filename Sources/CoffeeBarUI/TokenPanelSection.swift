@@ -19,6 +19,7 @@ struct TokenPanelSection: View {
             }
             Group {
                 Text(TokenText.headline(today, isCounting: tap.isCounting))
+                if !tap.isOn { Text(TokenText.switchedOff) }
                 if let battery = TokenText.batteryLine(today) { Text(battery) }
             }
             .font(.caption)

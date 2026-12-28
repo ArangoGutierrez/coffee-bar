@@ -57,6 +57,21 @@ public enum ControlSnippet {
         }
     }
 
+    /// The line that switches the installed plugin on again. `nil` for a tool that has
+    /// no command for it.
+    public static func enableLine(for tool: AgentTool) -> String? {
+        tool == .claudeCode ? "claude plugin enable \(pluginID)" : nil
+    }
+
+    /// The line that brings the newest version of the installed plugin.
+    public static func updateLine(for tool: AgentTool) -> String? {
+        switch tool {
+        case .claudeCode: "claude plugin update \(pluginID)"
+        case .codex: "codex plugin marketplace upgrade"
+        case .cursor, .activityBridge: nil
+        }
+    }
+
     /// Where the lines of this tool go.
     public static func place(for tool: AgentTool) -> String? {
         switch tool {

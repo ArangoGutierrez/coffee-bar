@@ -15,6 +15,40 @@ public enum HookHealthStatus: Equatable, Sendable {
     case strandedPlugin
 }
 
+/// How one agent is connected, as far as its files say.
+///
+/// It changes when somebody connects the agent or takes something out, and not with
+/// what the agent does. So an event that came before a change says nothing about what
+/// is there now.
+public struct AgentSetUp: Equatable, Sendable {
+    public enum Plugin: Sendable {
+        case none
+        /// Installed and switched off. Codex says so only in a file that this app
+        /// does not open, so there it reads as `on`.
+        case off
+        /// It is on, and does not find the app.
+        case stranded
+        case on
+    }
+    /// Hooks that were pasted into the file of the tool itself.
+    public enum OwnHooks: Sendable { case none, some, all }
+
+    public var plugin = Plugin.none
+    public var ownHooks = OwnHooks.none
+    /// Whether something in it reports what each request to a model cost.
+    public var reportsTokens = false
+    /// The file is there and could not be read, and nothing else says how it stands.
+    public var isBroken = false
+
+    public init(plugin: Plugin = .none, ownHooks: OwnHooks = .none, reportsTokens: Bool = false,
+                isBroken: Bool = false) {
+        self.plugin = plugin
+        self.ownHooks = ownHooks
+        self.reportsTokens = reportsTokens
+        self.isBroken = isBroken
+    }
+}
+
 /// Checks that the user's Claude Code settings still point at our socket.
 ///
 /// Design §6: coffee-bar PRINTS the snippet and NEVER writes
@@ -244,15 +278,45 @@ public enum HookHealth {
         return pluginFindsApp ? .wired : .strandedPlugin
     }
 
-    /// Whether the hooks in this file report what each request to a model cost.
+    /// What `data`, the hook file of `tool`, says about its set-up. `nil` where there
+    /// is no such file.
     ///
-    /// Claude Code has no such event. Its plugin reports it by itself.
-    public static func reportsTokens(in data: Data?, for tool: AgentTool) -> Bool {
-        guard let root = data.flatMap(decodeObject) else { return false }
-        if tool == .claudeCode { return hasPlugin(root) }
+    /// - Parameters:
+    ///   - pluginInstalled, pluginFindsApp: as for `status(of:for:)`.
+    public static func setUp(of tool: AgentTool, in data: Data?, pluginInstalled: Bool = false,
+                             pluginFindsApp: Bool = true) -> AgentSetUp {
+        let root = data.flatMap(decodeObject)
+        var out = AgentSetUp()
+        // An empty file is one that nobody wrote yet, and no fault.
+        // With the plugin, what the file says decides nothing.
+        out.isBroken = root == nil && data?.isEmpty == false && !pluginInstalled
+
+        let switched = tool == .claudeCode ? root.flatMap(pluginSwitch) : pluginInstalled ? true : nil
+        if let isOn = switched { out.plugin = !isOn ? .off : pluginFindsApp ? .on : .stranded }
+
+        let hooks = root?["hooks"] as? [String: Any] ?? [:], nesting = nesting(of: tool)
+        if hooks.values.contains(where: { hasOurCommand($0, nesting: nesting) }) {
+            let required = requiredEvents(for: tool) ?? []
+            out.ownHooks = required.allSatisfy { isWired(hooks[$0], event: $0, nesting: nesting) } ? .all : .some
+        }
+
+        // Claude Code has no event for the cost of a request. Its plugin reports that
+        // by itself.
         let event = RequestUsage.eventName
-        guard advisedEvents(for: tool).contains(event), let hooks = root["hooks"] as? [String: Any] else { return false }
-        return isWired(hooks[event], event: event, nesting: nesting(of: tool))
+        out.reportsTokens = out.plugin == .on
+            || (advisedEvents(for: tool).contains(event) && isWired(hooks[event], event: event, nesting: nesting))
+        return out
+    }
+
+    private static func hasOurCommand(_ entry: Any?, nesting: HookNesting) -> Bool {
+        let entries = entry as? [[String: Any]] ?? []
+        switch nesting {
+        case .flat: return entries.contains { isOurCommand($0["command"]) }
+        case .nested:
+            return entries.contains { group in
+                (group["hooks"] as? [[String: Any]])?.contains { isOurCommand($0["command"]) } == true
+            }
+        }
     }
 
     private static func statusOfHooks(in root: [String: Any], for tool: AgentTool,
@@ -289,8 +353,12 @@ public enum HookHealth {
     ///
     /// Only an install for the user is in this file. One for a single project is in
     /// that project's settings, where this app does not look.
-    private static func hasPlugin(_ settings: [String: Any]) -> Bool {
-        (settings["enabledPlugins"] as? [String: Any])?[ControlSnippet.pluginID] as? Bool == true
+    private static func hasPlugin(_ settings: [String: Any]) -> Bool { pluginSwitch(settings) == true }
+
+    /// `false` for a plugin that is installed and switched off. Claude Code takes the
+    /// entry away with the plugin.
+    private static func pluginSwitch(_ settings: [String: Any]) -> Bool? {
+        (settings["enabledPlugins"] as? [String: Any])?[ControlSnippet.pluginID] as? Bool
     }
 
     /// The parsed top level, or `nil` when the bytes are not a JSON object.

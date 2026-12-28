@@ -39,8 +39,10 @@ public final class TokenTap {
     private(set) var isOn: Bool
     private(set) var wiring = TapWiring.notWired
     private(set) var today: Day
-    /// When each tool was last counted, in this run of the app.
-    private(set) var lastCounted: [AgentTool: Date] = [:]
+    /// When a plugin or a hook last reported a request, in this run of the app.
+    private var lastRequest: [AgentTool: Date] = [:]
+    /// The same of the telemetry of Claude Code.
+    private(set) var lastTelemetry: Date?
     let socketPath: String
 
     /// Whether this copy of the app may read and write the ledger. Only one may,
@@ -55,8 +57,18 @@ public final class TokenTap {
     private var reporters: Set<AgentTool> = []
     /// The tools that reported a request.
     private var heard: Set<AgentTool> = []
-    private var misread: Set<AgentTool> = []
+    /// The tools whose set-up changed in this run of the app.
+    private var changed: Set<AgentTool> = []
+    /// The tools of which a turn went by without a count that should have come.
+    private var missed: Set<AgentTool> = []
+    private var misread: Set<Report> = []
     private var claudeIntake: TokenIntake
+
+    /// The two ways on which counts come.
+    private struct Report: Hashable {
+        let tool: AgentTool
+        let reporter: ReportedTwice.Reporter
+    }
 
     /// What became of a file that could not be read.
     private enum OldFile { case kept(String), inTheWay }
@@ -75,12 +87,17 @@ public final class TokenTap {
     @ObservationIgnored private var sessions: [AgentSession] = []
     /// The requests counted last, the newest at the end.
     @ObservationIgnored private var known: [String] = []
+    @ObservationIgnored private var claudeReports = ReportedTwice()
+    /// The session whose turn began last, until something is counted of its tool.
+    @ObservationIgnored private var turn: [AgentTool: String] = [:]
     @ObservationIgnored private var share = BatteryShare()
     @ObservationIgnored private var unsaved = false
     @ObservationIgnored private var lastSave: TimeInterval?
 
     public convenience init() {
         let path = UnixOTLPReceiver.defaultSocketPath
+        let settings = UserDefaultsSettingsStore()
+        settings.removeWhatNobodyReads()
         self.init(socketPath: path,
                   claude: UnixOTLPReceiver(socketPath: path),
                   store: TokenStore(),
@@ -96,8 +113,6 @@ public final class TokenTap {
          store: any TokenStoring, settings: any SettingsStoring, battery: any BatteryChargeReading,
          wiring: @escaping () -> TapWiring, home: String, zone: @escaping () -> TimeZone,
          now: @escaping () -> Date) {
-        let settings = UserDefaultsSettingsStore()
-        settings.removeWhatNobodyReads()
         self.socketPath = socketPath
         claudeIntake = TokenIntake(claude)
         self.store = store
@@ -129,15 +144,56 @@ public final class TokenTap {
         case .ownUnreadable: break
         case .notWired, .incomplete, .foreign, .managed, .unreadable: claudeSendsHere = false
         }
-        if claudeSendsHere != sentHere { forgetConnection(of: .claudeCode) }
+        if claudeSendsHere != sentHere {
+            if lastTelemetry != nil { lastTelemetry = nil }
+            note(misread: false, by: Report(tool: .claudeCode, reporter: .telemetry))
+        }
         follow()
     }
 
-    /// Counts the request that `event` is about. Its session may be one that
-    /// coffee-bar never saw start.
-    func count(_ event: HookEvent, from tool: AgentTool) {
-        // The telemetry of Claude Code has all its requests, this one too.
-        guard let usage = event.usage, isOn, tool != .claudeCode || !claudeSendsHere else { return }
+    /// The set-up of this tool is another one now. What was said through the last one
+    /// is not true of it.
+    func forget(_ tool: AgentTool) {
+        lastRequest[tool] = nil
+        heard.remove(tool)
+        missed.remove(tool)
+        turn[tool] = nil
+        note(misread: false, by: Report(tool: tool, reporter: .plugin))
+        changed.insert(tool)
+    }
+
+    /// Counts the request that `event` is about, or follows the turn it is part of.
+    ///
+    /// Only these two report a request. Whoever else sends such an event has no row in
+    /// any window, and its counts would be in the total and nowhere else.
+    func hear(_ event: HookEvent, from tool: AgentTool) {
+        guard isOn, tool == .claudeCode || tool == .codex else { return }
+        if event.isRequest { count(event, from: tool) } else { follow(event, of: tool) }
+    }
+
+    /// A request is counted before its turn ends, so a turn that ends without one
+    /// means that something is too old or not trusted.
+    private func follow(_ event: HookEvent, of tool: AgentTool) {
+        switch event.kind {
+        case .userPromptSubmit:
+            turn[tool] = event.sessionID
+        case .stop where turn[tool] == event.sessionID:
+            turn[tool] = nil
+            // The telemetry comes later, and has its own words.
+            let hasOther = tool == .claudeCode && claudeSendsHere
+            if reporters.contains(tool), !hasOther, !missed.contains(tool) { missed.insert(tool) }
+        default:
+            break
+        }
+    }
+
+    /// Its session may be one that coffee-bar never saw start.
+    private func count(_ event: HookEvent, from tool: AgentTool) {
+        guard event.usage != nil || event.usageIsMisread else { return }
+        turn[tool] = nil
+        if missed.contains(tool) { missed.remove(tool) }
+        note(misread: event.usageIsMisread, by: Report(tool: tool, reporter: .plugin))
+        guard let usage = event.usage else { return }
         if !heard.contains(tool) {
             heard.insert(tool)
             takeTheLedger()
@@ -148,7 +204,7 @@ public final class TokenTap {
             known = known.suffix(Self.mostRequestsKnown - 1) + [id]
         }
         let folder = event.cwd.flatMap { SessionLabel.repository(for: URL(fileURLWithPath: $0), home: home) }
-        add(usage.samples(of: tool, session: event.sessionID), elsewhere: folder)
+        add(usage.samples(of: tool, session: event.sessionID), from: .plugin, elsewhere: folder)
     }
 
     /// `working` has the IDs of the sessions that work. One that waits at a
@@ -191,6 +247,11 @@ public final class TokenTap {
     // MARK: - What the windows show and do
 
     var isCounting: Bool { isWanted && ownership == .mine }
+    /// When each tool was last counted, in this run of the app.
+    var lastCounted: [AgentTool: Date] {
+        guard let lastTelemetry else { return lastRequest }
+        return lastRequest.merging([.claudeCode: lastTelemetry], uniquingKeysWith: max)
+    }
     /// Whether the counts of this tool come here, as far as anybody can tell.
     func isCounted(_ tool: AgentTool) -> Bool { isOn && isReported(tool) }
     private func isReported(_ tool: AgentTool) -> Bool {
@@ -199,10 +260,19 @@ public final class TokenTap {
     func state(of tool: AgentTool, now: Date, zone: TimeZone) -> AgentState.Count {
         guard isOn else { return .off }
         guard isReported(tool) else { return .notReported }
-        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone)) } ?? .nothingYet
+        if missed.contains(tool) { return .missedATurn }
+        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone)) }
+            ?? .none(since: changed.contains(tool) ? .setUp : .launch)
     }
+    /// Whether anything of this tool is in the ledger.
+    func hasCounts(of tool: AgentTool) -> Bool { summary(of: .quarter).tokens[tool] != nil }
+    /// Whether a plugin reports the requests of Claude Code, and they are counted.
+    var countsClaudeRequests: Bool { isOn && (reporters.contains(.claudeCode) || heard.contains(.claudeCode)) }
     /// Whether the counts of Claude Code lack the requests its plugin does not see.
-    var missesOwnRequests: Bool { isCounted(.claudeCode) && !claudeSendsHere }
+    /// Lines that are in place and bring nothing do not have them either.
+    var missesOwnRequests: Bool {
+        isCounted(.claudeCode) && (!claudeSendsHere || (lastRequest[.claudeCode] != nil && lastTelemetry == nil))
+    }
     /// Also true for a copy that was set aside, which no other thing shows.
     var canDelete: Bool { isOnDisk || !isEmpty }
     var isEmpty: Bool { ledger.isEmpty }
@@ -234,13 +304,14 @@ public final class TokenTap {
         if case .failed(let reason) = claudeIntake.state {
             out.append(reason == .anotherCopy ? TokenText.anotherCopyCounts : TokenText.socketNotOpen)
         }
-        out += AgentTool.allCases.filter(misread.contains).map(TokenText.notUnderstood)
+        out += AgentTool.allCases.filter { tool in misread.contains { $0.tool == tool } }.map(TokenText.notUnderstood)
         return out
     }
 
     func setOn(_ on: Bool) {
         settings.setBool(on, forKey: SettingsKey.countsTokens)
         isOn = on
+        turn = [:]
         follow()
     }
 
@@ -268,16 +339,15 @@ public final class TokenTap {
         takeTheLedger()
 
         if claudeSendsHere, isCounting {
-            claudeIntake.keepOpen { [weak self] in self?.receive($0, from: .claudeCode) }
+            claudeIntake.keepOpen { [weak self] in self?.receive($0) }
         } else {
             claudeIntake.close()
         }
     }
 
-    /// What was said about a connection is not true of the next one.
-    private func forgetConnection(of tool: AgentTool) {
-        if lastCounted[tool] != nil { lastCounted[tool] = nil }
-        if misread.contains(tool) { misread.remove(tool) }
+    private func note(misread isMisread: Bool, by report: Report) {
+        guard isMisread != misread.contains(report) else { return }
+        if isMisread { misread.insert(report) } else { misread.remove(report) }
     }
 
     /// Asked again at each reading of the settings, because the copy that has it
@@ -323,28 +393,33 @@ public final class TokenTap {
         isOnDisk = store.holdsSomething()
     }
 
-    private func receive(_ message: Data, from tool: AgentTool) {
+    private func receive(_ message: Data) {
+        let report = Report(tool: .claudeCode, reporter: .telemetry)
         guard let read = try? OTLPMetrics.decode(message) else {
-            misread.insert(tool)
+            note(misread: true, by: report)
             return
         }
         if read.droppedCumulative > 0 || !read.unknownTokenMetrics.isEmpty {
-            misread.insert(tool)
+            note(misread: true, by: report)
         } else if !read.samples.isEmpty {
-            misread.remove(tool)
+            note(misread: false, by: report)
         }
-        add(read.samples)
+        add(read.samples, from: .telemetry)
     }
 
     /// `elsewhere` is the repository for a session that is not known.
-    private func add(_ samples: [TokenSample], elsewhere: String? = nil) {
+    private func add(_ samples: [TokenSample], from reporter: ReportedTwice.Reporter, elsewhere: String? = nil) {
         guard let tool = samples.first?.tool else { return }
         turnTheDay()
         for sample in samples {
+            let sample = tool == .claudeCode ? sample.with(count: claudeReports.new(in: sample, from: reporter)) : sample
             let session = sessions.first { $0.tool == sample.tool && $0.sessionID == sample.sessionID }
             ledger.add(sample, repository: session.map(repository) ?? elsewhere, on: today)
         }
-        lastCounted[tool] = now()
+        switch reporter {
+        case .plugin: lastRequest[tool] = now()
+        case .telemetry: lastTelemetry = now()
+        }
         unsaved = true
     }
 

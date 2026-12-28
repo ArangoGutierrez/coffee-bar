@@ -112,26 +112,39 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
 // MARK: - Preferences
 
 @Test func everyStateOfClaudeCodeIsExplained() {
-    func say(_ wiring: TapWiring, last: String? = nil) -> String {
-        TokenText.claudeState(wiring, lastCounted: last)
+    func say(_ wiring: TapWiring, last: String? = nil, isOn: Bool = true, plugin: Bool = true) -> String {
+        TokenText.claudeState(wiring, last: last, isOn: isOn, pluginCounts: plugin)
     }
     #expect(say(.notWired).contains("~/.claude/settings.json"))
     // The usual file has hooks in it and no env block.
     #expect(say(.notWired).contains("inside the braces that are there"))
-    #expect(say(.wired).contains("No count has arrived since coffee-bar started"))
-    #expect(say(.wired, last: "at 14:32").hasSuffix("The last count came at 14:32."))
+    #expect(say(.wired).hasPrefix("The lines are in place, and nothing has come from them yet."))
+    #expect(say(.wired, last: "at 14:32") == "Claude Code sends its telemetry here. It last came at 14:32.")
     for (wiring, name) in [(TapWiring.incomplete(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.foreign(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.managed(["OTEL_A", "OTEL_B"]), "OTEL_A, OTEL_B"),
                            (.unreadable("managed-settings.json"), "managed-settings.json")] {
         #expect(say(wiring).contains(name), "\(wiring)")
-        // The plugin counts whatever happens to the telemetry.
-        #expect(!say(wiring).contains("not counted"), "\(wiring)")
     }
     #expect(say(.managed([])).contains("organisation"))
     #expect(say(.foreign([])).contains("one place"))
-    #expect(say(.foreign([])).hasSuffix("The plugin still counts."))
-    #expect(say(.managed([])).hasSuffix("The plugin still counts."))
+    // Three ways in which nothing comes, and what counts then.
+    for other in [TapWiring.foreign([]), .managed([]), .unreadable("a.json")] {
+        #expect(say(other).hasSuffix(" The plugin still counts."), "\(other)")
+        #expect(say(other, plugin: false).hasSuffix(" Its plugin would count here all the same. See Your agents."),
+                "\(other)")
+        #expect(!say(other, plugin: false).contains("still counts"), "\(other)")
+    }
+    // Nobody counts then, whatever is in the files.
+    for wiring in [TapWiring.notWired, .wired, .incomplete(["A"]), .foreign(["A"]), .managed(["A"]),
+                   .unreadable("a.json"), .ownUnreadable] {
+        for plugin in [true, false] {
+            let text = say(wiring, last: "at 14:32", isOn: false, plugin: plugin)
+            #expect(text.hasSuffix(" Counting tokens is switched off."), "\(wiring)")
+            #expect(!text.contains("still counts") && !text.contains("would count"), "\(wiring)")
+            #expect(!say(wiring, plugin: plugin).contains("switched off"), "\(wiring)")
+        }
+    }
     #expect(say(.unreadable("")).hasPrefix("A settings file could not be read"))
     #expect(say(.ownUnreadable).hasPrefix("~/.claude/settings.json could not be read"))
     #expect(say(.ownUnreadable).contains("braces"), "a paste is what breaks it most often")
@@ -163,8 +176,22 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
 @Test func theScreenSaysWhatThePluginDoesNotSee() {
     #expect(TokenText.ownRequests == """
         Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
-        Its plugin does not see them, so they are not counted. In a short session they can be half of the tokens. \
-        For a full count, see Set up by hand in Settings.
+        Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
+        they can be half of the tokens. \
+        For a full count, see Set up by hand in Preferences.
+        """)
+}
+
+@Test func whoeverRunsTheCommandReadsFirstWhatItBrings() {
+    #expect(AgentText.intro == """
+        For Claude Code and Codex, one command installs the coffee-bar plugin. coffee-bar then keeps the Mac awake \
+        while the agent works, counts its tokens, and lets it ask for the Mac by itself. You run the command: \
+        coffee-bar writes to no settings file.
+        """)
+    #expect(AgentText.whatThePluginIs == """
+        The plugin comes from github.com/ArangoGutierrez/coffee-bar. At each event of a session it starts a short \
+        program that tells this app. In Claude Code a small part of it runs inside Claude Code itself, and hands \
+        over what each request cost. To trust its hooks in Codex is to let Codex start that program.
         """)
 }
 

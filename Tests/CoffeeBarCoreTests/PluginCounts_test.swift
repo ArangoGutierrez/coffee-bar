@@ -192,6 +192,47 @@ func withoutItsOwnFolderTheModStartsNothing(root: String) throws {
     #expect(calls.sorted() == ["$.process.hookEnv", "$.process.run", "$.session.id", "$.session.root"])
 }
 
+// MARK: - A cost in another shape
+
+private func event(_ usage: String, name: String = "PostModelRequest") throws -> HookEvent {
+    try JSONDecoder().decode(HookEvent.self, from: Data(#"{"hook_event_name": "\#(name)", "session_id": "s"\#(usage)}"#.utf8))
+}
+
+/// Named bug this catches: a release of an agent that names its counts differently, and
+/// a row that says "No count" for ever, as if nobody had worked.
+@Test(arguments: [
+    #"token_usage": "12 tokens""#,
+    #"token_usage": [1, 2]"#,
+    #"usage": {"tokens_in": 5, "tokens_out": 2}"#,
+    #"usage": {"input_tokens": -5, "output_tokens": 0}"#,
+])
+func aCostThatCannotBeReadIsNotTakenForNone(usage: String) throws {
+    let read = try event(#", ""# + usage)
+    #expect(read.usage == nil && read.usageIsMisread, "\(usage)")
+}
+
+@Test func whatCanBeReadOfACostIsStillCounted() throws {
+    let read = try event(#", "usage": {"input_tokens": 5, "output_tokens": "two", "cache_read_input_tokens": 7}"#)
+    #expect(read.usage?.counts == [.input: 5, .cacheRead: 7] && read.usageIsMisread)
+    let cache = try event(#", "token_usage": {"input_tokens": 5, "output_tokens": 2, "cached_input_tokens": 1.5}"#)
+    #expect(cache.usage?.counts == [.input: 5, .output: 2] && cache.usageIsMisread)
+}
+
+@Test(arguments: [
+    "", #", "usage": null"#, #", "token_usage": null"#, #", "usage": {"input_tokens": 0, "output_tokens": 0}"#,
+])
+func aRequestThatCostNothingIsNoFault(usage: String) throws {
+    let read = try event(usage)
+    #expect(read.usage == nil && !read.usageIsMisread, "\(usage)")
+}
+
+@Test func theCacheMayBeLeftOut() throws {
+    let read = try event(#", "usage": {"input_tokens": 5, "output_tokens": 2, "cache_read_input_tokens": null}"#)
+    #expect(read.usage?.counts == [.input: 5, .output: 2] && !read.usageIsMisread)
+    // Another event may use the word for something else.
+    #expect(try !event(#", "usage": "high""#, name: "Stop").usageIsMisread)
+}
+
 // MARK: - Codex
 
 private let codexEvents = ["PostModelRequest", "PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]

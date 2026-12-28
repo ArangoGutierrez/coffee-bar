@@ -40,9 +40,8 @@ public protocol HookHealthProviding: Sendable {
     /// Whether Claude Code's file wires the event that ends an interrupted call,
     /// or `nil` when nothing could be read from the file.
     func reportsInterrupts() -> Bool?
-    /// The tools that are set up to report what each request to a model cost: with
-    /// the plugin, or with hooks that have the event for it.
-    func tokenReporters() -> Set<AgentTool>
+    /// How each tool that this source covers is connected.
+    func setUps() -> [AgentTool: AgentSetUp]
 }
 
 extension HookHealthProviding {
@@ -271,10 +270,15 @@ public struct HookHealthReader: HookHealthProviding {
         return FileManager.default.fileExists(atPath: folder.path)
     }
 
-    public func tokenReporters() -> Set<AgentTool> {
-        Set(hookFiles.filter { tool, url in
-            (tool == .codex && hasCodexPlugin) || HookHealth.reportsTokens(in: try? Data(contentsOf: url), for: tool)
-        }.keys)
+    public func setUps() -> [AgentTool: AgentSetUp] {
+        let findsApp = pluginFindsApp
+        return hookFiles.reduce(into: [:]) { found, file in
+            let data = try? Data(contentsOf: file.value), hasPlugin = file.key == .codex && hasCodexPlugin
+            var setUp = HookHealth.setUp(of: file.key, in: data, pluginInstalled: hasPlugin, pluginFindsApp: findsApp)
+            // A folder of that name, or a file that this user may not read.
+            if data == nil, !hasPlugin, FileManager.default.fileExists(atPath: file.value.path) { setUp.isBroken = true }
+            found[file.key] = setUp
+        }
     }
 
     public func reportsInterrupts() -> Bool? {

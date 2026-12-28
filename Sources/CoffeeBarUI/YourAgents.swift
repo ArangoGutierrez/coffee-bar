@@ -8,8 +8,15 @@ import SwiftUI
 /// The words around the rows. `AgentRow` has those inside.
 enum AgentText {
     static let intro = """
-        One command connects an agent. coffee-bar then keeps the Mac awake while it works, counts its tokens, and \
-        lets it ask for the Mac by itself. You run the command: coffee-bar writes to no settings file.
+        For Claude Code and Codex, one command installs the coffee-bar plugin. coffee-bar then keeps the Mac awake \
+        while the agent works, counts its tokens, and lets it ask for the Mac by itself. You run the command: \
+        coffee-bar writes to no settings file.
+        """
+    /// Said where the command is, because whoever runs it lets this happen.
+    static let whatThePluginIs = """
+        The plugin comes from github.com/ArangoGutierrez/coffee-bar. At each event of a session it starts a short \
+        program that tells this app. In Claude Code a small part of it runs inside Claude Code itself, and hands \
+        over what each request cost. To trust its hooks in Codex is to let Codex start that program.
         """
     static let byHand = "Set up by hand"
 }
@@ -31,7 +38,13 @@ struct YourAgents: View {
             ForEach(model.agentRows(folder: folder, home: home), id: \.tool) { row in
                 AgentRowView(row: row, tap: model.tokens, copied: $copied)
             }
+            Caption(AgentText.whatThePluginIs)
             if let tokens = model.tokens, tokens.missesOwnRequests { Caption(TokenText.ownRequests) }
+        }
+        // It says what was just done, and the clipboard may hold something else soon.
+        .task(id: copied) {
+            guard copied != nil, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+            copied = nil
         }
         .onAppear { model.refresh() }
         // Back from the terminal in which the command ran.
@@ -48,13 +61,13 @@ struct AgentRowView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: row.mark.symbol)
-                .accessibilityLabel(row.mark.spoken)
+            Image(systemName: row.mark.symbol).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 // The button beside the name alone, so that a command has the
                 // whole width.
                 HStack(alignment: .firstTextBaseline) {
                     Text(TokenText.name(of: row.tool))
+                        .accessibilityLabel(row.spokenName)
                     Spacer(minLength: 8)
                     button
                 }
@@ -71,15 +84,17 @@ struct AgentRowView: View {
     }
 
     @ViewBuilder private var button: some View {
+        if let title = row.buttonTitle(isCopied: copied == row.tool) {
+            Button(title.shown) { act() }.accessibilityLabel(title.spoken)
+        }
+    }
+
+    private func act() {
         switch row.action {
-        case .run(let command):
-            Button(copied == row.tool ? "Copied" : "Copy command") { copy(command) }
-        case .copyHooks:
-            Button(copied == row.tool ? "Copied" : "Copy hooks") { HookSnippet.json(for: row.tool).map(copy) }
-        case .details:
-            if let tap { Button("Details…") { TokenDetailsWindow.shared.show(tap) } }
-        case nil:
-            EmptyView()
+        case .run(let command): copy(command)
+        case .copyHooks: HookSnippet.json(for: row.tool).map(copy)
+        case .details: if let tap { TokenDetailsWindow.shared.show(tap) }
+        case nil: break
         }
     }
 
@@ -147,9 +162,9 @@ struct ClaudeTelemetry: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("All requests of Claude Code").font(.headline)
-            Caption(TokenText.claudeState(tap.wiring, lastCounted: tap.lastCounted[.claudeCode].map {
-                TokenText.time(of: $0, now: Date(), zone: .autoupdatingCurrent)
-            }))
+            Caption(TokenText.claudeState(
+                tap.wiring, last: tap.lastTelemetry.map { TokenText.time(of: $0, now: Date(), zone: .autoupdatingCurrent) },
+                isOn: tap.isOn, pluginCounts: tap.countsClaudeRequests))
             if TokenText.offersClaudeLines(tap.wiring) {
                 CopyLines(text: TapSnippet.claudeCode(socketPath: tap.socketPath), label: "Copy lines for Claude Code")
             }

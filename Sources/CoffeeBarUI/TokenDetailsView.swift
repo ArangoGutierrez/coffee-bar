@@ -24,6 +24,7 @@ struct TokenDetailsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(TokenText.headline(summary, isCounting: tap.isCounting)).font(.headline)
+                if !tap.isOn { Text(TokenText.switchedOff).foregroundStyle(.secondary) }
                 if let battery = TokenText.batteryLine(summary) {
                     Text(battery).foregroundStyle(.secondary)
                 }

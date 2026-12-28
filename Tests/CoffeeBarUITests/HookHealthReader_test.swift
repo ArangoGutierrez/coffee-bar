@@ -569,7 +569,9 @@ let pathReachingTokens = [
     // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
     // reports its token counts here, and `TapSnippet.swift` prints the lines.
     // `TokenText.swift` tells the user which file to paste them into.
-    #expect(knowsThePath.sorted() == ["HookHealth.swift",
+    // `AgentRows.swift` names the file from which pasted hooks should come out.
+    #expect(knowsThePath.sorted() == ["AgentRows.swift",
+                                      "HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
                                       "ServingModel.swift",
@@ -647,11 +649,11 @@ private func codexHome(plugin: Bool, hooks: String? = nil, app: Bool = true) thr
 @Test func anInstalledCodexPluginIsWiredWithoutAHookFile() throws {
     let reader = try codexHome(plugin: true)
     #expect(reader.statuses() == [.codex: .wired])
-    #expect(reader.tokenReporters() == [.codex])
+    #expect(reader.setUps() == [.codex: AgentSetUp(plugin: .on, reportsTokens: true)])
     let gone = try codexHome(plugin: false)
     #expect(gone.statuses() == [:])
     #expect(gone.statuses(advising: [.codex]) == [.codex: .unreadable])
-    #expect(gone.tokenReporters() == [])
+    #expect(gone.setUps() == [.codex: AgentSetUp()])
 }
 
 @Test func hooksOfSomebodyElseBesideTheCodexPluginAreNoFault() throws {
@@ -667,12 +669,58 @@ private func codexHome(plugin: Bool, hooks: String? = nil, app: Bool = true) thr
 
 @Test func whoReportsTokensIsReadFromTheHooks() throws {
     let snippet = try #require(HookSnippet.json(for: .codex))
-    #expect(try codexHome(plugin: false, hooks: snippet).tokenReporters() == [.codex])
+    #expect(try codexHome(plugin: false, hooks: snippet).setUps()
+            == [.codex: AgentSetUp(ownHooks: .all, reportsTokens: true)])
     // What an earlier version printed.
     let older = snippet.replacing("PostModelRequest", with: "Other")
     #expect(try codexHome(plugin: false, hooks: older).statuses() == [.codex: .wired])
-    #expect(try codexHome(plugin: false, hooks: older).tokenReporters() == [])
-    #expect(try pluginOn(command: 0o755).tokenReporters() == [.claudeCode])
+    #expect(try codexHome(plugin: false, hooks: older).setUps() == [.codex: AgentSetUp(ownHooks: .all)])
+    #expect(try codexHome(plugin: true, hooks: older).setUps()
+            == [.codex: AgentSetUp(plugin: .on, ownHooks: .all, reportsTokens: true)])
+    #expect(try pluginOn(command: 0o755).setUps() == [.claudeCode: AgentSetUp(plugin: .on, reportsTokens: true)])
     // The hooks of Claude Code have no such event. Only its plugin does.
-    #expect(HookHealthReader(settingsURL: fixtures.appending(path: "wired.json")).tokenReporters() == [])
+    #expect(HookHealthReader(settingsURL: fixtures.appending(path: "wired.json")).setUps()
+            == [.claudeCode: AgentSetUp(ownHooks: .all)])
+}
+
+/// Named bug this catches: "No count" for ever beside a plugin that starts nothing,
+/// where the pasted hooks make the rest look well.
+@Test func aPluginThatDoesNotFindTheAppReportsNoTokens() throws {
+    #expect(try pluginOn(command: nil).setUps() == [.claudeCode: AgentSetUp(plugin: .stranded)])
+    #expect(try codexHome(plugin: true, app: false).setUps() == [.codex: AgentSetUp(plugin: .stranded)])
+}
+
+@Test func aPluginThatIsSwitchedOffIsNotTakenForNone() throws {
+    // As `claude plugin disable` leaves it. `claude plugin uninstall` takes the entry away.
+    let folder = FileManager.default.temporaryDirectory.appending(path: "coffee-bar-off-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "settings.json")
+    func setUp(_ text: String) throws -> AgentSetUp? {
+        try Data(text.utf8).write(to: file)
+        return HookHealthReader(settingsURL: file).setUps()[.claudeCode]
+    }
+    #expect(try setUp(#"{"enabledPlugins": {"coffee-bar@coffee-bar": false}}"#) == AgentSetUp(plugin: .off))
+    #expect(try setUp(#"{"enabledPlugins": {"other@other": false}}"#) == AgentSetUp())
+    // One pasted hook of many, and it is not one of those that decide something.
+    #expect(try setUp(#"{"hooks": {"Interrupt": [{"hooks": [{"type": "command", "command": "coffeebar hook"}]}]}}"#)
+            == AgentSetUp(ownHooks: .some))
+    #expect(try setUp(#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#) == AgentSetUp())
+    // Broken is something else than not there, and than empty.
+    #expect(try setUp(#"{"hooks": {,}"#) == AgentSetUp(isBroken: true))
+    #expect(try setUp("") == AgentSetUp())
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    #expect(HookHealthReader(settingsURL: file).setUps() == [.claudeCode: AgentSetUp(isBroken: true)])
+    try FileManager.default.removeItem(at: file)
+    #expect(HookHealthReader(settingsURL: file).setUps() == [.claudeCode: AgentSetUp()])
+}
+
+@Test func theHooksOfCursorAreFoundInTheirOwnShape() {
+    let files = packageRoot.appending(path: "Tests/Fixtures/cursor-settings")
+    func setUp(_ name: String) -> AgentSetUp? {
+        HookHealthReader(hookFiles: [.cursor: files.appending(path: name)]).setUps()[.cursor]
+    }
+    #expect(setUp("wired-with-turn-signals.json") == AgentSetUp(ownHooks: .all))
+    #expect(setUp("missing-session-start.json") == AgentSetUp(ownHooks: .some))
+    #expect(setUp("captured.json") == AgentSetUp())
 }
