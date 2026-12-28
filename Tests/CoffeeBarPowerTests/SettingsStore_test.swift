@@ -58,6 +58,26 @@ struct SettingsStoreTests {
         #expect(!FileManager.default.fileExists(atPath: own.deletingLastPathComponent().path))
     }
 
+    // MARK: - What an earlier version left
+
+    /// The betas of v0.4.0 listened on a port for Codex, and kept the token of it here.
+    /// Named bug this catches: a secret of no use that stays in the preferences for good.
+    @Test func whatThePortOfCodexLeftBehindIsRemovedAndNothingElseIs() throws {
+        let suite = try throwawaySuite()
+        defer { suite.remove() }
+        suite.defaults.set(["a-secret"], forKey: "codexSecret")
+        suite.defaults.set(14318, forKey: "codexPort")
+        suite.defaults.set(true, forKey: "countsTokens")
+        suite.defaults.set(["codex"], forKey: "agentTools")
+
+        UserDefaultsSettingsStore(defaults: suite.defaults).removeWhatNobodyReads()
+
+        #expect(suite.defaults.object(forKey: "codexSecret") == nil)
+        #expect(suite.defaults.object(forKey: "codexPort") == nil)
+        #expect(suite.defaults.object(forKey: "countsTokens") as? Bool == true)
+        #expect(suite.defaults.object(forKey: "agentTools") as? [String] == ["codex"])
+    }
+
     // MARK: - Unset is not false
 
     @Test func anUnreadKeyAnswersNilRatherThanFalse() throws {

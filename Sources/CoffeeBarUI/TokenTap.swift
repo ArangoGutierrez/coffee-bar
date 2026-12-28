@@ -84,7 +84,7 @@ public final class TokenTap {
         self.init(socketPath: path,
                   claude: UnixOTLPReceiver(socketPath: path),
                   store: TokenStore(),
-                  settings: UserDefaultsSettingsStore(),
+                  settings: settings,
                   battery: BatteryChargeReader(),
                   wiring: { TapWiringReader().claudeWiring(socketPath: path) },
                   home: NSHomeDirectory(),
@@ -96,6 +96,8 @@ public final class TokenTap {
          store: any TokenStoring, settings: any SettingsStoring, battery: any BatteryChargeReading,
          wiring: @escaping () -> TapWiring, home: String, zone: @escaping () -> TimeZone,
          now: @escaping () -> Date) {
+        let settings = UserDefaultsSettingsStore()
+        settings.removeWhatNobodyReads()
         self.socketPath = socketPath
         claudeIntake = TokenIntake(claude)
         self.store = store

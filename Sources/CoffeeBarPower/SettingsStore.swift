@@ -400,6 +400,12 @@ public struct UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         self.defaults = defaults
     }
 
+    /// The betas of v0.4.0 counted Codex on a port, and kept its token under these two.
+    /// A secret goes when its use does.
+    public func removeWhatNobodyReads() {
+        for key in ["codexPort", "codexSecret"] { defaults.removeObject(forKey: key) }
+    }
+
     /// `object(forKey:)` and not `bool(forKey:)`, deliberately.
     ///
     /// `bool(forKey:)` maps a missing key to `false`, which is the one answer

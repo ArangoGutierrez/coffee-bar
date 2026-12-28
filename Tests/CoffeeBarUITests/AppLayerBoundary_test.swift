@@ -997,6 +997,16 @@ private func sources(ofTargets names: [String]) throws -> [URL] {
         """)
 }
 
+/// Read and not run, because the real tap opens the preferences of whoever runs this.
+/// `theAppCountsTokensAndKeepsTheLastMinute` holds that the app builds this one.
+@Test func theAppRemovesTheOldKeysAtLaunch() throws {
+    let tap = try #require(try appLayerSources().first { $0.lastPathComponent == "TokenTap.swift" })
+    let code = swiftCodeWithoutComments(try String(contentsOf: tap, encoding: .utf8))
+    let start = try #require(braceBlock(after: "public convenience init()", in: code)).block
+    #expect(start.contains("settings.removeWhatNobodyReads()"),
+            "The token of the old Codex port stays in the preferences.")
+}
+
 @Test func theAppWiresTheRealSleepInputAndWarning() throws {
     // Audit R3: `ServingModel` defaulted its sleep seam to nil, `main.swift` was
     // the one place that filled it, and no check read the call. Deleting it left
