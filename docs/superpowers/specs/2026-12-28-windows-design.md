@@ -258,8 +258,9 @@ because a call that was refused with a remark reports no end. The wait is over w
 - every one of the calls went on, or
 - one of them did, and somebody had used the Mac since the prompt.
 
-A prompt of a subagent in the background outlives the turn. One that has work of an earlier
-turn in the background and stands at a prompt waits, although the hold names the background.
+A prompt of a subagent in the background outlives the turn, until a `Stop` lists no agent or
+the user presses Esc. A new turn does not end it, because a subagent that reports back starts
+one too. A session that has work of an earlier turn in the background and stands at a prompt waits, although the hold names the background.
 The status of the panel and the numbers in `/status` count by these groups, and `working`
 leaves out a session whose hold ran out. What this gets wrong is in `docs/ACCEPTED-RISKS.md`.
 

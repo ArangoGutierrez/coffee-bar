@@ -263,16 +263,49 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(said(bench.rows()) == ["a working -"])
 }
 
-/// Whoever types the next message has the dialog of the prompt no longer in front.
-@Test func aNewPromptEndsEveryWait() {
+/// Named bug this catches: a second subagent that reports back starts a turn that nobody
+/// typed, and the first one then stood at its prompt under Working. Only `Stop` says whether
+/// an agent goes on in the background.
+@Test func aTurnThatNobodyTypedDoesNotEndTheWaitOfASubagent() {
+    for (agent, row) in [("x", "a waiting permission"), (nil, "a working -")] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("Stop", background: 2, subagents: true)
+        bench.send("PreToolUse", call: "1", by: agent)
+        bench.send("Notification", notification: .permissionPrompt)
+        #expect(said(bench.rows()) == ["a waiting permission"])
+        bench.send("UserPromptSubmit")
+        #expect(said(bench.rows()) == [row])
+        bench.send("Stop", background: 1, subagents: true)
+        #expect(said(bench.rows()) == [agent == nil ? "a working background" : row])
+        bench.send("UserPromptSubmit")
+        bench.send("Stop", background: 1)
+        #expect(said(bench.rows()) == ["a working background"])
+    }
+}
+
+/// The second is what is left of a turn whose own end was lost.
+@Test func anEndThatListsNoTasksLeavesTheWaitOfASubagent() {
+    for (event, kind) in [("StopFailure", NotificationKind?.none), ("Notification", .idlePrompt)] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("PreToolUse", call: "1", by: "x")
+        bench.send("Notification", notification: .permissionPrompt)
+        bench.send(event, notification: kind)
+        #expect(said(bench.rows()) == ["a waiting permission"], "\(event)")
+    }
+}
+
+/// The ids come from outside, and nothing but input or an answer ends such a prompt.
+@Test func aPromptKeepsNoMoreCallsThanASession() {
     var bench = Bench()
-    bench.send("UserPromptSubmit")
-    bench.send("Stop", background: 1, subagents: true)
-    bench.send("PreToolUse", call: "1", by: "x")
-    bench.send("Notification", notification: .permissionPrompt)
-    #expect(said(bench.rows()) == ["a waiting permission"])
-    bench.send("UserPromptSubmit")
-    #expect(said(bench.rows()) == ["a working -"])
+    for turn in 1...2 {
+        bench.send("UserPromptSubmit")
+        for call in 1...SessionHub.openCallLimit { bench.send("PreToolUse", call: "\(turn).\(call)", by: "\(turn).\(call)") }
+        bench.send("Notification", notification: .permissionPrompt)
+        bench.send("Stop", background: 1, subagents: true)
+    }
+    #expect(bench.sessions.first?.prompt?.calls.count == 256)
 }
 
 /// A subagent in the background goes on after the turn, and its prompt does too.

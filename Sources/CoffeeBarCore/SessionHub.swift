@@ -170,6 +170,10 @@ public enum SessionHub {
         var prompt: Prompt = .unchanged
         var startsTurn = false
         var ending: AgentSession.TurnEnding?
+        /// Whether a subagent can stand at its prompt still, after an event that clears the
+        /// calls. Only `Stop` can say no: a subagent that reports back starts a turn that
+        /// nobody typed. Esc ends them all.
+        var agentsMayGoOn = false
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -209,16 +213,17 @@ public enum SessionHub {
                 : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
                              takesBackground: event.sessionSwitch != nil)
         case .userPromptSubmit:
-            return Transition(state: .working, calls: .clears, startsTurn: true)
+            return Transition(state: .working, calls: .clears, startsTurn: true, agentsMayGoOn: true)
         case .preToolUse:
             return Transition(state: .working, calls: .opens)
         case .postToolUse, .postToolUseFailure, .permissionDenied:
             return Transition(state: .working, calls: .closes)
         case .stop:
             return Transition(state: .awaitingInput, calls: .clears,
-                              backgroundTasks: event.runningBackgroundTasks, ending: .finished)
+                              backgroundTasks: event.runningBackgroundTasks, ending: .finished,
+                              agentsMayGoOn: event.runsSubagent)
         case .stopFailure:
-            return Transition(state: .awaitingInput, calls: .clears, ending: .failed)
+            return Transition(state: .awaitingInput, calls: .clears, ending: .failed, agentsMayGoOn: true)
         case .interrupt:
             return Transition(state: .awaitingInput, calls: .clears, ending: .stopped)
         case .notification:
@@ -232,7 +237,7 @@ public enum SessionHub {
                                   spares: SessionState.underWay.subtracting([.awaitingPermission]),
                                   prompt: .answered)
             case .idlePrompt:
-                return Transition(state: .awaitingInput, calls: .clears, isReminder: true)
+                return Transition(state: .awaitingInput, calls: .clears, isReminder: true, agentsMayGoOn: true)
             case nil:
                 return nil
             }
@@ -377,8 +382,9 @@ public enum SessionHub {
         case .appears:
             // Two can stand in line, and the first one still waits then.
             let first = session.prompt.flatMap { $0.maybeAnswered ? nil : $0 }
-            return AgentSession.Prompt(since: first?.since ?? moment.date, awake: moment.awake,
-                                       calls: session.askable.merging(first?.calls ?? [:]) { open, _ in open })
+            var calls = session.askable
+            for (id, agent) in first?.calls ?? [:] where calls.count < openCallLimit { calls[id] = agent }
+            return AgentSession.Prompt(since: first?.since ?? moment.date, awake: moment.awake, calls: calls)
         case .unchanged:
             break
         }
@@ -397,8 +403,7 @@ public enum SessionHub {
         case .closes:
             if let id = event.toolUseID { prompt.calls[id] = nil }
         case .clears:
-            // The turn is over, and a subagent in the background can stand at its prompt still.
-            prompt.calls = event.runsSubagent ? before.filter { !$0.value.isEmpty } : [:]
+            prompt.calls = transition.agentsMayGoOn ? before.filter { !$0.value.isEmpty } : [:]
         }
         if prompt.calls != before { prompt.hasMoved = true }
         // A form of a server can belong to no call. The state says whether that one is up.
