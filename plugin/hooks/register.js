@@ -18,6 +18,7 @@ export function register(on) {
 async function handOver($, agent, usage) {
   if (!usage) return
   const { CLAUDE_PLUGIN_ROOT: plugin } = await $.process.hookEnv()
+  if (!plugin) return
   const event = {
     hook_event_name: 'PostModelRequest',
     session_id: await $.session.id(),
@@ -32,5 +33,5 @@ async function handOver($, agent, usage) {
     },
   }
   await $.process.run([`${plugin}/scripts/coffeebar`, 'hook', '--tool=claude-code'],
-    { stdin: JSON.stringify(event), timeoutMs: 5000 })
+    { stdin: JSON.stringify(event), timeoutMs: 1500 })
 }

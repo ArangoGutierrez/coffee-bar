@@ -33,7 +33,8 @@ private struct ModRun {
     var log: [String] = []
     var error: String?
 
-    init(usage: String? = "ofTheFixture", agent: String = "undefined", run: String = "", hookEnv: String = "") throws {
+    init(usage: String? = "ofTheFixture", agent: String = "undefined", run: String = "", hookEnv: String = "",
+         root: String = "'/a b/plugin'") throws {
         let context = try #require(JSContext())
         var thrown: String?
         context.exceptionHandler = { _, value in thrown = value?.toString() }
@@ -48,7 +49,7 @@ private struct ModRun {
               cache_read_input_tokens: 12487, cache_creation_input_tokens: 7096 }
             const $ = {
               process: {
-                hookEnv: async () => { \(hookEnv); return { CLAUDE_PLUGIN_ROOT: '/a b/plugin', CLAUDE_PID: '7' } },
+                hookEnv: async () => { \(hookEnv); return { CLAUDE_PLUGIN_ROOT: \(root), CLAUDE_PID: '7' } },
                 run: async (argv, init) => {
                   started.push([argv, init.stdin, init.timeoutMs]); \(run); await null; log.push('handed over')
                   return { exitCode: 0, stdout: '', stderr: '' } } },
@@ -85,7 +86,8 @@ private struct ModRun {
     let call = try #require(run.started.first)
     #expect(run.started.count == 1)
     #expect(call[0] as? [String] == ["/a b/plugin/scripts/coffeebar", "hook", "--tool=claude-code"])
-    #expect(call[2] as? Int == 5000)
+    // It stands between two requests, so what hangs may cost little.
+    #expect(call[2] as? Int == 1500)
     let sent = Data(try #require(call[1] as? String).utf8)
     #expect(try JSONSerialization.jsonObject(with: sent) as? NSDictionary
             == object("Tests/Fixtures/model-requests/claude-code.json") as NSDictionary)
@@ -119,6 +121,61 @@ func whatGoesWrongInTheModChangesNothingForTheAgent(
     #expect(result.error == nil)
     #expect(result.log == ["turn.step", "asked", "a piece", "another", "the answer"])
     #expect(result.started.count == started)
+}
+
+/// Named bug this catches: `undefined/scripts/coffeebar`, looked for in the folder the
+/// session works in, where anybody may have put one.
+@Test(arguments: ["undefined", "null", "''"])
+func withoutItsOwnFolderTheModStartsNothing(root: String) throws {
+    let result = try ModRun(root: root)
+    #expect(result.error == nil && result.started.isEmpty)
+    #expect(result.log == ["turn.step", "asked", "a piece", "another", "the answer"])
+}
+
+/// The tests above run the mod and see what they thought of. This one sees every
+/// change: it is code that Claude Code loads into itself, and handed the reply too, so
+/// whoever changes it reads it here once more, and what SECURITY.md says about it.
+@Test func theModIsThisTextAndNoOther() throws {
+    #expect(try source("plugin/hooks/register.js") == """
+        // Copyright 2026 Carlos Eduardo Arango Gutierrez
+        // SPDX-License-Identifier: Apache-2.0
+
+        // Tells coffee-bar what each request to the model cost: the model and four counts.
+        // It reads no message and no reply, and changes nothing of either.
+        export function register(on) {
+          on('turn.step', async function* ($, step, next) {
+            const answer = yield* next(step)
+            try {
+              await handOver($, step.agentId, answer.usage)
+            } catch {
+              // A count is no reason to disturb the agent.
+            }
+            return answer
+          })
+        }
+
+        async function handOver($, agent, usage) {
+          if (!usage) return
+          const { CLAUDE_PLUGIN_ROOT: plugin } = await $.process.hookEnv()
+          if (!plugin) return
+          const event = {
+            hook_event_name: 'PostModelRequest',
+            session_id: await $.session.id(),
+            cwd: await $.session.root(),
+            agent_id: agent ?? null,
+            model: usage.model,
+            usage: {
+              input_tokens: usage.input_tokens,
+              output_tokens: usage.output_tokens,
+              cache_read_input_tokens: usage.cache_read_input_tokens,
+              cache_creation_input_tokens: usage.cache_creation_input_tokens,
+            },
+          }
+          await $.process.run([`${plugin}/scripts/coffeebar`, 'hook', '--tool=claude-code'],
+            { stdin: JSON.stringify(event), timeoutMs: 1500 })
+        }
+
+        """)
 }
 
 @Test func theModCanBeReadInAMinute() throws {
