@@ -54,6 +54,26 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     #expect(bench.model.lidBlock(availability) == expected)
 }
 
+/// Named bug this catches: a Mac on a desk, with a display and the charger, was told that it
+/// sleeps when the lid is closed. macOS keeps such a Mac awake.
+@MainActor
+@Test func aMacOnADeskStaysAwakeWithTheLidClosed() {
+    let bench = WindowBench()
+    bench.mac.lidSleeps = false
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable).headline
+            == "Off. With this display and power, the Mac stays awake when you close the lid.")
+    // Unplugged.
+    bench.mac.lidSleeps = true
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable).headline == off)
+    // The setting that nobody can read counts before it.
+    bench.mac.lidSleeps = false
+    bench.mac.sleepIsOff = nil
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable).headline == unread)
+}
+
 @MainActor
 @Test func aHoldWithAKnownEndCanStartAgainAndEnd() async {
     let bench = WindowBench()

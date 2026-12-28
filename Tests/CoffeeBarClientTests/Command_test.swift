@@ -234,7 +234,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Words.of(status(because: cause)).split(separator: "\n")[0]
     }
     #expect(Set(said).count == 8)
-    #expect(Words.of(status(working: 0)).hasPrefix("The Mac is held awake: an agent waits for the user's permission.\n"))
+    #expect(Words.of(status(working: 0)).hasPrefix("The Mac is held awake: an agent asked for the user's permission, or left work running.\n"))
     #expect(Words.of(status(working: 1)).hasPrefix("The Mac is held awake: an agent is working.\n"))
     #expect(Words.of(status(lid: false)).contains("\nClosing the lid does not put it to sleep.\n"))
     #expect(Words.of(status(power: .init(source: .ac, charge: 80, floor: 15))).contains("\nPower: mains, battery 80%.\n"))

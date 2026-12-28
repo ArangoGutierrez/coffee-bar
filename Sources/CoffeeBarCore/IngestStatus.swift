@@ -107,7 +107,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// never what was asked for: `intent` above is the asking.
     public let holding: Bool
     public let because: Cause
-    /// How many agent sessions are working. A COUNT, never the sessions.
+    /// How many agent sessions are working. A COUNT, never the sessions. One that has been
+    /// silent for too long to keep the Mac awake is in no count.
     public let working: Int
     /// How many agent sessions have stopped, whether at a prompt or because their turn is
     /// over. A count, as above, and its meaning is that of 0.3.

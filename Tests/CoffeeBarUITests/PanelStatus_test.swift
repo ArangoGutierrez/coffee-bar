@@ -33,12 +33,25 @@ private func says(_ bench: WindowBench, _ headline: String, _ why: String,
     says(bench, free, "No agent is working")
 
     bench.ask("c")
-    says(bench, held, "An agent waits for your permission")
+    says(bench, held, "An agent asked for your permission")
 
     bench.model.intent = .serve
     says(bench, held, "You switched it on")
     bench.model.intent = .stop
     says(bench, free, "Switched off")
+}
+
+@MainActor
+@Test func workThatAFailedTurnLeftIsNoPrompt() {
+    let bench = WindowBench()
+    bench.hear("UserPromptSubmit")
+    bench.hear("Stop", "s", in: "/Users/x/src/coffee-bar", #","background_tasks":[{"type":"local_bash","status":"running"}]"#)
+    says(bench, held, "1 agent is working")
+    bench.hear("UserPromptSubmit")
+    bench.hear("StopFailure")
+    says(bench, held, "An agent left work running")
+    bench.ask("c")
+    says(bench, held, "An agent asked for your permission")
 }
 
 @MainActor

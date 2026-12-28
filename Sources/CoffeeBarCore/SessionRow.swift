@@ -15,12 +15,18 @@ public struct SessionRow: Equatable, Identifiable, Sendable {
     public enum Note: Equatable, Sendable {
         /// At a permission prompt, or at a form of an MCP server.
         case permission
+        /// The same, and somebody has used the Mac since. The call that it asked about can
+        /// be running, and nothing reports that.
+        case maybeAnswered
         /// The turn ended with an error.
         case failed
         /// The user ended the turn.
         case stopped
         /// The turn is over, and work that it started goes on.
         case background
+        /// Its turn is not over, and it has said nothing for so long that it no longer keeps
+        /// the Mac awake.
+        case silent
     }
 
     public let session: AgentSession
@@ -37,7 +43,7 @@ public struct SessionRow: Equatable, Identifiable, Sendable {
     /// turn come first, and the turn that ended last.
     ///
     /// Hand in sessions that `SessionHub.expiring` has judged at the same moment. It notes
-    /// that a prompt was answered, which no event says.
+    /// that a prompt may have been answered, which no event says.
     public static func rows(of sessions: [AgentSession], holds: [SessionHold]) -> [SessionRow] {
         let holds = Dictionary(holds.map { ($0.session.id, $0) }, uniquingKeysWith: { first, _ in first })
         let rows = sessions.compactMap { row(of: $0, hold: holds[$0.id]) }
@@ -53,17 +59,22 @@ public struct SessionRow: Equatable, Identifiable, Sendable {
         func row(_ group: Group, _ note: Note?, since: Date?) -> SessionRow {
             SessionRow(session: session, group: group, note: note, since: since ?? session.stateEnteredAt, hold: hold)
         }
+        // Before the state, which follows the newest event, and that can be the end of another
+        // call. Before the hold too, which names the longest reason only: next to a server of
+        // an earlier turn that is never the prompt.
+        if let prompt = session.prompt {
+            return row(.waiting, prompt.maybeAnswered ? .maybeAnswered : .permission, since: prompt.since)
+        }
         switch session.state {
-        case .starting, .done, .failed, .stale:
+        case .done, .failed, .stale:
             return nil
+        case .starting:
+            // Nobody has prompted it. After `/clear` it can have work of the session before.
+            return hold == nil ? nil : row(.working, .background, since: nil)
         case .working:
-            return row(.working, nil, since: session.turnBeganAt)
+            return row(.working, hold == nil ? .silent : nil, since: session.turnBeganAt)
         case .awaitingPermission:
-            // Before the hold, which names the longest reason only. Next to a server of an
-            // earlier turn that is never the prompt.
-            let isAnswered = !session.openCalls.isEmpty && session.promptedAwake == nil
-            return isAnswered ? row(.working, nil, since: session.turnBeganAt)
-                : row(.waiting, .permission, since: session.attentionSince)
+            return row(.waiting, .permission, since: session.attentionSince)
         case .awaitingInput:
             if session.turnEnding == .failed { return row(.waiting, .failed, since: session.attentionSince) }
             if hold != nil { return row(.working, .background, since: session.turnBeganAt) }

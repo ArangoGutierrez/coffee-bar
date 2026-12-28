@@ -171,6 +171,21 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Nothing reports which call the prompt was for, or that somebody answered.
     public internal(set) var promptedAwake: TimeInterval?
 
+    /// A permission prompt that may still be on the screen.
+    struct Prompt: Codable, Equatable, Sendable {
+        let since: Date
+        /// The calls that were open when it appeared. It is about one of them, and nothing
+        /// reports which.
+        let calls: Set<String>
+        /// Whether somebody has used the Mac since. That is no answer: to look at the panel
+        /// is to use the Mac.
+        var maybeAnswered = false
+    }
+
+    /// Who waits, for the list. `promptedAwake` is for the hold, and input ends that one,
+    /// because the call may be running since.
+    var prompt: Prompt?
+
     public internal(set) var attentionSince: Date?
     public internal(set) var turnCount: Int
 

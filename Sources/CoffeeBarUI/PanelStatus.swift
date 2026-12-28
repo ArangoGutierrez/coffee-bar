@@ -44,9 +44,11 @@ extension ServingModel {
         case .requests:
             return "An agent asked for it"
         case .sessions:
-            let working = count(of: .working)
-            guard working > 0 else { return "An agent waits for your permission" }
-            return working == 1 ? "1 agent is working" : "\(working) agents are working"
+            switch atWork {
+            case 0: return isPrompted ? "An agent asked for your permission" : "An agent left work running"
+            case 1: return "1 agent is working"
+            default: return "\(atWork) agents are working"
+            }
         case .floor:
             return atFloor
         case .unknownPower:
@@ -61,9 +63,15 @@ extension ServingModel {
             switch suppression {
             case .batteryFloor: return atFloor
             case .unknownPower: return unreadable
-            case nil: return "No agent is working"
+            case nil:
+                return count(of: .working) == 0 ? "No agent is working" : "An agent has been silent for too long"
             }
         }
+    }
+
+    /// Whether a session at a prompt keeps the Mac awake.
+    private var isPrompted: Bool {
+        sessionRows.contains { $0.hold != nil && ($0.note == .permission || $0.note == .maybeAnswered) }
     }
 
     private var atFloor: String { "Battery at its floor, \(floorReadout)" }

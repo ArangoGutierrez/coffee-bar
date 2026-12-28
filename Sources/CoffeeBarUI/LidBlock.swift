@@ -29,9 +29,11 @@ extension ServingModel {
         case .arm: .arm
         case .copyCommand(let command): .copyCommand(command)
         }
+        let headline = sleepIsOff == nil ? "coffee-bar cannot read whether sleep is switched off on this Mac."
+            : lidCausesSleep == false ? "Off. With this display and power, the Mac stays awake when you close the lid."
+            : "Off. The Mac sleeps when you close the lid."
         return LidBlock(
-            headline: sleepIsOff == nil ? "coffee-bar cannot read whether sleep is switched off on this Mac."
-                : "Off. The Mac sleeps when you close the lid.",
+            headline: headline,
             explanation: hasHelper ? nil : availability.explanation(holdingFor: holdInForce),
             primary: primary, canEnd: hasHelper && sleepIsOff == nil)
     }

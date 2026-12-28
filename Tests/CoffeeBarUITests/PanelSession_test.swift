@@ -38,6 +38,41 @@ private func rows(_ bench: WindowBench) -> [PanelSession] {
 }
 
 @MainActor
+@Test func theClickThatOpensThePanelAnswersNoPrompt() {
+    let bench = WindowBench()
+    bench.ask()
+    bench.pass(125)
+    bench.mac.idle = 0
+    bench.pass(1)
+    #expect(bench.model.panelSessions == [
+        PanelSession(id: "claudeCode:s", group: .waiting, name: "claude · coffee-bar",
+                     below: "asked for permission, maybe answered", right: "2 min",
+                     spoken: "claude · coffee-bar, asked for permission, maybe answered, for 2 minutes", hold: nil),
+    ])
+    #expect(bench.model.panelStatus.why == "An agent asked for your permission")
+    let status = bench.model.ingestStatus(version: "test")
+    #expect(status.waiting == 1)
+    #expect(status.working == 0)
+}
+
+@MainActor
+@Test func aTurnThatIsSilentForTooLongDoesNotCountAsWork() {
+    // Named bug this catches: "No agent is working" above a row under Working.
+    let bench = WindowBench()
+    bench.hear("PreToolUse", from: .codex, #","tool_name":"Bash","tool_use_id":"x""#)
+    bench.pass(StalePolicy.standard.unwatchedCallTimeout)
+    #expect(bench.model.panelSessions.map(\.group) == [.working])
+    #expect(bench.model.panelSessions.map(\.below) == ["silent for too long to keep the Mac awake"])
+    #expect(bench.model.panelStatus
+            == PanelStatus(headline: "The Mac may sleep", why: "An agent has been silent for too long"))
+    #expect(bench.model.ingestStatus(version: "test").working == 0)
+
+    // It is not the reason either where something else holds.
+    bench.ask("c")
+    #expect(bench.model.panelStatus.why == "An agent asked for your permission")
+}
+
+@MainActor
 @Test func aFailedTurnWaitsAndAFinishedOneSaysWhenItEnded() {
     let bench = WindowBench()
     bench.hear("UserPromptSubmit", "a", in: "/Users/x/src/a")

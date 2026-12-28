@@ -187,6 +187,10 @@ public final class ServingModel {
 
     func count(of group: SessionRow.Group) -> Int { sessionRows.count { $0.group == group } }
 
+    /// How many sessions are a reason to stay awake because they work. One that has been
+    /// silent for too long is in the list and is no reason.
+    var atWork: Int { sessionRows.count { $0.group == .working && $0.hold != nil } }
+
     /// The sessions that hold the machine awake now, and why.
     ///
     /// The array `HoldController.evaluate` was handed, so the panel cannot
@@ -1451,7 +1455,7 @@ public final class ServingModel {
         let pressure = machine.pressure()
         return IngestStatus(
             version: version, intent: intent, standing: controller.standingIntent,
-            holding: isServing, because: cause, working: count(of: .working), attention: attention.count,
+            holding: isServing, because: cause, working: atWork, attention: attention.count,
             waiting: count(of: .waiting), done: count(of: .done),
             power: .init(source: reading.source, charge: reading.percent, floor: controller.floorInForce),
             memoryPressure: pressure,
@@ -1474,7 +1478,7 @@ public final class ServingModel {
             if intent == .serve { return .on }
             // A prompt that nobody has answered holds too, for a while. A request
             // says more about what goes on now.
-            return count(of: .working) == 0 && !requests.leases.isEmpty ? .requests : .sessions
+            return atWork == 0 && !requests.leases.isEmpty ? .requests : .sessions
         }
         switch desired?.suppression {
         case .batteryFloor: return .floor
@@ -2384,9 +2388,14 @@ public final class ServingModel {
     /// not say.
     public private(set) var sleepIsOff: Bool?
 
+    /// Whether closing the lid puts the Mac to sleep as it stands now. With a display in
+    /// use and power it does not. `nil` when macOS does not say.
+    private(set) var lidCausesSleep: Bool?
+
     private func readSleep() {
-        let isOff = machine.sleepDisabled()
+        let isOff = machine.sleepDisabled(), lid = machine.lidCausesSleep()
         if isOff != sleepIsOff { sleepIsOff = isOff }
+        if lid != lidCausesSleep { lidCausesSleep = lid }
     }
 
     /// The page that the settings window shows. Whoever opens the window sets it first.
@@ -3101,15 +3110,15 @@ public final class ServingModel {
         // and for the work that a request names.
         let agents = Set(sessions.compactMap(\.process?.pid) + requests.leases.compactMap(\.process?.pid))
         // Somebody who asks works, also where no hook reports it.
-        let atWork = working.count + requests.leases.count
+        let agentsAtWork = working.count + requests.leases.count
         governance?.reconcile(
             onBattery: reading.source == .battery,
-            workingAgentCount: atWork,
+            workingAgentCount: agentsAtWork,
             protectedAgentPIDs: agents,
             listed: Set(settings.listedApplications()),
             demotableNames: settings.demotableProcessNames(),
             quietEverythingElse: quietEverythingElseStorage)
-        room?.tick(isNeeded: atWork > 0, pressure: machine.pressure(), agents: agents)
+        room?.tick(isNeeded: agentsAtWork > 0, pressure: machine.pressure(), agents: agents)
 
         // The clock that counts sleep, and not `moment.awake`: what the battery
         // loses while the Mac sleeps belongs to nobody's work.

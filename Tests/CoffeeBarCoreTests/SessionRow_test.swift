@@ -15,21 +15,23 @@ private struct Bench {
     var minute = 0
     /// Seconds since somebody used the Mac. `nil` when nobody can tell.
     var idle: TimeInterval?
+    var source = PowerSource.ac
+    var watched: Set<AgentTool> = [.claudeCode]
 
     var now: Date { start.addingTimeInterval(Double(minute) * 60) }
 
     mutating func send(_ name: String, _ id: String = "a", tool: AgentTool = .claudeCode, call: String? = nil,
                        notification: NotificationKind? = nil, background: Int = 0,
-                       source: String? = nil) {
+                       source: String? = nil, change: SessionSwitch? = nil) {
         minute += 1
         sessions = SessionHub.apply(from: tool, HookEvent(
-            hookEventName: name, sessionID: id, source: source, toolUseID: call, notification: notification,
-            runningBackgroundTasks: background), to: sessions, at: Moment(now))
+            hookEventName: name, sessionID: id, source: source, sessionSwitch: change, toolUseID: call,
+            notification: notification, runningBackgroundTasks: background), to: sessions, at: Moment(now))
     }
 
     private var conditions: HoldConditions {
-        HoldConditions(awake: Moment(now).awake, powerSource: .ac, secondsSinceInput: idle,
-                       interruptsReported: [.claudeCode])
+        HoldConditions(awake: Moment(now).awake, powerSource: source, secondsSinceInput: idle,
+                       interruptsReported: watched)
     }
 
     mutating func rows() -> [SessionRow] {
@@ -126,7 +128,9 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(bench.rows() == [])
 }
 
-@Test func anUnansweredPromptWaitsAndAnAnsweredOneWorks() {
+/// Named bug this catches: the click that opens the panel is input too. It counted as the
+/// answer, so whoever looked for the agents that wait found this one at work.
+@Test func aPromptWaitsUntilItsCallEndsAndNotUntilSomebodyTouchesTheMac() {
     var bench = Bench()
     bench.send("UserPromptSubmit")
     bench.send("PreToolUse", call: "1")
@@ -134,11 +138,86 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(said(bench.rows()) == ["a waiting permission"])
     #expect(bench.rows().first?.since == at(3))
 
-    // Nothing reports the answer. Somebody has used the Mac since, and the call is still open.
+    // An answer is input as well, and nothing reports it. So the row says both.
     bench.minute += 1
     bench.idle = 5
+    #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
+    #expect(bench.rows().first?.since == at(3))
+    #expect(bench.rows().first?.hold?.reason == .toolCall, "an approved build is not cut short")
+    bench.idle = 300
+    #expect(said(bench.rows()) == ["a waiting maybeAnswered"], "it does not become unanswered again")
+
+    bench.send("PostToolUse", call: "1")
     #expect(said(bench.rows()) == ["a working -"])
     #expect(bench.rows().first?.since == at(1))
+}
+
+/// Calls run side by side. The end of another one says nothing about the prompt.
+@Test func aPromptWaitsWhileOtherCallsComeAndGo() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("PreToolUse", call: "1")
+    bench.send("PreToolUse", call: "2")
+    bench.send("Notification", notification: .permissionPrompt)
+    bench.send("PostToolUse", call: "2")
+    #expect(said(bench.rows()) == ["a waiting permission"])
+    #expect(bench.rows().first?.since == at(4))
+    bench.idle = 5
+    #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
+    // One that began after the prompt cannot be what it asked about.
+    bench.send("PreToolUse", call: "3")
+    #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
+    bench.send("PostToolUse", call: "1")
+    #expect(said(bench.rows()) == ["a working -"])
+}
+
+@Test func aSecondPromptStartsTheWaitAgainOnlyWhereTheFirstMayBeAnswered() {
+    for (idle, since) in [(TimeInterval?.none, 4), (30, 6)] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("PreToolUse", call: "1")
+        bench.send("PreToolUse", call: "2")
+        bench.send("Notification", notification: .permissionPrompt)
+        bench.minute += 1
+        bench.idle = idle
+        _ = bench.rows()
+        bench.idle = nil
+        bench.send("Notification", notification: .permissionPrompt)
+        #expect(said(bench.rows()) == ["a waiting permission"])
+        #expect(bench.rows().first?.since == at(since), "somebody at the Mac: \(idle != nil)")
+    }
+}
+
+/// `/clear` and `/resume` open a session that has had no prompt, and what the one before
+/// left running goes on. It keeps the Mac awake, so it is in the list.
+@Test func aNewSessionThatTookOverWorkIsAtWork() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("Stop", background: 1)
+    bench.send("SessionEnd", change: .clear)
+    bench.minute -= 1
+    bench.send("SessionStart", "b", source: "clear", change: .clear)
+    #expect(said(bench.rows()) == ["b working background"])
+    #expect(bench.rows().first?.since == at(3))
+    #expect(bench.rows().first?.hold?.reason == .backgroundWork)
+    bench.source = .battery
+    bench.minute += 61
+    #expect(said(bench.rows()) == [], "nothing holds, and nobody has prompted it")
+}
+
+/// A turn that is silent for longer than the Mac waits for it stays in the list, and the
+/// row says that it no longer counts.
+@Test func aTurnThatIsSilentForTooLongSaysThatItHoldsNothing() {
+    var bench = Bench()
+    bench.watched = []
+    bench.send("UserPromptSubmit", tool: .codex)
+    bench.send("PreToolUse", tool: .codex, call: "1")
+    #expect(said(bench.rows()) == ["a working -"])
+    bench.minute += Int(StalePolicy.standard.unwatchedCallTimeout / 60) - 1
+    #expect(said(bench.rows()) == ["a working -"])
+    bench.minute += 1
+    #expect(said(bench.rows()) == ["a working silent"])
+    #expect(bench.rows().first?.hold == nil)
 }
 
 /// Named bug this catches: the hold of a session names its longest reason, and with a server
@@ -175,6 +254,49 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(said(bench.rows()) == ["a waiting permission"])
     bench.send("Notification", notification: .elicitationResponse)
     #expect(said(bench.rows()) == ["a working -"])
+}
+
+@Test func aFormOfAServerKeepsItsTimeWhileItIsUp() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("PreToolUse", call: "1")
+    bench.send("Notification", notification: .permissionPrompt)
+    bench.minute += 1
+    bench.idle = 5
+    _ = bench.rows()
+    bench.idle = nil
+    bench.send("PostToolUse", call: "1")
+    // Each wait counts from its own prompt, also after a compaction in between.
+    bench.send("Notification", notification: .elicitationDialog)
+    bench.send("SessionStart", source: "compact")
+    #expect(said(bench.rows()) == ["a waiting permission"])
+    #expect(bench.rows().first?.since == at(6))
+    // Any sign of work ends one that belongs to no call.
+    bench.send("PreToolUse", call: "2")
+    #expect(said(bench.rows()) == ["a working -"])
+}
+
+@Test func aPromptThatStoodForHoursLeavesTheListWithItsSession() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("PreToolUse", call: "1")
+    bench.send("Notification", notification: .permissionPrompt)
+    bench.minute += 239
+    #expect(said(bench.rows()) == ["a waiting permission"])
+    bench.minute += 1
+    #expect(said(bench.rows()) == [])
+}
+
+@Test func theEndOfATurnEndsItsPrompt() {
+    for (event, row) in [("Stop", "a done -"), ("Interrupt", "a done stopped"), ("StopFailure", "a waiting failed"),
+                         ("UserPromptSubmit", "a working -")] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("PreToolUse", call: "1")
+        bench.send("Notification", notification: .permissionPrompt)
+        bench.send(event)
+        #expect(said(bench.rows()) == [row], "after \(event)")
+    }
 }
 
 @Test func thoseThatWaitComeFirstAndTheLongestOfThemFirst() {

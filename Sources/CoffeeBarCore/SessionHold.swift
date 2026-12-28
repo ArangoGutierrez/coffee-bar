@@ -70,8 +70,8 @@ extension SessionHub {
     /// readable again on the next tick. A session that waits on a person keeps
     /// its place in the list for `blockedTimeout`.
     ///
-    /// It also notes that a prompt was answered, because the only evidence for
-    /// that is how long ago the last input was, and it does not last.
+    /// It also notes that a prompt may have been answered, because the only evidence
+    /// for that is how long ago the last input was, and it does not last.
     public static func expiring(_ sessions: [AgentSession], at moment: Moment,
                                 under conditions: HoldConditions) -> [AgentSession] {
         let atBest = HoldConditions(
@@ -83,7 +83,10 @@ extension SessionHub {
             // every tick.
             if session.state.isOver { return session }
             var session = session
-            if callsAreRunning(in: session, under: conditions) { session.promptedAwake = nil }
+            if session.promptedAwake != nil, callsAreRunning(in: session, under: conditions) {
+                session.promptedAwake = nil
+                session.prompt?.maybeAnswered = true
+            }
             let waits = session.state == .starting
                 || SessionState.attentionStates.contains(session.state)
                 || session.promptedAwake != nil
@@ -124,6 +127,7 @@ extension SessionHub {
         session.backgroundTasks = 0
         session.backgroundIsGuess = false
         session.promptedAwake = nil
+        session.prompt = nil
         return session
     }
 

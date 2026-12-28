@@ -147,7 +147,7 @@ First a status block, always there. The first line that applies:
 | A hold with a known end | On. The Mac stays awake when you close the lid. Below it the bar with its line as today | Start again, End |
 | Sleep is off, no known end, helper registered | Sleep is switched off on this Mac. It stays awake with the lid closed. | End |
 | Sleep is off, no helper registered | the same, and `turnSleepOn` with the command | none |
-| Off, helper registered | Off. The Mac sleeps when you close the lid. | Arm lid-closed mode |
+| Off, helper registered | Off. The Mac sleeps when you close the lid. With a display in use and power it does not, and the line says so. | Arm lid-closed mode |
 | Off, signed build, no helper yet | the same, and `explanation`: macOS will not run the helper until you approve it | Arm lid-closed mode |
 | Off, any other build | the same, and `explanation` with the command | Copy the command instead |
 | Whether sleep is off cannot be read | that it cannot be read | Arm, and End while a helper is registered |
@@ -198,13 +198,15 @@ version, the first run (Agents). The window that is already open changes its pag
    | Held, On | Keeping the Mac awake | You switched it on |
    | Held, sessions at work | Keeping the Mac awake | 2 agents are working |
    | Held, a request and no session at work | Keeping the Mac awake | An agent asked for it |
-   | Held, only a session at a prompt | Keeping the Mac awake | An agent waits for your permission |
+   | Held, only a session at a prompt | Keeping the Mac awake | An agent asked for your permission |
+   | Held, only work that a failed turn left | Keeping the Mac awake | An agent left work running |
    | Not held, sleep is off, a lid hold with a known end | Keeping the Mac awake | Lid-closed mode is on |
    | Not held, sleep is off | The Mac stays awake | Sleep is switched off on this Mac |
    | Battery at its floor | The Mac may sleep | Battery at its floor, 10% |
    | The battery cannot be read | The Mac may sleep | The battery cannot be read |
    | Off | The Mac may sleep | Switched off |
    | Wanted, but macOS did not take it | The Mac may sleep | macOS did not take the hold |
+   | A turn runs, and it was silent for too long | The Mac may sleep | An agent has been silent for too long |
    | Else | The Mac may sleep | No agent is working |
 
    The order is the one of `cause`, which `coffeebar status` uses too, so both give the same
@@ -238,23 +240,30 @@ Every open session is in exactly one group, the first that applies:
 
 | Group | Which | Below the name | At the right |
 |---|---|---|---|
-| Waiting on you | at a permission prompt that nobody has answered | asks for permission | how long |
+| Waiting on you | at a permission prompt | asks for permission | how long |
+| Waiting on you | the same, and somebody has used the Mac since | asked for permission, maybe answered | how long |
 | Waiting on you | its last turn failed | stopped by an error | how long |
-| Working | its state is `working`, or it holds the Mac | "in the background" where only that is left | how long the turn runs |
+| Working | its state is `working`, or it holds the Mac | "in the background" where only that is left; "silent for too long to keep the Mac awake" where the hold ran out | how long the turn runs |
 | Done | its turn is over | "you stopped it" where that is so | the time it ended |
 
 Waiting and Working have the longest first, Done the newest.
 
-Nothing reports that a prompt was answered, so the state says `awaitingPermission` until the
-call ends. What the session knows better: a call is open and `promptedAwake` is gone, which
-`SessionHub.expiring` does as soon as somebody has used the Mac since the prompt. Such a
-session is Working. One that has work of an earlier turn in the background and stands at a
-prompt waits, although the hold names the background. The status of the panel and `working`
-in `/status` count by these groups.
+Nothing reports that a prompt was answered. A session keeps the calls that were open when
+the prompt came (`AgentSession.prompt`), and it waits until none of them is open any more.
+Calls run side by side, so the end of another one does not end the wait. One that has work
+of an earlier turn in the background and stands at a prompt waits, although the hold names
+the background. The status of the panel and the numbers in `/status` count by these groups,
+and `working` leaves out a session whose hold ran out.
+
+Changed after the review of the branch: the approved text moved a session to Working as soon
+as somebody had used the Mac since the prompt. The click that opens the panel is such a use,
+so whoever looked for the sessions that wait found them at work. Input now changes the words
+of the row, and the hold as before, and not the group.
 
 "Done" is new for a finished turn. Today that session stands under "Waiting on you" with
 "waiting for you", like one that is stuck at a prompt. A session that only started, or is
-over (`done`, `failed`, `stale`), is not listed.
+over (`done`, `failed`, `stale`), is not listed. After `/clear` or `/resume` a new session can
+have taken over work of the one before, and then it is Working, "in the background".
 
 A hold through more than 15 minutes of silence keeps the line that says why and until when,
 below the row of its session. `longHolds` therefore becomes a line for each session instead

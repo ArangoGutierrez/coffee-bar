@@ -150,7 +150,8 @@ enum Words {
         case .on: return "the user set coffee-bar to On"
         case .sessions:
             switch status.working {
-            case 0: return "an agent waits for the user's permission"
+            // The status does not say which of the two it is.
+            case 0: return "an agent asked for the user's permission, or left work running"
             case 1: return "an agent is working"
             default: return "agents are working"
             }

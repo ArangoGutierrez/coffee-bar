@@ -34,12 +34,14 @@ struct PanelSession: Equatable, Identifiable {
 
 extension PanelSession {
     init(_ row: SessionRow, name: String, now: Date, hold: String?) {
-        let below = switch row.note {
+        let below: String? = switch row.note {
         case .permission: "asks for permission"
+        case .maybeAnswered: "asked for permission, maybe answered"
         case .failed: "stopped by an error"
         case .stopped: "you stopped it"
         case .background: "in the background"
-        case nil: String?.none
+        case .silent: "silent for too long to keep the Mac awake"
+        case nil: nil
         }
         let seconds = Int(max(0, now.timeIntervalSince(row.since)))
         let right = row.group == .done ? Self.end(row.since, now: now) : LengthOfTime.short(seconds)

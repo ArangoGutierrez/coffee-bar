@@ -351,6 +351,17 @@ public enum SessionHub {
         // With no call open there is nothing left for the prompt to be about.
         case .unchanged: if session.openCalls.isEmpty { session.promptedAwake = nil }
         }
+        switch transition.prompt {
+        case .appears:
+            // Two can stand in line, and the first one still waits then.
+            let first = before.prompt.flatMap { $0.maybeAnswered ? nil : $0.since }
+            session.prompt = AgentSession.Prompt(since: first ?? moment.date, calls: session.openCalls)
+        case .answered:
+            session.prompt = nil
+        case .unchanged:
+            // A form of a server belongs to no call. The state says whether that one is up.
+            if session.prompt?.calls.isDisjoint(with: session.openCalls) == true { session.prompt = nil }
+        }
         return session
     }
 }

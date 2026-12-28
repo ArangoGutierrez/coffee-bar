@@ -430,12 +430,15 @@ reported:
 - A turn that ends in an error or with Esc does not say what still runs. Work
   that the turn before it left may be over, so it holds for 1 hour and not for 4.
 - When a session has been silent for more than 15 minutes, the panel says under its
-  name why it still holds and until when.
-- A session at a permission prompt is under **Waiting on you** at once. Nothing reports
-  that you approved it. If somebody used the keyboard or the pointer of this Mac after
-  the prompt, coffee-bar takes the call as running and lists it under **Working**. An approval from your phone
-  leaves no such trace, so that call holds for 15 minutes only. A question from
-  an MCP server is treated in the same way until you answer it.
+  name why it still holds and until when. One that has been silent for longer than the
+  table allows says that it no longer keeps the Mac awake.
+- A session at a permission prompt is under **Waiting on you** at once, and it stays
+  there until its call ends, because nothing reports that you approved it. If somebody
+  used the keyboard or the pointer of this Mac after the prompt, the call may be running.
+  The hold then goes on as for a tool call, and the panel says "asked for permission,
+  maybe answered". An approval from your phone leaves no such trace, so that call holds
+  for 15 minutes only. A question from an MCP server is treated in the same way until
+  you answer it.
 - Codex reports no interrupts, so its tool calls have the 1-hour limit. For
   Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
   The [activity bridge](#generic-activity-bridge) has the 1-hour limit when each
@@ -807,7 +810,7 @@ with Off, Auto and On, whatever needs you, and your sessions in three groups:
 | Group | What is in it |
 |---|---|
 | **Waiting on you** | A session at a permission prompt, or one that an error stopped |
-| **Working** | A session whose turn runs, or that left a build or a subagent running |
+| **Working** | A session whose turn runs, or with a build or a subagent left running |
 | **Done** | A session whose turn is over, with the time it ended |
 
 At the foot are the battery, the tokens of today, a gear that opens Settings, and the

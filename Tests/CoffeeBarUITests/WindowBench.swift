@@ -17,6 +17,7 @@ final class WindowBench {
         var power = PowerReading(source: .battery, percent: 64)
         var takesHolds = true
         var sleepIsOff: Bool? = false
+        var lidSleeps: Bool? = true
         var hooks: [AgentTool: HookHealthStatus] = [.claudeCode: .wired]
         var agents: [AgentTool: AgentSetUp] = [.claudeCode: AgentSetUp(plugin: .on, reportsTokens: true)]
         var helper = PrivilegedHelperState.notInstalled
@@ -31,7 +32,7 @@ final class WindowBench {
         func pressure() -> MemoryPressure { .normal }
         func loadPerCore() -> Double? { 0.2 }
         func heat() -> MachineHeat { .nominal }
-        func lidCausesSleep() -> Bool? { true }
+        func lidCausesSleep() -> Bool? { lidSleeps }
         func sleepDisabled() -> Bool? { sleepIsOff }
         func status() -> HookHealthStatus { hooks[.claudeCode] ?? .unreadable }
         func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus] { hooks }
@@ -51,8 +52,9 @@ final class WindowBench {
             sleepIsOff = false
             return .reverted(wasArmed: true)
         }
-        /// Nobody has answered a prompt that came less than this many seconds ago.
-        func secondsSinceInput() -> TimeInterval? { 86_400 }
+        /// Nobody has touched the Mac for this long.
+        var idle: TimeInterval? = 86_400
+        func secondsSinceInput() -> TimeInterval? { idle }
         func unregisterHelper() async throws { hasHelper = false }
         var isReady: Bool { isListening }
         func start(onEvent: @escaping @Sendable (AgentTool, HookEvent) -> Void) throws {}
