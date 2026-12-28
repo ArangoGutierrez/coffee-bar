@@ -8,7 +8,8 @@ import Foundation
 /// Releasing coffee-bar's own holds at the floor needs no permission from
 /// anybody. Putting the Mac to sleep does: it reaches every other program, so it
 /// waits until nobody has touched the Mac for five minutes, says so for a
-/// minute, and stops at the first key press.
+/// minute, and stops at the first key press. A cancelled warning stays on the
+/// screen for a moment, because the pointer on its way to the button is input too.
 ///
 /// `now` is a monotonic reading that includes time asleep. `inputAge` is the
 /// seconds since the last keyboard or pointer input, `nil` when it cannot be
@@ -17,6 +18,7 @@ import Foundation
 public struct FloorSleepGate: Equatable, Sendable {
     public static let requiredIdle: TimeInterval = 300
     public static let warningLength: TimeInterval = 60
+    public static let cancelledLength: TimeInterval = 10
     public static let postponement: TimeInterval = 900
     /// The countdown is asked once a second. A longer silence between two
     /// questions means the Mac was asleep, or this process was stopped, so
@@ -26,10 +28,13 @@ public struct FloorSleepGate: Equatable, Sendable {
     public enum Answer: Equatable, Sendable {
         case wait
         case warn(remaining: TimeInterval)
+        /// Somebody is here, so there is no sleep. The window stays this much longer.
+        case cancelled(closesIn: TimeInterval)
         case sleep
     }
 
     private var warningBegan: TimeInterval?
+    private var cancelledAt: TimeInterval?
     private var lastTick: TimeInterval?
     private var lastWake: TimeInterval?
     private var postponedUntil: TimeInterval?
@@ -39,6 +44,11 @@ public struct FloorSleepGate: Equatable, Sendable {
     public mutating func evaluate(now: TimeInterval, inputAge: TimeInterval?) -> Answer {
         guard let inputAge, inputAge.isFinite, inputAge >= 0 else { return stand() }
         if let postponedUntil, now < postponedUntil { return stand() }
+        if let cancelledAt {
+            let shown = now - cancelledAt
+            if shown < Self.cancelledLength { return .cancelled(closesIn: Self.cancelledLength - shown) }
+            self.cancelledAt = nil
+        }
 
         // The input age spans a sleep, so after a wake it says "hours ago" to
         // somebody who has just opened the lid. The wake counts as input.
@@ -50,7 +60,11 @@ public struct FloorSleepGate: Equatable, Sendable {
                 return .wait
             }
             let shown = now - began
-            guard idle >= shown else { return stand() }
+            guard idle >= shown else {
+                warningBegan = nil
+                cancelledAt = now
+                return .cancelled(closesIn: Self.cancelledLength)
+            }
             guard shown >= Self.warningLength else {
                 self.lastTick = now
                 return .warn(remaining: Self.warningLength - shown)
@@ -66,23 +80,28 @@ public struct FloorSleepGate: Equatable, Sendable {
 
     public mutating func didWake(at now: TimeInterval) {
         lastWake = now
-        warningBegan = nil
+        dropWarning()
     }
 
     public mutating func postpone(at now: TimeInterval) {
         postponedUntil = now + Self.postponement
-        warningBegan = nil
+        dropWarning()
     }
 
     /// The floor no longer applies. The warning goes with it. The postponement
     /// and the wake stay, because a charge that flickers across the floor is not
     /// a new decision by the user.
     public mutating func end() {
-        warningBegan = nil
+        dropWarning()
     }
 
     private mutating func stand() -> Answer {
-        warningBegan = nil
+        dropWarning()
         return .wait
+    }
+
+    private mutating func dropWarning() {
+        warningBegan = nil
+        cancelledAt = nil
     }
 }

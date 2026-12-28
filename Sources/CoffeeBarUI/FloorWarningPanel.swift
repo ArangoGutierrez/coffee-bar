@@ -31,8 +31,12 @@ public final class FloorWarningPanel: FloorWarningPresenting {
     }
 
     public func show(_ warning: FloorSleepWarning, postpone: @escaping @MainActor () -> Void) {
+        let isNews = warning.isCancelled && !window.hosting.rootView.warning.isCancelled
         window.hosting.rootView = FloorWarningView(warning: warning, postpone: postpone)
-        guard !window.isVisible else { return }
+        guard !window.isVisible else {
+            if isNews { announce(warning.announcement) }
+            return
+        }
         // The screen with the menu bar, which is where the app itself lives.
         if let screen = NSScreen.screens.first {
             window.setFrame(Self.frame(for: window.hosting.fittingSize, in: screen.visibleFrame),
@@ -99,10 +103,15 @@ struct FloorWarningView: View {
                 Text(warning.text)
                     .font(.headline)
                     .monospacedDigit()
-                Text(FloorSleepWarning.explanation)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                // As high as the longer text at all times. The button must not move
+                // while the pointer is on its way to it.
+                ZStack(alignment: .topLeading) {
+                    Text(FloorSleepWarning.explanation).hidden()
+                    Text(warning.detail).monospacedDigit()
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 Button(FloorSleepWarning.postponeLabel, action: postpone)
                     .padding(.top, 4)
             }

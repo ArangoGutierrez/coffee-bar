@@ -7,7 +7,7 @@ import Testing
 
 // The battery floor may put the Mac to sleep, and it must never do that to a
 // person who is using it. Every expectation below is a literal: 300 s without
-// input, a 60 s warning, a 900 s postponement.
+// input, a 60 s warning, 10 s to put it off after input, a 900 s postponement.
 
 /// Asks once a second, as the countdown's own timer does, with nobody at the
 /// Mac since `idleSince`. Returns the last answer.
@@ -38,7 +38,7 @@ private func tick(_ gate: inout FloorSleepGate, from start: Int, through end: In
 @Test func anyInputDuringTheWarningCancelsIt() {
     var gate = FloorSleepGate()
     #expect(tick(&gate, from: 1_000, through: 1_029, idleSince: 600) == .warn(remaining: 31))
-    #expect(gate.evaluate(now: 1_030, inputAge: 0.5) == .wait)
+    #expect(gate.evaluate(now: 1_030, inputAge: 0.5) == .cancelled(closesIn: 10))
     // Not resumed where it stopped: the next one is a whole warning.
     #expect(gate.evaluate(now: 1_329, inputAge: 299.5) == .wait)
     #expect(gate.evaluate(now: 1_330, inputAge: 300.5) == .warn(remaining: 60))
@@ -47,7 +47,45 @@ private func tick(_ gate: inout FloorSleepGate, from start: Int, through end: In
 @Test func inputInTheLastSecondStillCancels() {
     var gate = FloorSleepGate()
     #expect(tick(&gate, from: 1_000, through: 1_059, idleSince: 600) == .warn(remaining: 1))
-    #expect(gate.evaluate(now: 1_060, inputAge: 0.2) == .wait)
+    #expect(gate.evaluate(now: 1_060, inputAge: 0.2) == .cancelled(closesIn: 10))
+}
+
+@Test func aCancelledWarningStaysTenSecondsSoThatItsButtonCanBeClicked() {
+    // Seen on a Mac on 2026-12-28: moving the pointer towards the button is input,
+    // so the window went before the click.
+    var gate = FloorSleepGate()
+    #expect(tick(&gate, from: 1_000, through: 1_010, idleSince: 600) == .warn(remaining: 50))
+    #expect(gate.evaluate(now: 1_011, inputAge: 0) == .cancelled(closesIn: 10))
+    // The pointer goes on moving, and that does not start the ten seconds again.
+    #expect(gate.evaluate(now: 1_016, inputAge: 0) == .cancelled(closesIn: 5))
+    #expect(gate.evaluate(now: 1_020, inputAge: 0) == .cancelled(closesIn: 1))
+    #expect(gate.evaluate(now: 1_021, inputAge: 0) == .wait)
+    #expect(gate.evaluate(now: 1_022, inputAge: 0) == .wait)
+}
+
+@Test func theButtonWorksAfterTheWarningIsCancelled() {
+    var gate = FloorSleepGate()
+    #expect(gate.evaluate(now: 1_000, inputAge: 400) == .warn(remaining: 60))
+    #expect(gate.evaluate(now: 1_001, inputAge: 0) == .cancelled(closesIn: 10))
+    gate.postpone(at: 1_004)
+    #expect(gate.evaluate(now: 1_005, inputAge: 0) == .wait, "the window stays after its button")
+    #expect(gate.evaluate(now: 1_903, inputAge: 5_000) == .wait)
+    #expect(gate.evaluate(now: 1_904, inputAge: 5_000) == .warn(remaining: 60))
+}
+
+@Test func whateverEndsAWarningEndsACancelledOne() {
+    let endings: [(String, (inout FloorSleepGate) -> Void)] = [
+        ("the floor no longer applies", { $0.end() }),
+        ("the Mac woke", { $0.didWake(at: 1_002) }),
+        ("the input cannot be read", { _ = $0.evaluate(now: 1_002, inputAge: nil) }),
+    ]
+    for (what, end) in endings {
+        var gate = FloorSleepGate()
+        #expect(gate.evaluate(now: 1_000, inputAge: 400) == .warn(remaining: 60))
+        #expect(gate.evaluate(now: 1_001, inputAge: 0) == .cancelled(closesIn: 10))
+        end(&gate)
+        #expect(gate.evaluate(now: 1_003, inputAge: 0) == .wait, "the window stays although \(what)")
+    }
 }
 
 @Test func anUnreadableInputAgeNeverSleeps() {
