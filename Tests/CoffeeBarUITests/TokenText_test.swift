@@ -216,3 +216,22 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     #expect(TokenText.deleteQuestion(isCounting: true).hasSuffix("Counting goes on."))
     #expect(TokenText.deleteQuestion(isCounting: false).hasSuffix("It cannot be undone."))
 }
+
+// MARK: - The foot of the panel
+
+@Test(arguments: [(1_200_000, true, "1.20 M tokens today"), (1, true, "1 token today"),
+                  (0, true, "No tokens today"), (1_500, false, "1.5 K tokens today, not counting"),
+                  (0, false, "No tokens today, not counting")])
+func theFootSaysWhatTodayCost(count: Int, isOn: Bool, line: String) {
+    #expect(TokenText.foot(today: count, isOn: isOn) == line)
+}
+
+@MainActor
+@Test func aMacOnWhichNothingWasEverCountedHasNoTokensInItsPanel() throws {
+    let bench = TokenBench()
+    #expect(bench.tap.foot == nil)
+    bench.sessions = [bench.session(in: "/Users/x/src/coffee-bar")]
+    bench.tick()
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.tap.foot?.hasSuffix(" tokens today") == true)
+}

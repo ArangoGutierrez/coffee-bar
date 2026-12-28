@@ -886,7 +886,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
     // the plausible copy-paste (returning the UNREGISTER refusal from `revert()`)
     // stays green while the user is told coffee-bar declined to remove
     // something, at a moment when nothing was being removed.
-    #expect(reason == HelperAvailability.unavailable.explanation, """
+    #expect(reason == HelperAvailability.unavailable.explanation(holdingFor: ProbeVerb.defaultTTLSeconds), """
         the refusal is not the availability sentence, so the user reads a \
         channel failure, or a refusal about a removal, instead of the reason \
         there is no channel: \(reason)

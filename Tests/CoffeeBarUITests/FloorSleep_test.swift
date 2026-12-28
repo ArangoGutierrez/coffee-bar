@@ -1320,7 +1320,8 @@ private func clockTime(_ rig: FloorRig, in seconds: TimeInterval) -> String {
     rig.mac.set(sleepDisabled: true)
     #expect(rig.model.lidHoldLeft == nil)
     _ = await rig.model.afterReadingTheMac(.armed(seconds: 14_400))
-    #expect(rig.model.lidHoldLeft == LidHoldLeft(share: 1, text: "4 hours left, until \(clockTime(rig, in: 14_400))"))
+    #expect(rig.model.lidHoldLeft == LidHoldLeft(
+        share: 1, text: "4 hours left, until \(clockTime(rig, in: 14_400))", short: "4 h"))
 
     rig.clock.advance(4_330)
     rig.model.refresh()

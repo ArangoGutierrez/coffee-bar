@@ -311,7 +311,7 @@ public struct PreferencesView: View {
                             // holds the mapping and
                             // `theArmButtonIsNotDisabledOnTheBuildWhoseTitleOffersACopy`
                             // holds this file's half.
-                            switch helperAvailability.buttonAction {
+                            switch helperAvailability.buttonAction(holdingFor: model.holdInForce) {
                             case .copyCommand(let command):
                                 // ISSUE #142. The title on this build has always
                                 // read "Copy the command instead", and the
@@ -337,7 +337,7 @@ public struct PreferencesView: View {
                                 // copy, so a press with no sentence is a press the
                                 // user cannot tell from a dead control. The line is
                                 // the model's, like every other line here.
-                                Task { await model.askHelper { ServingModel.commandCopiedNote } }
+                                Task { await model.askHelper { ServingModel.commandCopiedNote(holdingFor: model.holdInForce) } }
                             case .arm:
                                 // The availability gate is re-read inside `arm`, so
                                 // a build that cannot register never reaches the OS.
@@ -417,7 +417,7 @@ public struct PreferencesView: View {
                 // The availability sentence always, the outcome only once there
                 // has been one. An empty line would read as "nothing happened",
                 // which is a claim this window cannot make about a root daemon.
-                Text(model.helperLine ?? model.lidHoldEnded ?? helperAvailability.explanation)
+                Text(model.helperLine ?? model.lidHoldEnded ?? helperAvailability.explanation(holdingFor: model.holdInForce))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

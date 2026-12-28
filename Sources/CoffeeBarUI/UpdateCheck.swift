@@ -300,6 +300,14 @@ public enum UpdateCheck {
         static let unreadablePublished = "unreadablePublished"
     }
 
+    /// The same for a stored one that an older version of coffee-bar may have written.
+    ///
+    /// It found the version that runs now, and "newer" is no longer true of that one.
+    static func verdict(of stored: StoredVerdict, running version: String) -> UpdateVerdict {
+        guard case .updateAvailable(let published) = stored else { return verdict(of: stored) }
+        return compare(running: version, published: published)
+    }
+
     /// The verdict a stored one reads as, in this build's words.
     ///
     /// The ONE place a stored form becomes a sentence, called by the check that

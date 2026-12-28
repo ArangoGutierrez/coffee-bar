@@ -2647,7 +2647,7 @@ private final class StubHelperState: PrivilegedHelperStateProviding, @unchecked 
 private let installedElsewhere = "/Volumes/Spare/CoffeeBar.app/Contents/MacOS/coffee-bar-probe"
 
 @MainActor
-@Test func staleHelperPanelPointsToPowerWithoutAnInstallCommand() throws {
+@Test func staleHelperPanelPointsToTheLidPageWithoutAnInstallCommand() throws {
     let model = ServingModel(holder: SpyHolder(),
                              reader: FakeReader(source: .ac, percent: 80),
                              health: fixtureHealth(),
@@ -2656,8 +2656,7 @@ private let installedElsewhere = "/Volumes/Spare/CoffeeBar.app/Contents/MacOS/co
                              settings: FakeSettings())
     model.refresh()
     let line = try #require(model.staleHelperPanelAdvisory)
-    #expect(line.contains("Preferences"))
-    #expect(line.contains("Power"))
+    #expect(model.notices.contains(PanelNotice(id: "helper", line: line, page: .lidClosed)))
     #expect(!line.contains("sudo"))
     #expect(line.count < 120)
 }

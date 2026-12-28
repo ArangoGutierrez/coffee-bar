@@ -178,10 +178,15 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/FloorWarningPanel.swift",
     "Sources/CoffeeBarUI/HookHealthReader.swift",
     "Sources/CoffeeBarUI/LeaseRows.swift",
+    "Sources/CoffeeBarUI/LengthOfTime.swift",
+    "Sources/CoffeeBarUI/LidBlock.swift",
     "Sources/CoffeeBarUI/LidHoldView.swift",
     "Sources/CoffeeBarUI/ListedAppsView.swift",
     "Sources/CoffeeBarUI/MakeRoom.swift",
     "Sources/CoffeeBarUI/MenuBarGlyphs.swift",
+    "Sources/CoffeeBarUI/PanelNotice.swift",
+    "Sources/CoffeeBarUI/PanelSession.swift",
+    "Sources/CoffeeBarUI/PanelStatus.swift",
     "Sources/CoffeeBarUI/PanelView.swift",
     "Sources/CoffeeBarUI/PreferencesView.swift",
     "Sources/CoffeeBarUI/PrivilegedHelperClient.swift",
@@ -190,6 +195,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/QuickStartView.swift",
     "Sources/CoffeeBarUI/RoomOfferView.swift",
     "Sources/CoffeeBarUI/ServingModel.swift",
+    "Sources/CoffeeBarUI/SettingsPage.swift",
     "Sources/CoffeeBarUI/SleepHoldReader.swift",
     "Sources/CoffeeBarUI/SystemSleepRequester.swift",
     "Sources/CoffeeBarUI/TokenDetailsView.swift",
@@ -1642,7 +1648,7 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
         #expect(!surface.contains("InFlight") && !surface.contains("isEnding"))
     }
     #expect(window.components(separatedBy: ".disabled(model.helperIsBusy)").count == 5)
-    #expect(window.contains("Text(model.helperLine??model.lidHoldEnded??helperAvailability.explanation)"))
+    #expect(window.contains("Text(model.helperLine??model.lidHoldEnded??helperAvailability.explanation(holdingFor:model.holdInForce))"))
     // The panel shows the answer only after a click that it knows of.
     #expect(panel.contains("LidHoldSection(model:model,left:left){helperWasAskedHere=true}"))
     for button in ["Button(model.restartLidHoldLabel){", "Button(\"End\"){"] {
@@ -2464,7 +2470,7 @@ private func httpsAddresses(in code: String) -> [String] {
     let code = swiftCodeWithoutComments(try String(contentsOf: panel, encoding: .utf8))
 
     // The last four are how the user sees what an agent asked for, and ends it.
-    for property in ["model.attention", "model.workingSummary", "model.longHolds",
+    for property in ["model.attention", "model.workingSummary", "model.panelSessions",
                      "model.ingestAdvisory", "model.leaseRows", "model.requestsPaused",
                      "model.revokeLease(", "model.allowRequests("] {
         #expect(code.contains(property), """

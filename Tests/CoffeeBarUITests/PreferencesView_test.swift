@@ -1172,7 +1172,7 @@ private func armButtonParts(in code: String) -> (closure: String, disabled: Stri
         promises hours that end within minutes, and a helper of 0.3.x arms and is \
         not heard.
         """)
-    #expect(parts.closure.contains("awaitmodel.askHelper{ServingModel.commandCopiedNote}"), """
+    #expect(parts.closure.contains("awaitmodel.askHelper{ServingModel.commandCopiedNote(holdingFor:model.holdInForce)}"), """
         a copy says nothing, and the window looks the same before and after it.
         """)
     #expect(parts.closure.contains("case.copyCommand(letcommand):"), """

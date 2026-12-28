@@ -1248,8 +1248,8 @@ private func shellSplit(of command: String) throws -> ShellSplit {
     }
     for state in [PrivilegedHelperState.stale, .unverifiable] {
         let line = try #require(ServingModel.staleHelperPanelAdvisory(state: state))
-        #expect(line.contains("Preferences"))
-        #expect(line.contains("Power"))
+        // The way to the page is a button beside it.
+        #expect(!line.contains("Preferences"))
         #expect(!line.contains("sudo"))
         #expect(line.count < 120)
     }

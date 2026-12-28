@@ -613,6 +613,11 @@ private func makeModel(listener: any IngestListening,
 // MARK: - A hold that outlives fifteen minutes of silence
 
 @MainActor
+private func quietHolds(_ model: ServingModel) -> [String] {
+    model.panelSessions.compactMap { row in row.hold.map { "\(row.name): \($0)" } }
+}
+
+@MainActor
 @Test func thePanelSaysWhyAQuietSessionStillHoldsAndUntilWhen() throws {
     let listener = StubListener()
     let clock = TestClock()
@@ -627,16 +632,16 @@ private func makeModel(listener: any IngestListening,
 
     clock.advance(900)
     model.refresh()
-    #expect(model.longHolds.isEmpty)
+    #expect(quietHolds(model).isEmpty)
 
     clock.advance(1)
     model.refresh()
     // Four hours after the event, not after the refresh.
     let end = ClockTime.text(t0.addingTimeInterval(4 * 3600))
-    #expect(model.longHolds == ["claude · coffee-bar: background work, held until \(end)"])
+    #expect(quietHolds(model) == ["claude · coffee-bar: background work, held until \(end)"])
 
     listener.deliver(HookEvent(hookEventName: "SessionEnd", sessionID: "s1"))
-    #expect(model.longHolds.isEmpty, "the line outlived the hold")
+    #expect(quietHolds(model).isEmpty, "the line outlived the hold")
 }
 
 @MainActor
@@ -652,23 +657,23 @@ private func makeModel(listener: any IngestListening,
                                runningBackgroundTasks: 1))
     clock.advance(901)
     model.refresh()
-    #expect(model.longHolds.count == 1, "no line to take away, so nothing below is measured")
+    #expect(quietHolds(model).count == 1, "no line to take away, so nothing below is measured")
 
     model.intent = .stop
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty, "Off holds nothing")
+    #expect(quietHolds(model).isEmpty, "Off holds nothing")
 
     // On holds whatever the session does, and does not end when it does.
     model.intent = .serve
     #expect(model.isServing)
-    #expect(model.longHolds.isEmpty, "the end shown is not the end of this hold")
+    #expect(quietHolds(model).isEmpty, "the end shown is not the end of this hold")
 
     model.intent = .auto
-    #expect(model.longHolds.count == 1)
+    #expect(quietHolds(model).count == 1)
     reader.set(source: .battery, percent: 5)
     model.refresh()
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty, "the battery floor has released the hold")
+    #expect(quietHolds(model).isEmpty, "the battery floor has released the hold")
 }
 
 @MainActor
@@ -681,7 +686,7 @@ private func makeModel(listener: any IngestListening,
     clock.advance(901)
     model.refresh()
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty)
+    #expect(quietHolds(model).isEmpty)
 }
 
 @MainActor
@@ -714,11 +719,11 @@ private func makeModel(listener: any IngestListening,
     clock.advance(901)
     model.refresh()
     let end = ClockTime.text(t0.addingTimeInterval(3600))
-    #expect(model.longHolds == ["claude · coffee-bar: tool call, held until \(end)"])
+    #expect(quietHolds(model) == ["claude · coffee-bar: tool call, held until \(end)"])
 }
 
 @MainActor
-@Test func manyQuietSessionsDoNotFillThePanel() throws {
+@Test func everyQuietSessionHasItsLineUnderItsOwnRow() throws {
     let listener = StubListener()
     let clock = TestClock()
     let model = makeModel(listener: listener, clock: clock)
@@ -734,9 +739,10 @@ private func makeModel(listener: any IngestListening,
                                cwd: "/Users/example/src/a", toolName: "Bash", toolUseID: "a"))
     clock.advance(1000)
     model.refresh()
-    // The longest silence first: that is the one most likely to be dead.
-    #expect(model.longHolds.map { String($0.prefix(10)) }
-            == ["claude · b", "claude · c", "claude · d", "and 2 more"])
+    // The list scrolls, so nobody has to choose three of them.
+    #expect(quietHolds(model).map { String($0.prefix(21)) }
+            == ["claude · a: tool call", "claude · b: tool call", "claude · c: tool call", "claude · d: tool call",
+                "claude · e: tool call"])
 }
 
 @Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {

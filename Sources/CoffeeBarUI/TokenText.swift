@@ -85,6 +85,17 @@ enum TokenText {
             ? "Battery used while working: \(percent(summary.batteryPercent))" : nil
     }
 
+    /// The way from the panel to the page of the tokens.
+    static func foot(today count: Int, isOn: Bool) -> String {
+        (count == 0 ? "No" : short(count)) + (count == 1 ? " token" : " tokens") + " today"
+            + (isOn ? "" : ", not counting")
+    }
+
+    /// What the panel shows of a warning. The page has the rest.
+    static func firstSentence(of warning: String) -> String {
+        warning.range(of: ". ").map { String(warning[..<$0.lowerBound]) + "." } ?? warning
+    }
+
     /// Beside a total, which would look like one that goes on.
     static let switchedOff = "Counting tokens is switched off."
 

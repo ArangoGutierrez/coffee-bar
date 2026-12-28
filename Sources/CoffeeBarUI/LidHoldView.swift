@@ -8,6 +8,8 @@ public struct LidHoldLeft: Equatable, Sendable {
     /// 1 at the start, 0 at the end.
     let share: Double
     let text: String
+    /// Without the end, for a place with no room.
+    let short: String
 }
 
 /// The time left as a bar that empties, with the same in words under it.

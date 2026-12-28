@@ -317,7 +317,7 @@ public struct PanelView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            ForEach(model.longHolds, id: \.self) { line in
+            ForEach(model.panelSessions.compactMap { row in row.hold.map { "\(row.name): \($0)" } }, id: \.self) { line in
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)

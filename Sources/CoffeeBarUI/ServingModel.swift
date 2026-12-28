@@ -183,8 +183,10 @@ public final class ServingModel {
 
     /// Every open session once: who waits, who works, whose turn is over.
     private(set) var sessionRows: [SessionRow] = []
+    /// The same for the eye.
+    private(set) var panelSessions: [PanelSession] = []
 
-    private func count(of group: SessionRow.Group) -> Int { sessionRows.count { $0.group == group } }
+    func count(of group: SessionRow.Group) -> Int { sessionRows.count { $0.group == group } }
 
     /// The sessions that hold the machine awake now, and why.
     ///
@@ -199,16 +201,6 @@ public final class ServingModel {
     var working: [AgentSession] {
         holds.filter { $0.reason != .permissionPrompt }.map(\.session)
     }
-
-    /// One line for each session that has held the Mac awake through more than
-    /// fifteen minutes of silence: why, and until when.
-    ///
-    /// The count above cannot tell a build from an agent that died, and a hold
-    /// can now last for hours without news. A person who sees the line can.
-    ///
-    /// Empty unless Auto holds the Mac for them: Off and the battery floor hold
-    /// nothing, and On does not end when a session does.
-    private(set) var longHolds: [String] = []
 
     /// The repeating refresh installed by `startMonitoring`.
     ///
@@ -372,6 +364,15 @@ public final class ServingModel {
     /// that the new ones work.
     private var needNewSession: Set<AgentTool> = []
 
+    func setUp(of tool: AgentTool) -> AgentSetUp {
+        var setUp = setUps[tool] ?? AgentSetUp()
+        setUp.isBroken = broken.contains(tool)
+        return setUp
+    }
+
+    /// Whether anything came from it since the app started, or since its set-up changed.
+    func isHeard(_ tool: AgentTool) -> Bool { heard.contains(tool) }
+
     /// Reads how each tool is connected, and forgets what came through a set-up that
     /// is gone.
     private func readSetUps() {
@@ -394,10 +395,8 @@ public final class ServingModel {
                    zone: TimeZone = .autoupdatingCurrent) -> [AgentRow] {
         let path = folder.flatMap(ControlSnippet.lastingPath(ofCommandIn:))
         return AgentTool.hookTools.map { tool in
-            var setUp = setUps[tool] ?? AgentSetUp()
-            setUp.isBroken = broken.contains(tool)
             return AgentRow(tool, AgentState(
-                setUp: setUp, isHeard: heard.contains(tool),
+                setUp: setUp(of: tool), isHeard: isHeard(tool),
                 count: tokens?.state(of: tool, now: now, zone: zone) ?? .unknown,
                 hasCounts: tokens?.hasCounts(of: tool) ?? false,
                 command: path.flatMap { ControlSnippet.pluginLine(for: tool, command: $0, home: home) }))
@@ -850,12 +849,12 @@ public final class ServingModel {
         }
     }
 
-    /// A short fault for the panel; Preferences contains the recovery steps.
+    /// A short fault for the panel. The page about the lid has the steps.
     nonisolated public static func staleHelperPanelAdvisory(state: PrivilegedHelperState) -> String? {
         switch state {
         case .current, .notInstalled: return nil
-        case .stale: return "The installed probe is out of date. See Preferences → Power."
-        case .unverifiable: return "The installed probe cannot be verified. See Preferences → Power."
+        case .stale: return "The installed probe is out of date."
+        case .unverifiable: return "The installed probe cannot be verified."
         }
     }
 
@@ -944,9 +943,10 @@ public final class ServingModel {
     /// Built ON `lidClosedCommand` and not beside it, for the reason
     /// `lidClosedCommand(holdingFor:)` gives: two spellings of one command line
     /// drift, and this one is quoted for a root shell.
-    nonisolated public static let commandCopiedNote =
-        "\(lidClosedCommand) is on the clipboard. Paste it into Terminal and "
+    nonisolated public static func commandCopiedNote(holdingFor seconds: Int) -> String {
+        "\(lidClosedCommand(holdingFor: seconds)) is on the clipboard. Paste it into Terminal and "
         + "run it there: coffee-bar never elevates its own privilege."
+    }
 
     /// The same command, carrying the hold the user chose (issue #74).
     ///
@@ -1489,30 +1489,6 @@ public final class ServingModel {
         return working.count == 1 ? "1 session working" : "\(working.count) sessions working"
     }
 
-    /// The lines `longHolds` shows, longest silence first, because that session is
-    /// the likeliest to be dead. Three at most: this is a 260 pt panel.
-    private static func lines(for holds: [SessionHold], at date: Date,
-                              quietAfter limit: TimeInterval) -> [String] {
-        let quiet = holds.filter { $0.silentFor > limit }.sorted { $0.silentFor > $1.silentFor }
-        let names = SessionLabel.rowNames(for: quiet.map(\.session))
-        var lines = quiet.prefix(3).map { hold in
-            let name = names[hold.session.id] ?? hold.session.sessionID
-            let end = ClockTime.text(date.addingTimeInterval(hold.remaining))
-            return "\(name): \(words(for: hold.reason)), held until \(end)"
-        }
-        if quiet.count > lines.count { lines.append("and \(quiet.count - lines.count) more") }
-        return lines
-    }
-
-    private static func words(for reason: SessionHold.Reason) -> String {
-        switch reason {
-        case .working: return "working"
-        case .toolCall: return "tool call"
-        case .backgroundWork: return "background work"
-        case .permissionPrompt: return "permission prompt"
-        }
-    }
-
     /// What the ingest socket's read route answers with (issue #9).
     ///
     /// **Derived at the moment of the read, from the properties the panel
@@ -1556,7 +1532,7 @@ public final class ServingModel {
     }
 
     /// Why the Mac is held, or why it is not, from the newest decision.
-    private var cause: IngestStatus.Cause {
+    var cause: IngestStatus.Cause {
         if isServing {
             if intent == .serve { return .on }
             // A prompt that nobody has answered holds too, for a while. A request
@@ -1570,6 +1546,21 @@ public final class ServingModel {
         }
         if intent == .stop { return .off }
         return desired?.idleSleepAssertion == true ? .notHeld : .nothingToDo
+    }
+
+    /// Whether the screen is held too.
+    var holdsScreen: Bool { isServing && desired?.displaySleepAssertion == true }
+
+    private func drawSessions(at date: Date) {
+        // Off and the battery floor hold nothing, and On does not end when a session does.
+        let holdEnds = isServing && controller.intent == .auto
+        let names = SessionLabel.rowNames(for: sessionRows.map(\.session))
+        let drawn = sessionRows.map { row in
+            let quiet = row.hold.flatMap { holdEnds && $0.silentFor > policy.workingTimeout ? $0 : nil }
+            return PanelSession(row, name: names[row.id] ?? row.session.sessionID, now: date,
+                                hold: quiet?.line(at: date))
+        }
+        if drawn != panelSessions { panelSessions = drawn }
     }
 
     // MARK: - What agents ask for
@@ -1680,7 +1671,8 @@ public final class ServingModel {
                 machine: any MachineReading = SystemMachine(),
                 bootSession: @escaping @Sendable () -> String? = { SystemBootTime.currentSessionID() },
                 updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
-                loginItem: any LoginItemInstalling = LoginItemInstaller()) {
+                loginItem: any LoginItemInstalling = LoginItemInstaller(),
+                version: String = AppVersion.display(from: Bundle.main.infoDictionary)) {
         self.holder = holder
         self.reader = reader
         self.floorSleep = floorSleep
@@ -1801,7 +1793,7 @@ public final class ServingModel {
         // claims neither "never checked" nor "up to date".
         self.updateVerdict = settings.stringArray(forKey: SettingsKey.lastUpdateVerdict)
             .flatMap(UpdateCheck.storedVerdict(from:))
-            .map(UpdateCheck.verdict(of:))
+            .map { UpdateCheck.verdict(of: $0, running: version) }
         // Read once, here, for the reason above, and `?? false` is the whole of
         // issue #48's posture: a key nobody wrote is a user who never asked, and
         // nothing is installed for them.
@@ -2074,6 +2066,13 @@ public final class ServingModel {
     /// on this one.
     public var holdReadout: String {
         Self.holdLabel(for: holdInForce)
+    }
+
+    /// What the menu "How long" offers. A stored time that is none of the usual ones is in
+    /// it, so that opening the page changes no choice.
+    var holdChoices: [Int] {
+        let usual = [1_800, 3_600, 7_200, 14_400, 28_800, 43_200, 86_400]
+        return usual.contains(holdInForce) ? usual : (usual + [holdInForce]).sorted()
     }
 
     /// `seconds` as a phrase a person reads.
@@ -2382,6 +2381,15 @@ public final class ServingModel {
         + floorSleepRule
 
     /// The label on the exit that records the page as shown.
+    /// What holds without a question. Whoever updates sees the first run too, so it
+    /// names the settings in force and not the defaults.
+    var floorSentence: String {
+        "On battery, coffee-bar stops at \(floorReadout)"
+            + (sleepsAtFloor ? " and then puts an idle Mac to sleep, after a warning" : "") + ". "
+            + (holdDisplayAwake ? "The screen stays on while the Mac is kept awake" : "The screen may sleep") + ". "
+            + "Change this in Settings, under \(SettingsPage.power.title)."
+    }
+
     static let quickStartFinishLabel = "Done"
 
     /// The label on the exit that records nothing.
@@ -2495,6 +2503,18 @@ public final class ServingModel {
     /// What is left of a lid hold that this app armed. `nil` while there is none.
     public private(set) var lidHoldLeft: LidHoldLeft?
 
+    /// Whether sleep is switched off for the whole Mac, by whomever. `nil` when macOS does
+    /// not say.
+    public private(set) var sleepIsOff: Bool?
+
+    private func readSleep() {
+        let isOff = machine.sleepDisabled()
+        if isOff != sleepIsOff { sleepIsOff = isOff }
+    }
+
+    /// The page that the settings window shows. Whoever opens the window sets it first.
+    var settingsPage = SettingsPage.general
+
     /// What the last click that asked the helper came to. In the model and not in a view,
     /// because the panel and the window both ask, and an open window went on saying
     /// "armed" after the panel had ended the mode. `nil` once there is newer news.
@@ -2540,6 +2560,7 @@ public final class ServingModel {
 
     private func lidHoldDeadlineChanged() {
         guard !helperIsBusy else { return }
+        readSleep()
         settings.setLidHold(lidHoldDeadline.map { ($0, lidHoldSeconds) }, inBoot: bootSession())
         showLidHoldLeft()
     }
@@ -2556,15 +2577,15 @@ public final class ServingModel {
         lidHoldLeft = LidHoldLeft(
             share: min(1, left / TimeInterval(lidHoldSeconds)),
             text: "\(Self.holdLabel(for: minutes * 60)) left, "
-                + "until \(ClockTime.text(now().addingTimeInterval(left)))")
+                + "until \(ClockTime.text(now().addingTimeInterval(left)))",
+            short: LengthOfTime.short(minutes * 60))
     }
 
     /// The label of the control that ends a running hold and starts it again. It names the
     /// time, because the slider that sets it is in another window than the panel, and in
     /// short, because the panel is narrow.
     var restartLidHoldLabel: String {
-        let parts = [(holdInForce / 3_600, "h"), (holdInForce % 3_600 / 60, "min")].filter { $0.0 > 0 }
-        return "Start again (\(parts.map { "\($0.0) \($0.1)" }.joined(separator: " ")))"
+        "Start again (\(LengthOfTime.short(holdInForce)))"
     }
 
     /// Starts lid-closed mode when it can last, and answers with the line to show.
@@ -2693,7 +2714,7 @@ public final class ServingModel {
         + "when the battery runs low or cannot be read, when the Mac gets too hot, and when somebody turns "
         + "sleep on again."
 
-    private nonisolated static let turnSleepOn = "To turn sleep on again: sudo pmset -a disablesleep 0"
+    nonisolated static let turnSleepOn = "To turn sleep on again: sudo pmset -a disablesleep 0"
 
     /// `reason` with one full stop. The helper and macOS do not agree on whether
     /// they send one.
@@ -2899,6 +2920,12 @@ public final class ServingModel {
     }
 
     /// When the window says that was.
+    /// The version that is out and newer than this one, where a check has found one.
+    var newerVersion: String? {
+        guard case .updateAvailable(let version) = updateVerdict else { return nil }
+        return version
+    }
+
     public var lastUpdateCheckLine: String { UpdateCheck.lastCheckLine(lastUpdateCheck) }
 
     /// Looks for a newer published version, whatever the interval says.
@@ -3049,6 +3076,7 @@ public final class ServingModel {
             storedLidHoldIsOver = false
             lidHoldDeadlineChanged()
         }
+        readSleep()
         showLidHoldLeft()
         dropLinesThatAreNoLongerTrue()
         reading = reader.read()
@@ -3171,9 +3199,7 @@ public final class ServingModel {
             holder.release()
             isServing = false
         }
-        // Only under Auto does the hold end when these say it does.
-        longHolds = isServing && controller.intent == .auto
-            ? Self.lines(for: holds, at: moment.date, quietAfter: policy.workingTimeout) : []
+        drawSessions(at: moment.date)
 
         // Process demotion, AFTER the assertion is reconciled. The two are
         // independent — the trigger below weighs neither `intent` nor the

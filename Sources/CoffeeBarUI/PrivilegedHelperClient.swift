@@ -84,12 +84,15 @@ public enum HelperAvailability: Equatable, Sendable {
     /// `register()`, which re-reads `availability()`, so the OS-facing path
     /// stays closed to a build that cannot register even if a view ever routed
     /// a press into it by mistake.
-    public var buttonAction: HelperButtonAction {
+    ///
+    /// The command carries the chosen time. Without it the helper takes its own 8 hours,
+    /// whatever the window says.
+    public func buttonAction(holdingFor seconds: Int) -> HelperButtonAction {
         switch self {
         case .registrable:
             return .arm
         case .unavailable:
-            return .copyCommand(ServingModel.lidClosedCommand)
+            return .copyCommand(ServingModel.lidClosedCommand(holdingFor: seconds))
         }
     }
 
@@ -112,7 +115,7 @@ public enum HelperAvailability: Equatable, Sendable {
     /// this one sets an expectation before the click, that one gives directions
     /// after a failed one, and two spellings of one instruction drift apart.
     /// `theRegistrableCasePromisesNoPromptMacOSDoesNotShow` holds the sentence.
-    public var explanation: String {
+    public func explanation(holdingFor seconds: Int) -> String {
         switch self {
         case .registrable:
             return "coffee-bar can install the privileged helper for you. "
@@ -121,7 +124,7 @@ public enum HelperAvailability: Equatable, Sendable {
             return "This build is not signed by coffee-bar's developer, so it "
                 + "cannot install a privileged helper. Lid-closed mode still "
                 + "works the way it always has: run "
-                + "\(ServingModel.lidClosedCommand) yourself."
+                + "\(ServingModel.lidClosedCommand(holdingFor: seconds)) yourself."
         }
     }
 }
@@ -711,7 +714,8 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// further out because it opens with `if let refusal = register()`.
     public func register() -> HelperArmOutcome? {
         guard availability() == .registrable else {
-            return .refused(HelperAvailability.unavailable.explanation)
+            return .refused(HelperAvailability.unavailable.explanation(
+                holdingFor: ProbeVerb.defaultTTLSeconds))
         }
         return Self.outcome(ofRegistering:
             SMAppService.daemon(plistName: PrivilegedHelperIdentity.daemonPlistName))
@@ -932,7 +936,8 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// long-lived thing to attack.
     public func revert() async -> HelperRevertOutcome {
         guard availability() == .registrable else {
-            return .refused(HelperAvailability.unavailable.explanation)
+            return .refused(HelperAvailability.unavailable.explanation(
+                holdingFor: ProbeVerb.defaultTTLSeconds))
         }
         return await Self.revert(over: PrivilegedHelperChannel())
     }

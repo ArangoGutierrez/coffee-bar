@@ -84,14 +84,14 @@ import CoffeeBarPower
     // Named bug: the Homebrew build shows a disabled button and no explanation,
     // and a user concludes the feature is broken rather than that this build
     // takes the other route.
-    let sentence = HelperAvailability.unavailable.explanation
+    let sentence = HelperAvailability.unavailable.explanation(holdingFor: 7_200)
     #expect(sentence.contains("sudo"))
     #expect(sentence.contains(ProbeVerb.arm.rawValue))
     #expect(!sentence.isEmpty)
 
     // And the registrable case must NOT print a command: that is the whole
     // point of the button.
-    #expect(!HelperAvailability.registrable.explanation.contains("sudo"))
+    #expect(!HelperAvailability.registrable.explanation(holdingFor: 7_200).contains("sudo"))
 }
 
 @Test func theRegistrableCasePromisesNoPromptMacOSDoesNotShow() throws {
@@ -112,7 +112,7 @@ import CoffeeBarPower
     // Written out rather than compared against the enum's own property:
     // comparing the implementation against itself is an assertion that cannot
     // fail. This literal IS the contract.
-    #expect(HelperAvailability.registrable.explanation == """
+    #expect(HelperAvailability.registrable.explanation(holdingFor: 7_200) == """
         coffee-bar can install the privileged helper for you. macOS will not \
         run it until you approve it in System Settings yourself.
         """)
@@ -121,9 +121,9 @@ import CoffeeBarPower
     // above: a later maintainer who loosens `==` to a `contains` still cannot
     // ship the exact promise that caused this. It names the literal rather than
     // describing it, so the failure message is the sentence a reader recognises.
-    #expect(!HelperAvailability.registrable.explanation.contains("ask you to approve"), """
+    #expect(!HelperAvailability.registrable.explanation(holdingFor: 7_200).contains("ask you to approve"), """
         the button again promises an approval prompt macOS does not show: \
-        \(HelperAvailability.registrable.explanation)
+        \(HelperAvailability.registrable.explanation(holdingFor: 7_200))
         """)
 }
 
@@ -548,8 +548,8 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // rendered AppKit text, so a `switch` written in a `View` is a decision no
     // check reads. `theArmButtonIsNotDisabledOnTheBuildWhoseTitleOffersACopy`
     // holds the view half.
-    #expect(HelperAvailability.unavailable.buttonAction
-            == .copyCommand(ServingModel.lidClosedCommand), """
+    #expect(HelperAvailability.unavailable.buttonAction(holdingFor: 7_200)
+            == .copyCommand(ServingModel.lidClosedCommand(holdingFor: 7_200)), """
         the unavailable build's button does not copy \
         "\(ServingModel.lidClosedCommand)", which is the one action its title \
         promises and the only route this build has to lid-closed mode
@@ -558,7 +558,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // The OTHER half, and it is what keeps the fix from being a widening.
     // Turning both cases into a copy satisfies the assertion above and deletes
     // the button issue #71 exists for, on the one build that can use it.
-    #expect(HelperAvailability.registrable.buttonAction == .arm, """
+    #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200) == .arm, """
         the signed build's button no longer arms through the helper, so the \
         control issue #71 added does nothing on the only build that can register
         """)
@@ -566,6 +566,6 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // The two builds must not agree. A `buttonAction` that ignored `self` would
     // satisfy either assertion alone on some future rewrite, which is how this
     // defect survives a check written the obvious way.
-    #expect(HelperAvailability.registrable.buttonAction
-            != HelperAvailability.unavailable.buttonAction)
+    #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200)
+            != HelperAvailability.unavailable.buttonAction(holdingFor: 7_200))
 }

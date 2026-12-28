@@ -1,0 +1,95 @@
+// Copyright 2026 Carlos Eduardo Arango Gutierrez
+// SPDX-License-Identifier: Apache-2.0
+
+import CoffeeBarCore
+import CoffeeBarPower
+import Foundation
+import Testing
+@testable import CoffeeBarUI
+
+private let off = "Off. The Mac sleeps when you close the lid."
+private let sleepIsOff = "Sleep is switched off on this Mac. It stays awake with the lid closed."
+private let unread = "coffee-bar cannot read whether sleep is switched off on this Mac."
+private let approval = """
+    coffee-bar can install the privileged helper for you. macOS will not run it until you approve it in System \
+    Settings yourself.
+    """
+private let command = """
+    This build is not signed by coffee-bar's developer, so it cannot install a privileged helper. Lid-closed mode \
+    still works the way it always has: run sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200 yourself.
+    """
+
+// MARK: - The table in section 4.1 of the windows design
+
+@MainActor
+@Test(arguments: [
+    (Bool?.some(true), true, HelperAvailability.registrable,
+     LidBlock(headline: sleepIsOff, explanation: nil, primary: nil, canEnd: true)),
+    (true, false, .registrable,
+     LidBlock(headline: sleepIsOff, explanation: "To turn sleep on again: sudo pmset -a disablesleep 0",
+              primary: nil, canEnd: false)),
+    (true, false, .unavailable,
+     LidBlock(headline: sleepIsOff, explanation: "To turn sleep on again: sudo pmset -a disablesleep 0",
+              primary: nil, canEnd: false)),
+    (false, true, .registrable, LidBlock(headline: off, explanation: nil, primary: .arm, canEnd: false)),
+    (false, false, .registrable, LidBlock(headline: off, explanation: approval, primary: .arm, canEnd: false)),
+    (false, false, .unavailable,
+     LidBlock(headline: off, explanation: command,
+              primary: .copyCommand("sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200"),
+              canEnd: false)),
+    (nil, true, .registrable, LidBlock(headline: unread, explanation: nil, primary: .arm, canEnd: true)),
+    (nil, false, .registrable, LidBlock(headline: unread, explanation: approval, primary: .arm, canEnd: false)),
+    (nil, false, .unavailable,
+     LidBlock(headline: unread, explanation: command,
+              primary: .copyCommand("sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200"),
+              canEnd: false)),
+])
+func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, availability: HelperAvailability,
+                                                 expected: LidBlock) {
+    let bench = WindowBench()
+    bench.mac.sleepIsOff = isOff
+    bench.mac.hasHelper = hasHelper
+    bench.model.lidClosedHoldSeconds = 7_200
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(availability) == expected)
+}
+
+@MainActor
+@Test func aHoldWithAKnownEndCanStartAgainAndEnd() async {
+    let bench = WindowBench()
+    await bench.arm(for: 10_080)
+    #expect(bench.model.lidBlock(.registrable)
+            == LidBlock(headline: "On", explanation: nil, primary: .restart, canEnd: true))
+    // Beside "Lid closed" in the sidebar.
+    #expect(bench.model.lidHoldLeft?.short == "2 h 48 min")
+}
+
+// MARK: - The command of a build without the helper
+
+@Test func theCopiedCommandHoldsForTheChosenTime() {
+    // Named bug this catches: "How long" says 2 hours and the command that is copied has
+    // no time in it, so the helper takes its own 8.
+    #expect(HelperAvailability.unavailable.buttonAction(holdingFor: 7_200)
+            == .copyCommand("sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200"))
+    #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200) == .arm)
+    #expect(ServingModel.commandCopiedNote(holdingFor: 7_200) == """
+        sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200 is on the clipboard. Paste it into \
+        Terminal and run it there: coffee-bar never elevates its own privilege.
+        """)
+}
+
+// MARK: - How long
+
+@MainActor
+@Test(arguments: [(14_400, [1_800, 3_600, 7_200, 14_400, 28_800, 43_200, 86_400]),
+                  (16_200, [1_800, 3_600, 7_200, 14_400, 16_200, 28_800, 43_200, 86_400]),
+                  // Out of the range, so what is in force is its end.
+                  (400_000, [1_800, 3_600, 7_200, 14_400, 28_800, 43_200, 86_400])])
+func theMenuOffersTheUsualTimesAndTheOneThatIsStored(stored: Int, offered: [Int]) {
+    let settings = TokenMemorySettings()
+    settings.setInteger(stored, forKey: SettingsKey.lidClosedHoldSeconds)
+    let bench = WindowBench(settings: settings)
+    #expect(bench.model.holdChoices == offered)
+    #expect(offered.contains(bench.model.holdInForce))
+    #expect(settings.integer(forKey: SettingsKey.lidClosedHoldSeconds) == stored, "looking changed the setting")
+}

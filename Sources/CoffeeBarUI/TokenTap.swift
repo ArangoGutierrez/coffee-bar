@@ -282,6 +282,11 @@ public final class TokenTap {
         ledger.summary(of: today.adding(1 - period.length)...today)
     }
 
+    /// The line in the foot of the panel. `nil` while nothing was ever counted.
+    var foot: String? {
+        isEmpty ? nil : TokenText.foot(today: summary(of: .today).total, isOn: isOn)
+    }
+
     func exportCSV() -> String { ledger.csv }
 
     /// What went wrong and is still wrong, the worst first.
