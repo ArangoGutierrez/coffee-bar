@@ -98,8 +98,12 @@ public enum HookSnippet {
             ? flat(events: events, command: command)
             : nested(events: events, command: command)
 
+        var file: [String: Any] = ["hooks": entries]
+        // Cursor's file names its version beside the hooks, as the recorded one does.
+        if isFlat(tool) { file["version"] = 1 }
+
         guard let data = try? JSONSerialization.data(
-            withJSONObject: ["hooks": entries],
+            withJSONObject: file,
             options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         ) else { return nil }
         return String(decoding: data, as: UTF8.self)

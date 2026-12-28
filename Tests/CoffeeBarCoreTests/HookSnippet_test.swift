@@ -197,13 +197,15 @@ func theNestedShapePutsTheCommandUnderAnInnerHooksArray(_ tool: AgentTool) throw
 // MARK: - What the user actually pastes
 
 @Test(arguments: AgentTool.hookTools)
-func theSnippetIsValidJSONWithNothingBesideTheHooksObject(_ tool: AgentTool) throws {
+func theSnippetIsValidJSONWithOnlyWhatItsFileNeedsBesideTheHooks(_ tool: AgentTool) throws {
     // The button writes this to the pasteboard and the user merges it by hand.
-    // Anything at the root beside `hooks` would be pasted into a settings file
-    // that never asked for it.
+    // Anything else at the root would be pasted into a settings file that never
+    // asked for it. The recorded file of Cursor names its version, and whoever has
+    // none yet starts with this one.
     let root = try snippetObject(tool)
-    #expect(Set(root.keys) == ["hooks"],
-            "\(tool) snippet's root carries \(root.keys.sorted()); only `hooks` belongs in a fragment")
+    #expect(Set(root.keys) == (tool == .cursor ? ["hooks", "version"] : ["hooks"]),
+            "\(tool) snippet's root carries \(root.keys.sorted())")
+    #expect(root["version"] as? Int == (tool == .cursor ? 1 : nil))
 }
 
 @Test(arguments: AgentTool.hookTools)
