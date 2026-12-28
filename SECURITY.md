@@ -369,20 +369,28 @@ nothing about you or this Mac. What other programs wrote about their requests is
 quoted and named as theirs in the answer of `power_status`. That makes it harder and
 not impossible for one agent to mislead another through a reason.
 
-**The Claude Code plugin is text and one short script.** You install it with a command
-of Claude Code. Preferences shows you that command, and coffee-bar never runs it. The
-plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
+**The plugin is text, one short script and one short module.** You install it with a
+command of Claude Code or Codex. Preferences shows you that command, and coffee-bar
+never runs it. The plugin's hooks and its MCP server run `plugin/scripts/coffeebar`, which looks for the
 app in four fixed folders and becomes the `coffeebar` command in it. `/Applications`
 comes first and the `Applications` folder in your home last, because any program you run
 may write to that one. The script downloads nothing, and without the app it does nothing.
 
-The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Claude Code shows
+The module, `plugin/hooks/register.js`, is for Claude Code alone, which loads it into
+itself and does not put it in a sandbox. After each request to the model it passes on
+the name of the model, four counts, the session, its folder, and whether a subagent
+asked. The answer of the model is within its reach, and it does not read it: a test
+runs the module and fails if it does. It has 37 lines and starts nothing but the script.
+Codex loads no module. It runs none of the plugin's hooks until you have trusted them.
+
+The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Your agent tool shows
 the model its description in every session and the rest when the model asks for it. It
 says when to call the three tools, what to do when memory or battery is short, and not
 to keep the Mac awake in another way. It is the same for everybody. The plugin asks for
-no permission: Claude Code still asks you before a tool runs, unless you have told it
-otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
-`~/.claude/settings.json`.
+no permission: your agent tool still asks you before a tool runs, unless you have told
+it otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
+`~/.claude/settings.json`, and for Codex from whether the folder
+`~/.codex/plugins/cache/coffee-bar/coffee-bar` exists.
 
 Four commitments bound the channels to read and to ask, and each one is a property of
 the code rather than of how it is currently called:

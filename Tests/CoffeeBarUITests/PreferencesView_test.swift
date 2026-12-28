@@ -717,6 +717,11 @@ private func copyButtonLabel(in body: String) throws -> String {
     // and the install page is what a downloader reads, and #66 names both.
     for page in ["docs/QUICKSTART.md", "site/install.html"] {
         let text = try String(contentsOf: packageRoot.appending(path: page), encoding: .utf8)
+        for name in ["Your agents", "Set up by hand"] {
+            #expect(code.contains("\"\(name)\"") && text.contains(name), """
+                \(page) and the window do not both say "\(name)", which is where the button is.
+                """)
+        }
         #expect(text.contains(label), """
             \(page) never names "\(label)", the button Preferences offers \
             beside each agent tool's settings file. The page therefore teaches \

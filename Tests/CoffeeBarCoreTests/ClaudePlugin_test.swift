@@ -195,6 +195,27 @@ private final class Places {
     }
 }
 
+@Test func theQuickStartHasTheLineForCodexAndTheTrustItNeeds() throws {
+    let page = try String(contentsOf: repository.appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
+    let line = try #require(ControlSnippet.pluginLine(
+        for: .codex, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+    #expect(page.contains("```bash\n\(line)\n```"))
+    // Without it Codex runs none of the hooks, and nothing says so here.
+    #expect(page.contains("type `/hooks`, and trust those of coffee-bar"))
+    #expect(page.contains("`codex plugin marketplace upgrade`"))
+    #expect(page.contains("`codex plugin remove \(ControlSnippet.pluginID)`"))
+}
+
+/// The user chose the plugins with this gap known. Whoever comes later learns of
+/// it from the page, and with what was measured.
+@Test(arguments: ["docs/QUICKSTART.md", "docs/ACCEPTED-RISKS.md"])
+func thePagesSayWhatThePluginDoesNotCount(page: String) throws {
+    let text = try String(contentsOf: repository.appending(path: page), encoding: .utf8)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    #expect(text.contains("32,556 of 94,032"), "\(page)")
+    #expect(text.contains("66,452 of 128,271"), "\(page)")
+}
+
 @Test func codexGetsALineOfItsOwnAndCursorNone() {
     let app = "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar"
     #expect(ControlSnippet.pluginLine(for: .codex, command: app, home: "/Users/a")

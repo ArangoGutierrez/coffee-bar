@@ -1,19 +1,17 @@
 # Quick start
 
-Three steps: install it, wire the hooks, check it is listening.
+Three steps: install it, connect your agents, check it is listening.
 
 coffee-bar learns what your agent sessions are doing from agent hooks and from
 nothing else: it never polls them, and of the process of a session it only notices
-that it has ended. It never writes your settings file for you. Until you add the
-hooks, the app runs but no session event reaches it. It looks at what else runs only
+that it has ended. It never writes your settings file for you. Until you connect an
+agent, the app runs but no session event reaches it. It looks at what else runs only
 if you list apps that may [make room for an agent](#optional-make-room-for-the-agents),
 and once at its start if an earlier version left a socket behind, to see whether
 somebody still uses it.
 
-This page wires Claude Code, which is the agent it documents. Codex and Cursor
-have adapters in the code and no documented wiring yet. The `coffeebar hook`
-command below posts to their endpoints, but their own configuration files are a
-different shape from Claude Code's and this page documents neither.
+Claude Code and Codex take one command each. Cursor takes a block of hooks that you
+paste.
 
 ## 1. Install
 
@@ -30,8 +28,8 @@ than from the button. To build that source yourself, see
 
 This page describes `main`, which is on its way to v0.4.0. With v0.3.1, follow
 [the quick start of v0.3.1](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/docs/QUICKSTART.md)
-and paste the hooks by hand. The plugin below does nothing with that version, and
-takes no notice of it: with the plugin alone, Auto would never hold the Mac.
+and paste the hooks by hand. The plugins below do nothing with that version, and
+take no notice of it: with a plugin alone, Auto would never hold the Mac.
 
 The install through Homebrew is:
 
@@ -47,9 +45,19 @@ one-argument command.
 Homebrew formulae do not write to `/Applications`, so the app lands in the
 Homebrew prefix and the install prints the one command that links it there.
 
-## 2. Wire the Claude Code hooks
+## 2. Connect your agents
 
-**One command does it.** The plugin brings the hooks, so there is nothing to paste.
+**One command for each agent.** The app shows them at its first start, and later as the
+first section of Preferences, **Your agents**. Each row says how it stands with that
+agent and what to do next, and has a button that copies the command. You run it:
+coffee-bar writes to no settings file.
+
+The plugin brings the hooks, so there is nothing to paste. It also
+[counts the tokens](#count-tokens) and brings [the tools](#let-an-agent-ask) with which
+an agent can ask for the Mac, and a short text that tells it when to use them.
+
+### Claude Code
+
 Run this in a terminal and start a new session:
 
 ```bash
@@ -61,13 +69,13 @@ in `Applications`, in that of the Mac or in your own, or where Homebrew puts it.
 the app its hooks do nothing and say nothing. The panel tells you when the plugin is on
 and does not find the app.
 
-- It also brings [the tools](#let-an-agent-ask) with which Claude can ask for the
-  Mac, and a short text that tells it when to use them.
 - Its hooks run [`coffeebar hook`](#alternative-wire-it-with-coffeebar-hook), so a
   session ends when its process does.
 - Everything it runs is in the folder
   [`plugin`](https://github.com/ArangoGutierrez/coffee-bar/tree/main/plugin): one
-  short shell script that finds the app and starts `coffeebar`.
+  short shell script that finds the app and starts `coffeebar`, and `hooks/register.js`,
+  37 lines that run inside Claude Code and hand over what each request to the model
+  cost. They can be read in a minute.
 - If you pasted the hooks by hand before, take them out. Both together still count
   every event once, and start two programs for each. If you ran `claude mcp add`,
   run `claude mcp remove coffee-bar`, or Claude has every tool twice.
@@ -78,13 +86,38 @@ and does not find the app.
 - After an update of the app, run `claude plugin update coffee-bar@coffee-bar`. To
   take the plugin out, run `claude plugin uninstall coffee-bar@coffee-bar`.
 
+### Codex
+
+Run this in a terminal:
+
+```bash
+codex plugin marketplace add ArangoGutierrez/coffee-bar && codex plugin add coffee-bar@coffee-bar
+```
+
+Then start a new session, type `/hooks`, and trust those of coffee-bar. Codex runs no
+hook that you have not trusted, so nothing arrives before that. It was checked with
+Codex 0.180.0.
+
+- If you pasted the hooks into `~/.codex/hooks.json` before, take them out.
+- After an update of the app, run `codex plugin marketplace upgrade`. Codex may ask you
+  to trust the hooks again, because a script of the plugin has changed.
+- To take the plugin out, run `codex plugin remove coffee-bar@coffee-bar`.
+
+### Cursor
+
+There is no plugin for Cursor. **Copy hooks** beside it copies the block for
+`~/.cursor/hooks.json`. Cursor keeps the Mac awake then, and does not report its tokens
+on this Mac.
+
 ### Or copy the hooks into your settings
 
 **Let coffee-bar write the entries for you.** Open Preferences… from the foot of
-the panel, or press ⌘, while coffee-bar is frontmost. Under **Agent tools** each
-settings file is listed with a **Copy hook snippet** button beside it. Click the
-one next to `~/.claude/settings.json` and the whole block is on your pasteboard,
-ready to merge into the file.
+the panel, or press ⌘, while coffee-bar is frontmost. Below **Your agents**, open
+**Set up by hand**. Each settings file is listed there with a **Copy hook snippet**
+button beside it. Click the one next to `~/.claude/settings.json` and the whole block
+is on your pasteboard, ready to merge into the file.
+
+The hooks of Claude Code alone count no tokens. Those of Codex do.
 
 Prefer that button to the block printed below, and not only because it saves
 typing. It is generated from `HookHealth.requiredEvents(for:)` — the same
@@ -325,10 +358,8 @@ than trusting these.
 **What has been exercised, and what has not.** All three `--tool` values were
 run end to end against a real ingest socket, each with its own recorded payload,
 and each arrived under its own origin. Only the Claude Code wiring on this page
-was exercised as an agent CONFIGURATION. Codex keeps its hooks in
-`~/.codex/hooks.json`, and Cursor keeps its own in `~/.cursor/hooks.json` under a
-flatter nesting. Neither has been wired and run here, so no recipe for either is
-printed.
+and the Codex plugin were exercised as an agent CONFIGURATION. Cursor keeps its hooks
+in `~/.cursor/hooks.json` under a flatter nesting, and that has not been run here.
 
 ## 3. Check it is listening
 
@@ -404,9 +435,8 @@ starts something large.
 
 ### Give your agent the tools
 
-The [plugin](#2-wire-the-claude-code-hooks) brings them to Claude Code. Without it,
-Preferences has the lines under **Requests from agents**, with the path of your
-copy. For Claude Code it is one command:
+The [plugin](#2-connect-your-agents) brings them to Claude Code and Codex. Without it,
+Preferences has the lines under **Set up by hand**, with the path of your copy. For Claude Code it is one command:
 
 ```bash
 claude mcp add --scope user coffee-bar -- /Applications/CoffeeBar.app/Contents/MacOS/coffeebar mcp
@@ -421,8 +451,8 @@ Codex takes a table in `~/.codex/config.toml`, and Cursor an entry in
 | `release` | Ends such a request as soon as the work is done |
 | `power_status` | Says what holds the Mac and why, how much battery is left, what the lid does, and whether there is room for heavy work or the Mac is already busy, hot or short of memory |
 
-The plugin also tells Claude when to use them. For Codex and Cursor you can put
-that into the `AGENTS.md` that they read:
+The plugin also tells the agent when to use them. For Cursor, or without the plugin,
+you can put that into the `AGENTS.md` that it reads:
 
 ```text
 When work goes on after your turn, such as a long build or a wait for CI, call
@@ -594,17 +624,32 @@ where it actually is, and this page cannot.
 [How coffee-bar works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 explains both routes in full.
 
-## Optional: count tokens
+## Count tokens
 
-Claude Code and Codex can report how many tokens they use. coffee-bar adds the
-counts up by day, tool, model and repository, and puts beside them the battery
-the Mac lost while an agent worked. Preferences prints the lines to paste, with
-your own paths in them. This page shows what they are.
+The plugins of Claude Code and Codex report how many tokens each request used, so there
+is nothing more to set up. coffee-bar adds the counts up by day, tool, model and
+repository, and puts beside them the battery the Mac lost while an agent worked.
+**Count tokens** in Preferences turns that off.
 
-**Claude Code.** For `~/.claude/settings.json`. If the file has settings already,
-leave the outer braces away, and if it has an `env` block, add the lines inside
-that one. Claude Code does not expand `$HOME` or `~` here, so
-the path has to be written out:
+### What the plugin of Claude Code does not see
+
+It sees every request the agent works with, those of its subagents too. Claude Code
+also makes requests of its own: for a title, for the prompt it suggests, and for the
+summary when a session is compacted. Claude Code does not show the plugin those, so
+they are not in the counts.
+
+Measured with Claude Code 2.1.358 in two short sessions, that was 32,556 of 94,032
+tokens, and 66,452 of 128,271 in the one with a `/compact`. Most of them were read from
+the cache. The rest equalled what Claude Code itself reported, to the last token.
+
+### Optional: count every request of Claude Code
+
+Its telemetry has all of them. While the lines below are in place, coffee-bar takes the
+telemetry and leaves the counts of the plugin aside, so nothing is counted twice.
+**Set up by hand** in Preferences has them with your own path in them. They go into
+`~/.claude/settings.json`. If the file has settings already, leave the outer braces
+away, and if it has an `env` block, add the lines inside that one. Claude Code does not
+expand `$HOME` or `~` here, so the path has to be written out:
 
 ```json
 {
@@ -624,10 +669,13 @@ the path has to be written out:
 }
 ```
 
-Sessions that you start after that are counted. The repository comes from the
-hooks, so wire those too.
+Sessions that you start after that are counted in full. The repository comes from the
+hooks, so keep the plugin or the pasted hooks.
 
-What to know about the numbers:
+If your organisation manages the telemetry of Claude Code, or you send it to somewhere
+else already, coffee-bar leaves that alone and says so there. The plugin still counts.
+
+### What to know about the numbers
 
 - The panel shows today. **Details…** shows up to 90 days, writes a CSV file, and
   deletes everything.
@@ -635,13 +683,8 @@ What to know about the numbers:
   to. Work in your home folder has no repository.
 - The battery is what the whole Mac lost while an agent worked, screen included.
   It is not what the agent used. On a charger nothing is recorded.
-- Counts sent while coffee-bar does not run are lost. The agent does not wait for
-  them and does not report an error.
-- If your organisation manages the telemetry of Claude Code, or you send it to
-  somewhere else already, coffee-bar leaves that alone, counts nothing, and says
-  why in Preferences. It looks at your user settings and at managed settings. A
-  project whose own settings send telemetry elsewhere is not counted, and nothing
-  says so.
+- Counts sent while coffee-bar does not run are lost. The agent does not report an
+  error.
 
 ## Generic activity bridge
 

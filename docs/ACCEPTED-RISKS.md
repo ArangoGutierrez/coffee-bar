@@ -202,6 +202,41 @@ quit.
 
 **Reopen when.** Something in coffee-bar starts to act on a token count.
 
+## The Claude Code plugin does not see every request (v0.4.0)
+
+**Behaviour.** The plugin counts what the agent and its subagents ask the model.
+Claude Code also asks for itself: for a title, for the prompt it suggests, and for the
+summary when a session is compacted. Those requests are not in the counts. In two short
+sessions of Claude Code 2.1.358 that was 32,556 of 94,032 tokens, and 66,452 of 128,271
+in the one with a `/compact`.
+
+**Why accepted.** The other way is the telemetry of Claude Code, which has every
+request. It takes eleven lines that each user merges into a settings file by hand, and
+most would not. The plugin takes one command, which they run for the hooks anyway. The
+telemetry stays as an option, and replaces the counts of the plugin where it is set up.
+
+A hook on the compaction was tried and left out. Claude Code can pass over a user's
+plugin there, and the hook would hand the plugin the text of the whole session.
+
+**Guard.** The window says so beside the counts: `theScreenSaysWhatThePluginDoesNotSee`.
+
+**Reopen when.** Claude Code reports those requests to plugins.
+
+## Part of the plugin runs inside Claude Code (v0.4.0)
+
+**Behaviour.** `plugin/hooks/register.js` is code that Claude Code loads into itself. It
+is not in a sandbox, and it is handed each answer of the model with the counts. An
+update of the plugin can change it.
+
+**Why accepted.** Claude Code has no hook that says what a request cost, so nothing
+smaller can count one. The file has 37 lines, imports nothing, and passes on the name of
+the model, four numbers, the session, its folder, and whether a subagent asked.
+
+**Guard.** `theModCanBeReadInAMinute` limits the length and lists every call it may
+make. `theModReadsTheCostAndNothingElse` holds that it never touches the reply.
+
+**Reopen when.** Claude Code gets a hook that reports the cost of a request, as Codex has.
+
 ## The public history of `main` carries prose from a live session
 
 **Behaviour.** This repository is public. The history of `main` contains prose
