@@ -364,6 +364,22 @@ func aSetUpThatGoesAwayTakesItsTickAlong(next: AgentSetUp) {
     #expect(!rows(model, bench)[0].line.contains("Connected"), "\(next)")
 }
 
+/// Named bug this catches: a time beside the tick that belongs to a plugin which is gone.
+@MainActor
+@Test func theLastCountGoesWithTheSetUpItCameThrough() {
+    let bench = TokenBench(wiring: .notWired), health = Health(setUp: [.claudeCode: plugin])
+    let model = model(health, tokens: bench.tap)
+    model.refresh()
+    model.ingest(from: .claudeCode, request())
+    #expect(rows(model, bench)[0].line.hasPrefix("Connected. The last count came at 12:00"))
+    for next in [AgentSetUp(), plugin] {
+        health.setUp[.claudeCode] = next
+        model.refresh()
+    }
+    model.ingest(from: .claudeCode, event("SessionStart", session: "new", source: "startup"))
+    #expect(rows(model, bench)[0].line == "Connected. No count since its set-up changed.")
+}
+
 @MainActor
 @Test func aSessionThatStartsRightAfterTheCommandIsNotForgotten() {
     // The files are read every 30 seconds, and a session starts in two.
