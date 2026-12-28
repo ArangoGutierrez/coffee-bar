@@ -75,7 +75,8 @@ local activity bridge. A timed manual hold is available for other apps.
 - [Counts the tokens](docs/QUICKSTART.md#count-tokens) that Claude Code and Codex use,
   by day and repository, beside the battery the Mac lost while an agent worked. The
   plugin reports them. What Claude Code asks for itself, such as the title of a session,
-  is not in these counts. Cursor does not report its tokens on this Mac.
+  is not in these counts: that was a third of the tokens in one short session we
+  measured, and half in another. Cursor does not report its tokens on this Mac.
 - Opens at login once you ask it to, and installs nothing until you do.
 - Says when a newer version is published. It downloads no update and never
   replaces itself.

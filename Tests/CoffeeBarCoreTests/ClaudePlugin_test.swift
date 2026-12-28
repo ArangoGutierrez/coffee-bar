@@ -84,8 +84,32 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
 
 @Test func thePluginIsRefusedByAClaudeCodeThatDoesNotKnowItsHooks() throws {
     let engines = try object("plugin/.claude-plugin/plugin.json")["engines"] as? [String: String]
-    #expect(engines == ["claude-code": ">=2.1.335"])
+    // The oldest one in which `register.js` was seen to report. `Interrupt` came earlier,
+    // and whoever pastes the hooks needs no more than that.
+    #expect(engines == ["claude-code": ">=2.1.355"])
     #expect(HookHealth.interruptNeedsVersion == "2.1.335")
+    let notes = try String(contentsOf: repository.appending(path: "docs/releases/v0.4.0.md"), encoding: .utf8)
+    #expect(notes.contains("`claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar`, with 2.1.355 or later"))
+}
+
+/// The command names no version, so it takes what is there on that day. Whoever wants
+/// one version has to know both that and how.
+@Test func thePagesSayThatTheCommandsFollowTheDefaultBranch() throws {
+    for page in ["docs/QUICKSTART.md", "SECURITY.md"] {
+        let text = try words(of: page)
+        #expect(text.contains("the default branch of this repository"), "\(page)")
+    }
+    let page = try words(of: "docs/QUICKSTART.md")
+    for line in ["claude plugin marketplace add ArangoGutierrez/coffee-bar@v0.4.0",
+                 "claude plugin install coffee-bar@coffee-bar",
+                 "codex plugin marketplace add ArangoGutierrez/coffee-bar@v0.4.0"] {
+        #expect(page.contains("`\(line)`"), "\(line)")
+    }
+}
+
+private func words(of page: String) throws -> String {
+    try String(contentsOf: repository.appending(path: page), encoding: .utf8)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 // MARK: - The script
@@ -188,8 +212,7 @@ private final class Places {
         for: .claudeCode, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
     #expect(line == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
     #expect(page.contains("```bash\n\(line)\n```"))
-    // An older one refuses the hook that it does not know.
-    #expect(page.contains("It needs coffee-bar 0.4.0 or later and Claude Code \(HookHealth.interruptNeedsVersion) or later."))
+    #expect(page.contains("It needs coffee-bar 0.4.0 or later and Claude Code 2.1.355 or later."))
     for verb in ["update", "uninstall"] {
         #expect(page.contains("`claude plugin \(verb) \(ControlSnippet.pluginID)`"))
     }
@@ -210,8 +233,8 @@ private final class Places {
 /// it from the page, and with what was measured.
 @Test(arguments: ["docs/QUICKSTART.md", "docs/ACCEPTED-RISKS.md"])
 func thePagesSayWhatThePluginDoesNotCount(page: String) throws {
-    let text = try String(contentsOf: repository.appending(path: page), encoding: .utf8)
-        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    let text = try words(of: page)
+    #expect(text.contains("a request that you stop"), "\(page)")
     #expect(text.contains("32,556 of 94,032"), "\(page)")
     #expect(text.contains("66,452 of 128,271"), "\(page)")
 }

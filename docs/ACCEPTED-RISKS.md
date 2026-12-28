@@ -187,6 +187,15 @@ one, and nothing quits without a click.
 counts. Counts that an agent sends while coffee-bar does not run are lost. So are up to 60 seconds of counts when
 coffee-bar is killed and does not quit.
 
+Claude Code can report a request twice, through the plugin and in its telemetry.
+coffee-bar takes the larger of the two for each session and kind of token. Two cases stay:
+
+- It forgets what it compared when it quits. The telemetry comes once a minute, so up to
+  a minute of requests from before a restart can be counted again after it.
+- Telemetry without a session ID cannot be compared. It counts until the plugin has
+  reported something, and then only for what Claude Code asked for itself. The lines that
+  the app prints ask for the ID.
+
 A day is what the clock of the Mac says it is, and counts older than 90 days are
 deleted. If the clock is set ahead by mistake, the days that are then too old are
 gone, and setting it right brings none back.
@@ -198,7 +207,8 @@ in as well. Agents do not repeat what was not delivered.
 **Guard.** `TokenLedger` has a limit on the rows of a day, so invented names
 cannot fill the disk; `Tests/CoffeeBarCoreTests/TokenLedger_test.swift` holds it.
 `itSavesAtMostOnceAMinuteAndOnlyWhatIsNew` holds the interval and the save at
-quit.
+quit. `aRequestThatThePluginAndTheTelemetryReportCountsOnce` and
+`Tests/CoffeeBarCoreTests/ReportedTwice_test.swift` hold the comparison.
 
 **Reopen when.** Something in coffee-bar starts to act on a token count.
 
@@ -208,32 +218,63 @@ quit.
 Claude Code also asks for itself: for a title, for the prompt it suggests, and for the
 summary when a session is compacted. Those requests are not in the counts. In two short
 sessions of Claude Code 2.1.358 that was 32,556 of 94,032 tokens, and 66,452 of 128,271
-in the one with a `/compact`.
+in the one with a `/compact`. Nor is a request that you stop, or that fails on the way:
+it ends without a number for the plugin.
 
 **Why accepted.** The other way is the telemetry of Claude Code, which has every
 request. It takes eleven lines that each user merges into a settings file by hand, and
 most would not. The plugin takes one command, which they run for the hooks anyway. The
-telemetry stays as an option, and replaces the counts of the plugin where it is set up.
+telemetry stays as an option, and adds what the plugin did not see.
 
 A hook on the compaction was tried and left out. Claude Code can pass over a user's
 plugin there, and the hook would hand the plugin the text of the whole session.
 
-**Guard.** The window says so beside the counts: `theScreenSaysWhatThePluginDoesNotSee`.
+**Guard.** The window says so beside the counts: `theScreenSaysWhatThePluginDoesNotSee`
+holds the words and `whatIsPromisedAboutTheCountsIsOnTheScreen` that they are drawn.
 
 **Reopen when.** Claude Code reports those requests to plugins.
+
+## Codex counts name no subagent (v0.4.0)
+
+**Behaviour.** The hook event in which Codex reports a request has no field that says
+whether a subagent asked. All counts of Codex are therefore under `main` in the CSV file.
+
+**Why accepted.** The total is right, and nothing else says who asked.
+
+**Guard.** None. The recorded event is `Tests/Fixtures/model-requests/codex.json`.
+
+**Reopen when.** Codex adds such a field.
+
+## A Codex plugin that is switched off looks like one that waits (v0.4.0)
+
+**Behaviour.** Codex leaves the folder of a plugin in place when the plugin is switched
+off, and notes that in `~/.codex/config.toml`. The app sees the folder, so its row says
+that the plugin is set up and waiting for a session. Measured with Codex 0.180.0.
+
+**Why accepted.** `config.toml` can hold keys and tokens, and the app would have to
+open and parse it for this one answer. The row says to look with `/plugins`.
+
+**Guard.** `aNewSetUpWaitsForItsFirstSession` holds the sentence in the row.
+
+**Reopen when.** Codex says it somewhere else, or people run into it.
 
 ## Part of the plugin runs inside Claude Code (v0.4.0)
 
 **Behaviour.** `plugin/hooks/register.js` is code that Claude Code loads into itself. It
 is not in a sandbox, and it is handed each answer of the model with the counts. An
-update of the plugin can change it.
+update of the plugin can change it. The printed commands name no version, so they and
+every update take what is on `main`.
 
 **Why accepted.** Claude Code has no hook that says what a request cost, so nothing
-smaller can count one. The file has 37 lines, imports nothing, and passes on the name of
-the model, four numbers, the session, its folder, and whether a subagent asked.
+smaller can count one. The file has fewer than 40 lines, imports nothing, and passes on the
+name of the model, four numbers, the session, its folder, and the id of a subagent that
+asked. A command with a version in it would have to be run again at every release. The
+quick start says how to name one.
 
-**Guard.** `theModCanBeReadInAMinute` limits the length and lists every call it may
-make. `theModReadsTheCostAndNothingElse` holds that it never touches the reply.
+**Guard.** `theModIsThisTextAndNoOther` compares the whole file with its text, so a change
+cannot pass unseen. That shows a change and does not judge it: whoever changes both has to
+read them. `theModReadsTheCostAndNothingElse` runs it with a reply that must not be read,
+and `theModCanBeReadInAMinute` holds the length.
 
 **Reopen when.** Claude Code gets a hook that reports the cost of a request, as Codex has.
 

@@ -378,19 +378,27 @@ may write to that one. The script downloads nothing, and without the app it does
 
 The module, `plugin/hooks/register.js`, is for Claude Code alone, which loads it into
 itself and does not put it in a sandbox. After each request to the model it passes on
-the name of the model, four counts, the session, its folder, and whether a subagent
-asked. The answer of the model is within its reach, and it does not read it: a test
-runs the module and fails if it does. It has 37 lines and starts nothing but the script.
+the name of the model, four counts, the session, its folder, and the id of the subagent
+that asked, if one did. Of that id coffee-bar keeps only that there was one. The answer of
+the model is within the reach of the module, and it does not read it. It has fewer than 40
+lines and starts nothing but the script. A test compares the whole file with its text, so
+no change to it goes in unseen, and others run it.
 Codex loads no module. It runs none of the plugin's hooks until you have trusted them.
+
+**The commands follow the default branch of this repository.** They name no version, so
+the plugin manager of Claude Code or Codex takes what is on `main` when you install, and
+again when you update. Whoever can write to `main` can therefore change what runs on your
+Mac, the module included. [The quick start](docs/QUICKSTART.md#2-connect-your-agents) says
+how to name a tag instead.
 
 The plugin also brings a skill, `plugin/skills/keep-awake/SKILL.md`. Your agent tool shows
 the model its description in every session and the rest when the model asks for it. It
 says when to call the three tools, what to do when memory or battery is short, and not
 to keep the Mac awake in another way. It is the same for everybody. The plugin asks for
 no permission: your agent tool still asks you before a tool runs, unless you have told
-it otherwise. coffee-bar learns that the plugin is on from the key `enabledPlugins` in
-`~/.claude/settings.json`, and for Codex from whether the folder
-`~/.codex/plugins/cache/coffee-bar/coffee-bar` exists.
+it otherwise. coffee-bar learns whether the plugin is there, and on or off, from the key
+`enabledPlugins` in `~/.claude/settings.json`. For Codex it looks only whether the folder
+`~/.codex/plugins/cache/coffee-bar/coffee-bar` exists, which says nothing about on or off.
 
 Four commitments bound the channels to read and to ask, and each one is a property of
 the code rather than of how it is currently called:
