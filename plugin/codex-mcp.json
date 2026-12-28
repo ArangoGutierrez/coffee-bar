@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "coffee-bar": {
+      "command": "./scripts/coffeebar",
+      "args": [
+        "mcp"
+      ],
+      "cwd": "."
+    }
+  }
+}

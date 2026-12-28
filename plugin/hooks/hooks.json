@@ -1,5 +1,6 @@
 {
-  "description": "Tells coffee-bar what the session is doing. No prompt, reply or command is kept.",
+  "description": "Tells coffee-bar what the session is doing and how many tokens it used. No prompt, reply or command is kept.",
+  "modules": ["./register.js"],
   "hooks": {
     "SessionStart": [
       {

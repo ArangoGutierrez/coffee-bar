@@ -59,10 +59,13 @@ public enum HookHealth {
     /// one opens with a warning about an event it does not know. A fault on the
     /// panel would then have no way to clear, so its absence costs the user a
     /// shorter limit on a silent call and nothing else.
+    ///
+    /// Codex counts no tokens without `PostModelRequest`. Nothing else rests on it.
     public static func advisedEvents(for tool: AgentTool) -> [String] {
         switch tool {
         case .claudeCode: return ["Interrupt"]
-        case .codex, .cursor, .activityBridge: return []
+        case .codex: return [RequestUsage.eventName]
+        case .cursor, .activityBridge: return []
         }
     }
 

@@ -245,6 +245,13 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
         recorded.insert(event)
     }
 
+    // The one a tool sends after a request to its model has a folder of its own.
+    if tool == .codex {
+        let request = try JSONSerialization.jsonObject(with: Data(contentsOf: directory
+            .deletingLastPathComponent().appending(path: "model-requests/codex.json"))) as? [String: Any]
+        recorded.insert(try #require(request?["hook_event_name"] as? String))
+    }
+
     let required = try #require(HookHealth.requiredEvents(for: tool))
     let documentedCursorSignals: Set<String> = ["beforeSubmitPrompt", "stop"]
     for event in required + HookHealth.advisedEvents(for: tool) {
@@ -295,7 +302,7 @@ func everyRequiredEventHasARecordedPayloadForThatTool(_ tool: AgentTool) throws 
     // The other two tools have no such event, and no capture of the new ones.
     #expect(HookHealth.requiredEvents(for: .codex) ==
             ["PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"])
-    #expect(HookHealth.advisedEvents(for: .codex).isEmpty)
+    #expect(HookHealth.advisedEvents(for: .codex) == ["PostModelRequest"])
     #expect(HookHealth.advisedEvents(for: .cursor).isEmpty)
 
     for event in HookHealth.requiredEvents + HookHealth.advisedEvents(for: .claudeCode) {

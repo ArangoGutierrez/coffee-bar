@@ -70,7 +70,7 @@ private func commands(in tool: AgentTool) throws -> [String] {
 private let toolEvents: Set<String> = ["PostToolUse", "PostToolUseFailure", "PreToolUse"]
 
 /// How many entries each snippet carries, as literals.
-private let entryCounts: [AgentTool: Int] = [.claudeCode: 11, .codex: 5, .cursor: 7]
+private let entryCounts: [AgentTool: Int] = [.claudeCode: 11, .codex: 6, .cursor: 7]
 
 /// The tools whose hook file uses Claude Code's nesting. Codex shares it exactly,
 /// `matcher` key and all — `HookHealth.HookNesting.nested` records the capture.
@@ -134,7 +134,7 @@ func theToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey(_ tool: AgentTool) 
 
     // The count guard is not decoration. A loop over a renamed or empty key set
     // asserts nothing at all and reads as success.
-    let expected = try #require([.claudeCode: [3, 8], .codex: [2, 3]][tool])
+    let expected = try #require([.claudeCode: [3, 8], .codex: [2, 4]][tool])
     #expect([matched, bare] == expected,
             "\(tool) snippet has \(matched) events with a matcher and \(bare) without, expected \(expected)")
 }

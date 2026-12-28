@@ -62,7 +62,8 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
     #expect(!skill.contains("allowed-tools") && !skill.contains("hooks:"))
     // Finder leaves a .DS_Store, which git ignores.
     #expect(try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugin").path)
-        .filter { $0 != ".DS_Store" }.sorted() == [".claude-plugin", ".mcp.json", "hooks", "scripts", "skills"])
+        .filter { $0 != ".DS_Store" }.sorted()
+        == [".claude-plugin", ".codex-plugin", ".mcp.json", "codex-mcp.json", "hooks", "scripts", "skills"])
 }
 
 @Test func anUpdateOfTheAppIsAnUpdateOfThePlugin() throws {
