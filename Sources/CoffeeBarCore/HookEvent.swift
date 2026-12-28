@@ -125,12 +125,17 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     public let toolName: String?
 
-    /// The longest `toolUseID` accepted, in bytes. Claude Code's have 30.
+    /// The longest `toolUseID` and `agentID` accepted, in bytes. The calls of Claude Code
+    /// have 30.
     static let longestCallID = 256
 
     /// Pairs the end of a tool call with its start. `nil` for a sender that has
     /// no such id, and for an id over `longestCallID`.
     public let toolUseID: String?
+
+    /// The subagent that the event comes from. `nil` for the agent that the user talks to,
+    /// and for a sender that does not say.
+    public let agentID: String?
 
     /// What a `notification` is about, or `nil` for one this version ignores.
     public let notification: NotificationKind?
@@ -156,6 +161,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         case reason
         case toolName = "tool_name"
         case toolUseID = "tool_use_id"
+        case agentID = "agent_id"
         case notificationType = "notification_type"
         case backgroundTasks = "background_tasks"
     }
@@ -172,7 +178,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
-                toolUseID: String? = nil, notification: NotificationKind? = nil,
+                toolUseID: String? = nil, agentID: String? = nil, notification: NotificationKind? = nil,
                 runningBackgroundTasks: Int = 0, usage: RequestUsage? = nil, usageIsMisread: Bool = false) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
@@ -181,6 +187,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         self.sessionSwitch = sessionSwitch
         self.toolName = toolName
         self.toolUseID = toolUseID
+        self.agentID = agentID
         self.notification = notification
         self.runningBackgroundTasks = runningBackgroundTasks
         self.usage = usage
@@ -209,8 +216,11 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         default: nil
         }
         sessionSwitch = word.flatMap(SessionSwitch.init(rawValue:))
-        toolUseID = (try? fields.decode(String.self, forKey: .toolUseID))
-            .flatMap { $0.utf8.count <= Self.longestCallID ? $0 : nil }
+        func id(_ key: CodingKeys) -> String? {
+            (try? fields.decode(String.self, forKey: key)).flatMap { $0.utf8.count <= Self.longestCallID ? $0 : nil }
+        }
+        toolUseID = id(.toolUseID)
+        agentID = id(.agentID)
         notification = (try? fields.decode(String.self, forKey: .notificationType))
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []

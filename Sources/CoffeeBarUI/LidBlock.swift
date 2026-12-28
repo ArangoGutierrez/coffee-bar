@@ -42,13 +42,16 @@ extension ServingModel {
                 primary = .copyCommand("\(install) && \(arm)")
                 explanation = """
                     This build is not signed by coffee-bar's developer, so it cannot install a privileged helper. \
-                    Lid-closed mode still works with two commands that you run yourself. Once: \(install). \
-                    Each time: \(arm).
+                    Lid-closed mode still works with two commands that you run yourself.
+                    Once:
+                    \(install)
+                    Each time:
+                    \(arm)
                     """
             }
         }
         let headline = sleepIsOff == nil ? "coffee-bar cannot read whether sleep is switched off on this Mac."
-            : lidCausesSleep == false ? "Off. With this display and power, the Mac stays awake when you close the lid."
+            : lidCausesSleep == false ? "Off. With this display and power, closing the lid does not put the Mac to sleep."
             : "Off. The Mac sleeps when you close the lid."
         return LidBlock(
             headline: headline, explanation: explanation, primary: primary, canEnd: hasHelper && sleepIsOff == nil)

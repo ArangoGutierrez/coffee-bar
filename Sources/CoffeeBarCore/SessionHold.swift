@@ -83,8 +83,9 @@ extension SessionHub {
             // every tick.
             if session.state.isOver { return session }
             var session = session
-            if session.promptedAwake != nil, callsAreRunning(in: session, under: conditions) {
-                session.promptedAwake = nil
+            if callsAreRunning(in: session, under: conditions) { session.promptedAwake = nil }
+            if let prompt = session.prompt, let idle = conditions.secondsSinceInput,
+               conditions.awake - idle > prompt.awake {
                 session.prompt?.maybeAnswered = true
             }
             let waits = session.state == .starting

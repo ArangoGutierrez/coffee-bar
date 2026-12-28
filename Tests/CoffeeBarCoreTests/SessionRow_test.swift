@@ -20,13 +20,13 @@ private struct Bench {
 
     var now: Date { start.addingTimeInterval(Double(minute) * 60) }
 
-    mutating func send(_ name: String, _ id: String = "a", tool: AgentTool = .claudeCode, call: String? = nil,
+    mutating func send(_ name: String, _ id: String = "a", tool: AgentTool = .claudeCode, call: String? = nil, by agent: String? = nil,
                        notification: NotificationKind? = nil, background: Int = 0,
                        source: String? = nil, change: SessionSwitch? = nil) {
         minute += 1
         sessions = SessionHub.apply(from: tool, HookEvent(
             hookEventName: name, sessionID: id, source: source, sessionSwitch: change, toolUseID: call,
-            notification: notification, runningBackgroundTasks: background), to: sessions, at: Moment(now))
+            agentID: agent, notification: notification, runningBackgroundTasks: background), to: sessions, at: Moment(now))
     }
 
     private var conditions: HoldConditions {
@@ -138,6 +138,10 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(said(bench.rows()) == ["a waiting permission"])
     #expect(bench.rows().first?.since == at(3))
 
+    // The message that began the turn was typed here, before the prompt.
+    bench.idle = 120
+    #expect(said(bench.rows()) == ["a waiting permission"])
+
     // An answer is input as well, and nothing reports it. So the row says both.
     bench.minute += 1
     bench.idle = 5
@@ -152,23 +156,87 @@ private func said(_ rows: [SessionRow]) -> [String] {
     #expect(bench.rows().first?.since == at(1))
 }
 
-/// Calls run side by side. The end of another one says nothing about the prompt.
-@Test func aPromptWaitsWhileOtherCallsComeAndGo() {
+/// Agents of one session work side by side. What another one does says nothing about the
+/// prompt.
+@Test func aPromptWaitsWhileOtherAgentsWork() {
+    for (asks, works) in [(String?.none, "x"), ("x", String?.none), ("x", "y")] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("PreToolUse", call: "1", by: asks)
+        bench.send("PreToolUse", call: "2", by: works)
+        bench.send("Notification", notification: .permissionPrompt)
+        bench.send("PostToolUse", call: "2", by: works)
+        #expect(said(bench.rows()) == ["a waiting permission"])
+        #expect(bench.rows().first?.since == at(4))
+        bench.idle = 5
+        #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
+        bench.send("PreToolUse", call: "3", by: works)
+        #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
+        bench.send("PostToolUse", call: "1", by: asks)
+        #expect(said(bench.rows()) == ["a working -"])
+    }
+}
+
+/// Named bug this catches: "Waiting on you" for the rest of a turn that goes on. A call that
+/// the user refused with a remark reports no end, and neither does one with a long result.
+@Test func anAgentThatGoesOnHasItsAnswer() {
+    for agent in [nil, "x"] {
+        var bench = Bench()
+        bench.send("UserPromptSubmit")
+        bench.send("PreToolUse", call: "1", by: agent)
+        bench.send("Notification", notification: .permissionPrompt)
+        #expect(said(bench.rows()) == ["a waiting permission"])
+        bench.send("PreToolUse", call: "2", by: agent)
+        #expect(said(bench.rows()) == ["a working -"], "nobody touched the Mac: an answer from a phone")
+    }
+}
+
+@Test func aCallWhoseEndWasLostDoesNotOutliveThePromptOfTheNext() {
     var bench = Bench()
     bench.send("UserPromptSubmit")
+    // Refused by a rule, which no hook reports.
     bench.send("PreToolUse", call: "1")
     bench.send("PreToolUse", call: "2")
     bench.send("Notification", notification: .permissionPrompt)
     bench.send("PostToolUse", call: "2")
+    #expect(said(bench.rows()) == ["a waiting permission"], "the prompt can be about either")
+    bench.send("PreToolUse", call: "3")
+    #expect(said(bench.rows()) == ["a working -"])
+}
+
+/// Whoever types the next message has the dialog of the prompt no longer in front.
+@Test func aNewPromptEndsEveryWait() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("Stop", background: 1)
+    bench.send("PreToolUse", call: "1", by: "x")
+    bench.send("Notification", notification: .permissionPrompt)
     #expect(said(bench.rows()) == ["a waiting permission"])
-    #expect(bench.rows().first?.since == at(4))
+    bench.send("UserPromptSubmit")
+    #expect(said(bench.rows()) == ["a working -"])
+}
+
+/// A subagent in the background goes on after the turn, and its prompt does too.
+@Test func thePromptOfASubagentOutlivesTheTurn() {
+    var bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("PreToolUse", call: "1", by: "x")
+    bench.send("Notification", notification: .permissionPrompt)
+    bench.send("Stop", background: 1)
+    #expect(said(bench.rows()) == ["a waiting permission"])
+    #expect(bench.rows().first?.since == at(3))
     bench.idle = 5
     #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
-    // One that began after the prompt cannot be what it asked about.
-    bench.send("PreToolUse", call: "3")
-    #expect(said(bench.rows()) == ["a waiting maybeAnswered"])
-    bench.send("PostToolUse", call: "1")
+    bench.send("PreToolUse", call: "2", by: "x")
     #expect(said(bench.rows()) == ["a working -"])
+
+    // The agent that the user talks to has ended its turn, so it has no prompt.
+    bench = Bench()
+    bench.send("UserPromptSubmit")
+    bench.send("PreToolUse", call: "1")
+    bench.send("Notification", notification: .permissionPrompt)
+    bench.send("Stop", background: 1)
+    #expect(said(bench.rows()) == ["a working background"])
 }
 
 @Test func aSecondPromptStartsTheWaitAgainOnlyWhereTheFirstMayBeAnswered() {

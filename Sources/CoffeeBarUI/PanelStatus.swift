@@ -69,9 +69,13 @@ extension ServingModel {
         }
     }
 
-    /// Whether a session at a prompt keeps the Mac awake.
+    /// Whether a prompt keeps the Mac awake, and not only what is left of an earlier turn
+    /// beside it.
     private var isPrompted: Bool {
-        sessionRows.contains { $0.hold != nil && ($0.note == .permission || $0.note == .maybeAnswered) }
+        sessionRows.contains { row in
+            guard let hold = row.hold, row.note == .permission || row.note == .maybeAnswered else { return false }
+            return hold.reason != .backgroundWork || hold.silentFor < policy.workingTimeout
+        }
     }
 
     private var atFloor: String { "Battery at its floor, \(floorReadout)" }

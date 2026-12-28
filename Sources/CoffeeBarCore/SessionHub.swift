@@ -334,9 +334,14 @@ public enum SessionHub {
         case .opens:
             if let id = event.toolUseID, session.openCalls.count < openCallLimit {
                 session.openCalls.insert(id)
+                session.callAgents[id] = event.agentID
             }
-        case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
-        case .clears: session.openCalls = []
+        case .closes:
+            if let id = event.toolUseID {
+                session.openCalls.remove(id)
+                session.callAgents[id] = nil
+            }
+        case .clears: (session.openCalls, session.callAgents) = ([], [:])
         }
         if let running = transition.backgroundTasks, !isCopy {
             session.backgroundTasks = running
@@ -351,18 +356,44 @@ public enum SessionHub {
         // With no call open there is nothing left for the prompt to be about.
         case .unchanged: if session.openCalls.isEmpty { session.promptedAwake = nil }
         }
+        session.prompt = prompt(of: session, with: event, by: transition, isLate: isLate, at: moment)
+        return session
+    }
+
+    /// The prompt that a session stands at after an event, which `session` has had.
+    ///
+    /// Nothing reports an answer. What tells it is that the agent goes on.
+    private static func prompt(of session: AgentSession, with event: HookEvent, by transition: Transition,
+                               isLate: Bool, at moment: Moment) -> AgentSession.Prompt? {
         switch transition.prompt {
+        case .answered:
+            return nil
         case .appears:
             // Two can stand in line, and the first one still waits then.
-            let first = before.prompt.flatMap { $0.maybeAnswered ? nil : $0.since }
-            session.prompt = AgentSession.Prompt(since: first ?? moment.date, calls: session.openCalls)
-        case .answered:
-            session.prompt = nil
+            let first = session.prompt.flatMap { $0.maybeAnswered ? nil : $0.since }
+            return AgentSession.Prompt(
+                since: first ?? moment.date, awake: moment.awake,
+                calls: Dictionary(uniqueKeysWithValues: session.openCalls.map { ($0, session.callAgents[$0] ?? "") }))
         case .unchanged:
-            // A form of a server belongs to no call. The state says whether that one is up.
-            if session.prompt?.calls.isDisjoint(with: session.openCalls) == true { session.prompt = nil }
+            break
         }
-        return session
+        guard var prompt = session.prompt else { return nil }
+        switch isLate ? .unchanged : transition.calls {
+        case .unchanged:
+            break
+        case .opens:
+            // One agent makes its next call after the answer, also where the call before was
+            // refused and so reports no end. Another agent of the session says nothing.
+            prompt.calls = prompt.calls.filter { $0.value != event.agentID ?? "" }
+        case .closes:
+            if let id = event.toolUseID { prompt.calls[id] = nil }
+        case .clears:
+            // The turn is over, and a subagent in the background can stand at its prompt still.
+            let goesOn = session.state == .awaitingInput && session.backgroundTasks > 0
+            prompt.calls = goesOn ? prompt.calls.filter { !$0.value.isEmpty } : [:]
+        }
+        // A form of a server can belong to no call. The state says whether that one is up.
+        return prompt.calls.isEmpty ? nil : prompt
     }
 }
 

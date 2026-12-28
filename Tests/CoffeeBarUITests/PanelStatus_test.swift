@@ -52,6 +52,22 @@ private func says(_ bench: WindowBench, _ headline: String, _ why: String,
     says(bench, held, "An agent left work running")
     bench.ask("c")
     says(bench, held, "An agent asked for your permission")
+    // The prompt no longer holds after 15 minutes, and what was left does.
+    bench.pass(900)
+    says(bench, held, "An agent left work running")
+}
+
+@MainActor
+@Test func aPromptBesideAServerIsTheReasonForAsLongAsAPromptHolds() {
+    let bench = WindowBench()
+    bench.hear("UserPromptSubmit")
+    bench.hear("Stop", in: "/Users/x/src/coffee-bar", #","background_tasks":[{"type":"local_bash","status":"running"}]"#)
+    bench.hear("UserPromptSubmit")
+    bench.ask("s")
+    bench.pass(899)
+    says(bench, held, "An agent asked for your permission")
+    bench.pass(1)
+    says(bench, held, "An agent left work running")
 }
 
 @MainActor

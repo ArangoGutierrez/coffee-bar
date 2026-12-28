@@ -147,7 +147,7 @@ First a status block, always there. The first line that applies:
 | A hold with a known end | On. The Mac stays awake when you close the lid. Where macOS does not say that sleep is off: Lid-closed mode was started, and macOS does not confirm that it is on. Below it the bar with its line as today | Start again, End |
 | Sleep is off, no known end, helper registered | Sleep is switched off on this Mac. It stays awake with the lid closed. | End |
 | Sleep is off, no helper registered | the same, and `turnSleepOn` with the command | none |
-| Off, helper registered | Off. The Mac sleeps when you close the lid. With a display in use and power it does not, and the line says so. | Arm lid-closed mode |
+| Off, helper registered | Off. The Mac sleeps when you close the lid. With a display in use and power: Off. With this display and power, closing the lid does not put the Mac to sleep. | Arm lid-closed mode |
 | Off, signed build, no helper yet | the same, and `explanation`: macOS will not run the helper until you approve it | Arm lid-closed mode |
 | Off, any other build | the same, and `explanation` with the command. Where the program is not installed yet, the command that installs it stands before it | Copy the command instead, which copies both then |
 | Whether sleep is off cannot be read | that it cannot be read | Arm, and End while a helper is registered |
@@ -250,10 +250,11 @@ Every open session is in exactly one group, the first that applies:
 Waiting and Working have the longest first, Done the newest.
 
 Nothing reports that a prompt was answered. A session keeps the calls that were open when
-the prompt came (`AgentSession.prompt`), and it waits until none of them is open any more.
-Calls run side by side, so the end of another one does not end the wait. One that has work
-of an earlier turn in the background and stands at a prompt waits, although the hold names
-the background. The status of the panel and the numbers in `/status` count by these groups,
+the prompt came, each with the subagent that made it (`AgentSession.prompt`). The wait ends
+with the call, or when the same agent makes its next one: a call that was refused with a
+remark reports no end. What another agent of the session does ends nothing, and a prompt of
+a subagent in the background outlives the turn. One that has work of an earlier turn in the
+background and stands at a prompt waits, although the hold names the background. The status of the panel and the numbers in `/status` count by these groups,
 and `working` leaves out a session whose hold ran out.
 
 Changed after the review of the branch: the approved text moved a session to Working as soon

@@ -58,14 +58,15 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
 }
 
 /// Named bug this catches: a Mac on a desk, with a display and the charger, was told that it
-/// sleeps when the lid is closed. macOS keeps such a Mac awake.
+/// sleeps when the lid is closed. The lid does nothing there. The Mac may still sleep when
+/// nobody uses it, so "stays awake" would be false too.
 @MainActor
-@Test func aMacOnADeskStaysAwakeWithTheLidClosed() {
+@Test func onADeskTheLidDoesNotPutTheMacToSleep() {
     let bench = WindowBench()
     bench.mac.lidSleeps = false
     bench.model.refresh()
     #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline
-            == "Off. With this display and power, the Mac stays awake when you close the lid.")
+            == "Off. With this display and power, closing the lid does not put the Mac to sleep.")
     // Unplugged.
     bench.mac.lidSleeps = true
     bench.model.refresh()
@@ -90,7 +91,11 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     #expect(bench.model.lidBlock(.unavailable, probeAt: probe) == LidBlock(
         headline: off, explanation: """
             This build is not signed by coffee-bar's developer, so it cannot install a privileged helper. Lid-closed \
-            mode still works with two commands that you run yourself. Once: \(install). Each time: \(arm).
+            mode still works with two commands that you run yourself.
+            Once:
+            \(install)
+            Each time:
+            \(arm)
             """,
         primary: .copyCommand("\(install) && \(arm)"), canEnd: false))
     // A signed build installs its own.

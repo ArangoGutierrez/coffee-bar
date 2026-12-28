@@ -5,8 +5,8 @@ import Foundation
 
 /// One open session in the list of the panel: whom it waits for, and since when.
 ///
-/// Every open session has exactly one row. One that nobody has prompted yet, and one that
-/// is over, have none.
+/// Every open session has exactly one row. One that is over has none, and neither has one
+/// that nobody has prompted yet, unless it took over work of the session before.
 public struct SessionRow: Equatable, Identifiable, Sendable {
     /// In the order of the panel.
     public enum Group: CaseIterable, Sendable { case waiting, working, done }

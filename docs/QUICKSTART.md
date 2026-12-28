@@ -433,12 +433,12 @@ reported:
   name why it still holds and until when. One that has been silent for longer than the
   table allows says that it no longer keeps the Mac awake.
 - A session at a permission prompt is under **Waiting on you** at once, and it stays
-  there until its call ends, because nothing reports that you approved it. If somebody
-  used the keyboard or the pointer of this Mac after the prompt, the call may be running.
-  The hold then goes on as for a tool call, and the panel says "asked for permission,
-  maybe answered". An approval from your phone leaves no such trace, so that call holds
-  for 15 minutes only. A question from an MCP server is treated in the same way until
-  you answer it.
+  there until its call ends or the agent goes on, because nothing reports that you
+  answered. If somebody used the keyboard or the pointer of this Mac after the prompt,
+  the call may be running. The hold then goes on as for a tool call, and the panel says
+  "asked for permission, maybe answered". An approval from your phone leaves no such
+  trace, so that call holds for 15 minutes only. A question from an MCP server is
+  treated in the same way until you answer it.
 - Codex reports no interrupts, so its tool calls have the 1-hour limit. For
   Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
   The [activity bridge](#generic-activity-bridge) has the 1-hour limit when each

@@ -67,10 +67,10 @@ From each hook payload it decodes the name of the event (`hook_event_name`), whi
 session it is (`session_id`, `conversation_id`), where it runs (`cwd`,
 `workspace_roots`), how it started (`source`), whether it gave way to another
 session in the same process (`reason`, when it ends), which tool call it is about
-(`tool_name`, `tool_use_id`), the kind of a notification (`notification_type`),
-and the `type` and `status` of each entry in `background_tasks`. From the event
-that follows a request to a model it decodes the `model`, whether a subagent asked
-(`agent_id`), the id of the answer (`response_id`, kept in memory to tell a second
+(`tool_name`, `tool_use_id`) and which subagent made it (`agent_id`), the kind of a
+notification (`notification_type`), and the `type` and `status` of each entry in
+`background_tasks`. From the event that follows a request to a model it decodes the
+`model`, whether a subagent asked (`agent_id`), the id of the answer (`response_id`, kept in memory to tell a second
 report of the same request) and the numbers in `usage` or `token_usage`:
 `input_tokens`, `output_tokens`, `cache_read_input_tokens`,
 `cache_creation_input_tokens`, `cached_input_tokens` and

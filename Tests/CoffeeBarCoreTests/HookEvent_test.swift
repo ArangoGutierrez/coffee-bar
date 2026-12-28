@@ -196,12 +196,25 @@ private func runningTasks(_ json: String) throws -> Int {
 
 @Test func aCallIDOfAnyLengthIsNotKept() throws {
     // The body of one event may be a mebibyte, and an open call is remembered.
-    func id(_ length: Int) throws -> String? {
-        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"\#(String(repeating: "a", count: length))"}"#.utf8)
-        return try JSONDecoder().decode(HookEvent.self, from: raw).toolUseID
+    func ids(_ length: Int) throws -> [String?] {
+        let id = String(repeating: "a", count: length)
+        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"\#(id)","agent_id":"\#(id)"}"#.utf8)
+        let event = try JSONDecoder().decode(HookEvent.self, from: raw)
+        return [event.toolUseID, event.agentID]
     }
-    #expect(try id(256)?.count == 256)
-    #expect(try id(257) == nil)
+    #expect(try ids(256).map { $0?.count } == [256, 256])
+    #expect(try ids(257) == [nil, nil])
+}
+
+@Test func anEventInsideASubagentNamesIt() throws {
+    // As the hook reference of Claude Code has it: the field is there in a subagent only.
+    func agent(_ more: String) throws -> String? {
+        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"t"\#(more)}"#.utf8)
+        return try JSONDecoder().decode(HookEvent.self, from: raw).agentID
+    }
+    #expect(try agent(#","agent_id":"agent-abc123","agent_type":"Explore""#) == "agent-abc123")
+    #expect(try agent("") == nil)
+    #expect(try agent(#","agent_id":7"#) == nil)
 }
 
 @Test func sessionStartCarriesASmallerFieldSetThanAToolEvent() throws {

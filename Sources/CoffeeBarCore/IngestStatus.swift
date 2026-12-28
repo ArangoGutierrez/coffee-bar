@@ -113,7 +113,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// How many agent sessions have stopped, whether at a prompt or because their turn is
     /// over. A count, as above, and its meaning is that of 0.3.
     public let attention: Int
-    /// How many need the user before they can go on: at a prompt, or after an error.
+    /// How many need the user before they can go on: at a prompt, or after an error. No hook
+    /// reports the answer to a prompt, so it counts until its call ends or its agent goes on.
     public let waiting: Int
     /// How many have finished their turn.
     public let done: Int

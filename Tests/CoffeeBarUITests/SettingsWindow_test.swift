@@ -90,6 +90,21 @@ import Testing
     #expect(grown(1_020, 300, on: nil) == NSRect(x: 1_020, y: 220, width: 600, height: 428))
 }
 
+@MainActor
+@Test(.enabled("there is no screen here") { await MainActor.run { NSScreen.main != nil } })
+func theWindowItselfStaysOnItsScreen() throws {
+    let screen = try #require(NSScreen.main).visibleFrame
+    let window = NSWindow(contentRect: NSRect(x: screen.maxX - 420, y: screen.midY, width: 420, height: 320),
+                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    // As in the app: the view is in its window before the window is in front.
+    SettingsWindow.prepare(window)
+    #expect(window.frame.width == 600)
+    #expect(window.frame.maxX == screen.maxX)
+    window.close()
+}
+
 // MARK: - Every page, in every state
 
 /// What the windows look like depends on five situations. Each is a Mac of its own.

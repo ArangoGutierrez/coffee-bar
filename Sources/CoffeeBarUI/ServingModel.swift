@@ -68,7 +68,7 @@ public final class ServingModel {
     /// stays out of the one place in this application allowed to name
     /// `URLSession`. `noViewGoesAroundTheModel` holds the same line one layer up.
     private let updates: any ReleaseManifestFetching
-    private let policy: StalePolicy
+    let policy: StalePolicy
     private let now: @Sendable () -> Date
     private let monotonicNow: @Sendable () -> TimeInterval
     /// Stops while the Mac sleeps, so a night asleep is not a silent agent.
