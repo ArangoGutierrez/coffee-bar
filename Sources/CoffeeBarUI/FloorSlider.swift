@@ -30,7 +30,7 @@ struct FloorDraft {
     }
 }
 
-/// The battery floor's one control, shared by Preferences and the quick start.
+/// The battery floor's one control. The Power page draws it.
 struct FloorSlider: View {
     let model: ServingModel
     /// Lives as long as one drag. The stored floor belongs to the model.

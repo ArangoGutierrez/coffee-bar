@@ -10,14 +10,12 @@ import CoffeeBarTestSupport
 
 /// The lid-closed surfaces, and the measurement that bounds them.
 ///
-/// **Three surfaces, and issue #56 is why there are three.** The Serving panel
-/// carried roughly 80 words of documentation about lid-closed mode inside a
-/// 260pt popover — neither live state nor a control, which is what that panel is
-/// for. It now carries nothing. The Preferences window carries the SHORT
-/// version, beside the other power settings, and `site/docs.html` carries the
-/// explanation for a reader who has never seen the source. Each of the three has
-/// its own check below, and the panel's is a NEGATIVE one in
-/// `AppLayerBoundary_test.swift`.
+/// **Three surfaces, and issue #56 is why there are three.** The panel once
+/// carried roughly 80 words of documentation about lid-closed mode, neither live
+/// state nor a control, which is what that panel is for. It now has the time that
+/// is left while a hold is on, and nothing otherwise. The settings window carries
+/// the SHORT version on the page Lid closed, and `site/docs.html` carries the
+/// explanation for a reader who has never seen the source.
 ///
 /// **What the app can show, and what it measurably cannot.** Issue #13 asked the
 /// panel to read the journal unprivileged and show whether lid-closed mode is
@@ -31,16 +29,16 @@ import CoffeeBarTestSupport
 ///   path INSIDE it fails with EACCES, and so does `open(2)`. The user cannot
 ///   learn the journal's mode, its contents, or whether it exists at all.
 ///
-/// So coffee-bar does not invent a state display. It prints the command, states
-/// that it cannot read the state, and names the command that can. Weakening the
+/// So coffee-bar does not invent a state display. It counts the time of a hold that
+/// it started itself, states that it cannot read the state, and names the command
+/// that can. Weakening the
 /// journal's modes to make a nicer surface was rejected: the modes are a
 /// security property and they outrank any panel.
 ///
 /// **What these checks CANNOT do, stated so nobody over-trusts them.** M1 design
 /// §5.4 forbids asserting on rendered AppKit text, so nothing here watches
-/// anything draw. `theLidClosedSummaryIsInThePreferencesWindowAndNotInThePanel`
-/// in `AppLayerBoundary_test.swift` is the tripwire on both sides of the move,
-/// and it proves which view NAMES the property, never that the pixels are right.
+/// anything draw. `ViewWiring_test.swift` proves which view NAMES a property, never
+/// that the pixels are right.
 /// The site check reads a file on disk, so it proves the page SAYS this; it
 /// cannot prove the page was ever published.
 
@@ -340,7 +338,7 @@ private let documentedProbe = ServingModel.documentedProbePath
     }
 
     #expect(sentences <= 2, """
-        the lid-closed summary runs to \(sentences) sentences. Preferences gets \
+        the lid-closed summary runs to \(sentences) sentences. Settings gets \
         the SHORT version and site/docs.html gets the explanation — a paragraph \
         moved between two windows is issue #56 reopened. It reads:
         \(summary)
@@ -431,7 +429,7 @@ private let documentedProbe = ServingModel.documentedProbePath
     #expect(section.count > 600, """
         the lid-closed section of site/docs.html is \(section.count) characters. \
         It replaced roughly 80 words in the panel and has to say MORE than the \
-        summary in Preferences, not less.
+        summary in Settings, not less.
         """)
 
     // Both commands, verbatim from the model. The page and the window print one
@@ -569,7 +567,7 @@ private func declaredExecutables() throws -> [String] {
     // `Sources/CoffeeBarProbe/main.swift` implements `.arm` against a real
     // `ArmService`. A headline feature of v0.2.0 shipped with no way to reach it
     // for every user who installed from the disk image, while the app's own
-    // Preferences window told them to run it.
+    // settings window told them to run it.
     //
     // Nothing in this package could see that. `Package.swift` declares the
     // product, `swift test` builds it, and every probe test in
@@ -593,7 +591,7 @@ private func declaredExecutables() throws -> [String] {
     #expect(products.contains("coffee-bar-probe"), """
         scripts/build-app.sh bundles \(products.sorted()). `coffee-bar-probe` is \
         not among them, so CoffeeBar.app — and the DMG built from it — ships \
-        without the only entry point lid-closed mode has. The Preferences window \
+        without the only entry point lid-closed mode has. The settings window \
         prints "\(ServingModel.lidClosedCommand)" regardless.
         """)
 
@@ -652,7 +650,7 @@ private func declaredExecutables() throws -> [String] {
     //
     // Both sentences were FALSE when they were read on 2026-08-07. #13 shipped
     // lid-closed mode in v0.2.0, `.arm` reaches a real ArmService with a journal
-    // and a refusal path, and the Preferences window prints the command. A
+    // and a refusal path, and the settings window prints the command. A
     // reader who went looking for the feature was told by the project's own
     // build guide that it did not exist.
     //
@@ -901,59 +899,6 @@ private func declaredExecutables() throws -> [String] {
         """)
 }
 
-@MainActor
-@Test func thePreferencesWindowAsksTheRunningBundleWhereTheProbeIs() throws {
-    // The half the pure checks above cannot reach. `probePath(besideExecutable:)`
-    // can be perfectly derived and still be dead code, if the view calls it with
-    // the documented literal — or never calls it at all and prints
-    // `documentedProbePath` directly. Both compile, both look right in a diff,
-    // and both reintroduce exactly the defect the derivation exists to remove.
-    //
-    // COMMENT-STRIPPED, for the reason every source scan in this target is: the
-    // derivation is explained in prose in `ServingModel.swift` and a raw read
-    // would find `Bundle.main.executableURL` in an explanation of a call that
-    // had been deleted.
-    let window = uiPackageRoot().appending(path: "Sources/CoffeeBarUI/SettingsView.swift")
-    let stripped = swiftCodeWithoutComments(try String(contentsOf: window, encoding: .utf8))
-
-    // WHITESPACE REMOVED, not merely collapsed, and this was measured rather
-    // than anticipated: the call is long enough that the view wraps it over
-    // three lines, so a needle containing `(besideExecutable:` never matches the
-    // raw text. The first run of this guard failed against a CORRECT view — a
-    // guard that is red when the code is right teaches people to silence it.
-    //
-    // Removing every space also makes this indifferent to how the call is later
-    // reformatted, which is the right sensitivity: what is under test is that
-    // the call is MADE, never how it is laid out.
-    let code = stripped.replacingOccurrences(of: "\\s+", with: "",
-                                             options: .regularExpression)
-
-    #expect(code.contains("Bundle.main.executableURL"), """
-        SettingsView.swift never reads Bundle.main.executableURL, so the \
-        probe path it prints cannot depend on where this copy of coffee-bar is \
-        installed. `versionLine(from: Bundle.main.infoDictionary)` in this same \
-        file is the shape: the view supplies the machine-dependent value and the \
-        model stays pure.
-        """)
-
-    #expect(code.contains("ServingModel.probePath(besideExecutable:"), """
-        SettingsView.swift never calls ServingModel.probePath(besideExecutable:), \
-        so whatever it prints is not the derivation this package holds under test.
-        """)
-
-    // DISCRIMINATES against the other way to get this wrong: calling the
-    // derivation AND then printing the documented literal anyway. The literal is
-    // for documents, which cannot ask a running process anything; a window can,
-    // and a window that prints it has thrown the answer away.
-    #expect(!code.contains("ServingModel.documentedProbePath"), """
-        SettingsView.swift names ServingModel.documentedProbePath. That \
-        constant is the DISK-IMAGE location, for pages that cannot ask a running \
-        process where it lives. This window can ask. Printing the literal tells \
-        a Homebrew user — and the maintainer running a build from source — to \
-        type a path that is not on their machine.
-        """)
-}
-
 // MARK: - Issue #79: the sentence is pasted into a root shell, so it has to
 //                    survive one
 
@@ -1104,7 +1049,7 @@ private func shellSplit(of command: String) throws -> ShellSplit {
         // reason `theArmedProbeIsNeverTheCopyInsideTheAppBundle` reads the
         // summary rather than a command accessor.
         #expect(ServingModel.lidClosedSummary(probeAt: probe.path, holdingFor: ProbeVerb.defaultTTLSeconds).contains(command), """
-            for \(probe.label), the Preferences window does not print the install \
+            for \(probe.label), the settings window does not print the install \
             command this guard checked. It reads:
             \(ServingModel.lidClosedSummary(probeAt: probe.path, holdingFor: ProbeVerb.defaultTTLSeconds))
             """)
@@ -1249,7 +1194,7 @@ private func shellSplit(of command: String) throws -> ShellSplit {
     for state in [PrivilegedHelperState.stale, .unverifiable] {
         let line = try #require(ServingModel.staleHelperPanelAdvisory(state: state))
         // The way to the page is a button beside it.
-        #expect(!line.contains("Preferences"))
+        #expect(!line.contains("Settings"))
         #expect(!line.contains("sudo"))
         #expect(line.count < 120)
     }
@@ -1306,7 +1251,7 @@ private func surfaceBytes(_ name: String) throws -> String {
 private let refutedArmStateClaims = [
     // SHIPPED, and it was published. `site/docs.html` carried it twice on
     // `4bf259d`: once as visible copy and once inside the `FAQPage` JSON-LD.
-    // It is false because arming from the Preferences window makes the helper
+    // It is false because arming from the settings window makes the helper
     // report what it recorded, and `HelperArmOutcome.armed` renders that as
     // "Lid-closed mode is armed for ...". Nothing pinned it, which is why it
     // survived a release cycle and reached a public announcement draft.
@@ -1314,12 +1259,10 @@ private let refutedArmStateClaims = [
 
     // NEVER SHIPPED, and refused before it could. The v0.3 documentation brief
     // asked for the correction to be written as "the panel shows it". The panel
-    // shows nothing about this mode:
-    // `theLidClosedSummaryIsInThePreferencesWindowAndNotInThePanel` in
-    // `AppLayerBoundary_test.swift` is a NEGATIVE guard holding it out, issue
-    // #56 removed the paragraph, and the helper's XPC protocol has no verb that
-    // could answer the question anyway. Correcting a false claim with a second
-    // false claim is the failure this entry exists against.
+    // shows the time of a hold that the app started, and nothing about one that
+    // was armed with `sudo`: the helper's XPC protocol has no verb that could
+    // answer the question. Correcting a false claim with a second false claim is
+    // the failure this entry exists against.
     "The panel shows you whether lid-closed mode is armed.",
 ]
 
@@ -1328,7 +1271,7 @@ private let refutedArmStateClaims = [
 /// **Named bug this catches, and it is the reason issue #71 needed a guard at
 /// all.** The first sentence above was true of the build that shipped it and
 /// stopped being true when arming moved to a button. Nothing in 1224 tests read
-/// it, so it stayed on the site, went into the Preferences window, and was on
+/// it, so it stayed on the site, went into the settings window, and was on
 /// its way into a public announcement. A false claim with no check behind it
 /// does not decay; it gets copied.
 ///
@@ -1364,9 +1307,9 @@ private let refutedArmStateClaims = [
         for claim in refutedArmStateClaims {
             #expect(!bytes.contains(claim), """
                 \(name) states a claim about lid-closed mode that this product \
-                refuted: "\(claim)" Arming from the Preferences window makes the \
-                helper report what it recorded, and the panel carries no \
-                lid-closed surface at all. Check the JSON-LD block as well as \
+                refuted: "\(claim)" Arming from the settings window makes the \
+                helper report what it recorded, and the panel knows only of a hold \
+                that the app started. Check the JSON-LD block as well as \
                 the visible copy.
                 """)
         }
@@ -1382,7 +1325,7 @@ private let refutedArmStateClaims = [
 /// "cannot" and "armed" to survive somewhere in the section, which this
 /// satisfies without overstating what the app can see.
 private let publishedArmStateClaim =
-    "While a hold that you armed from the app is on, the panel and the Preferences window show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time."
+    "While a hold that you armed from the app is on, the panel and Settings show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time."
 
 /// The visible copy and the structured-data copy say the same thing.
 ///

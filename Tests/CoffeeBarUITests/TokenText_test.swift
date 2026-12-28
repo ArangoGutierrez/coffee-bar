@@ -7,7 +7,7 @@ import Foundation
 import Testing
 @testable import CoffeeBarUI
 
-// What the panel, the details and Preferences say about tokens. The views only
+// What the panel, the details and Settings say about tokens. The views only
 // draw these, so every number and every sentence can be checked without one.
 
 private let day = Day(year: 2026, month: 12, day: 25)
@@ -48,7 +48,19 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
             == "1 token · cache read 0%")
     #expect(TokenText.headline(summary(), isCounting: true) == "No tokens counted yet.")
     #expect(TokenText.headline(summary(), isCounting: false)
-            == "Nothing is being counted. Preferences says why.")
+            == "Nothing is being counted.")
+}
+
+@Test func thePageSaysWhyNothingIsCounted() {
+    func why(isOn: Bool, isCounting: Bool, hasNotices: Bool = false) -> String? {
+        TokenText.whyNothingIsCounted(isOn: isOn, isCounting: isCounting, hasNotices: hasNotices)
+    }
+    #expect(why(isOn: true, isCounting: true) == nil)
+    // Said beside older counts too, or they look like the ones of today.
+    #expect(why(isOn: false, isCounting: false) == "Counting tokens is switched off.")
+    #expect(why(isOn: true, isCounting: false)
+            == "No agent reports its tokens to coffee-bar. The Agents page has what to do.")
+    #expect(why(isOn: true, isCounting: false, hasNotices: true) == nil, "the notice above says it")
 }
 
 @Test func theBatteryLineSaysWhileAndNotFor() {
@@ -56,18 +68,6 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     // price.
     #expect(TokenText.batteryLine(summary([(.claudeCode, "a", 5)])) == nil)
     #expect(TokenText.batteryLine(summary(battery: [nil: 3, "a": 11.2])) == "Battery used while working: 14%")
-}
-
-@Test func thePanelNamesTheThreeBusiestRepositoriesOfAllTools() {
-    let busy = summary([(.claudeCode, "coffee-bar", 1_100_000), (.claudeCode, nil, 320_000),
-                        (.claudeCode, "other", 90_000), (.claudeCode, "fourth", 10_000), (.codex, "other", 110_000)],
-                       battery: ["coffee-bar": 9, "other": 3, "fourth": 1])
-    #expect(TokenText.panelRows(busy) == [
-        TokenRow(name: "coffee-bar", tokens: "1.10 M", battery: "9%"),
-        TokenRow(name: "Unknown repository", tokens: "320.0 K", battery: ""),
-        TokenRow(name: "other", tokens: "200.0 K", battery: "3%"),
-    ])
-    #expect(TokenText.panelRows(summary()) == [])
 }
 
 @Test func theDetailsNameEveryRepositoryAndWhatIsShared() {
@@ -109,7 +109,7 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     #expect(TokenPeriod.allCases.map(\.title) == ["Today", "7 days", "90 days"])
 }
 
-// MARK: - Preferences
+// MARK: - Settings
 
 @Test func everyStateOfClaudeCodeIsExplained() {
     func say(_ wiring: TapWiring, last: String? = nil, isOn: Bool = true, plugin: Bool = true) -> String {
@@ -178,7 +178,7 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
         Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
         Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
         they can be half of the tokens. \
-        For a full count, see Set up by hand in Preferences.
+        For a full count, see Set up by hand, on the Agents page.
         """)
 }
 

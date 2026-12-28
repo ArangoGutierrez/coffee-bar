@@ -4,7 +4,7 @@
 import CoffeeBarCore
 import SwiftUI
 
-/// The list of apps that may make room, in Preferences. The user picks from what
+/// The list of apps that may make room, in Settings. The user picks from what
 /// runs, and nothing is on it by default.
 struct ListedAppsView: View {
     let room: MakeRoom

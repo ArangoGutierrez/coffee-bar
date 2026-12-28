@@ -276,7 +276,7 @@ struct SettingsStoreTests {
         // built-in `integer(forKey:)` answers 0 for a key nobody wrote, and a
         // hold of 0 seconds printed into `--ttl` arms a mode that expires before
         // the watchdog's first tick — lid-closed mode would appear to do nothing
-        // at all for every user who never opened Preferences.
+        // at all for every user who never opened Settings.
         let suite = try throwawaySuite()
         defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
@@ -411,7 +411,7 @@ struct SettingsStoreTests {
         //   - CHOSE SOMETHING — a set.
         //
         // Named bug this catches: `?? []` on the read. That folds the first two
-        // together, so an existing user who has never opened Preferences is
+        // together, so an existing user who has never opened Settings is
         // treated as one who ticked every box off, and the panel goes quiet for
         // the first-run user the advisory exists for. Issue #52's wizard has to
         // tell the same two apart to know whom to show itself to.
@@ -600,7 +600,7 @@ struct SettingsStoreTests {
         // consequence the others do not: it is the ONLY thing that stops the
         // update check running again. A rename reads as "never checked" on the
         // next launch, so coffee-bar posts a request off the machine at every
-        // start — the "at most once a day" the Preferences window states would
+        // start — the "at most once a day" the settings window states would
         // be false, silently, and nothing anywhere would report it.
         //
         // It collides most dangerously with `batteryFloorPercent` and
@@ -723,7 +723,7 @@ struct SettingsStoreTests {
         // default here — but the seam answers `nil`, and the installer's guard
         // is written against `== true` so that BOTH readings refuse. A `?? true`
         // anywhere on this path installs a launch agent for every user who has
-        // never opened Preferences, which is the one thing design §6 forbids
+        // never opened Settings, which is the one thing design §6 forbids
         // outright.
         let suite = try throwawaySuite()
         defer { suite.remove() }

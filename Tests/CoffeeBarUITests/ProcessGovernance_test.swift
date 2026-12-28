@@ -982,7 +982,7 @@ private func aToolCall(session: String = "s1") -> HookEvent {
 
     @MainActor
     @Test func aListedAppIsQuietAndGetsItsSpeedBackWhenTheUserGoesToIt() {
-        // What the list in Preferences and the notice of macOS lead to, through
+        // What the list in Settings and the notice of macOS lead to, through
         // the model. Slack is known by its identifier here, not by its name.
         let fixture = Fixture(running: [slackPID], table: [snapshot(slackPID, "Slack"),
                                                            snapshot(4_244, "Helper", ppid: slackPID)],

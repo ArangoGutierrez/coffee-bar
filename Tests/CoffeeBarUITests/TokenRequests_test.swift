@@ -20,12 +20,12 @@ private func request(_ id: String? = nil, session: String = recordedSession, in 
 @Test func theFirstRequestStartsTheCounting() {
     let bench = TokenBench(wiring: .notWired)
     #expect(bench.store.claims == 0)
-    #expect(!bench.tap.isShown)
+    #expect(bench.tap.foot == nil)
     bench.tap.hear(request(), from: .claudeCode)
     #expect(bench.today.tokens == [.claudeCode: 1_000])
     #expect(bench.today.cacheReadShare == 0.9)
     #expect(bench.tap.isCounting)
-    #expect(bench.tap.isShown)
+    #expect(bench.tap.foot == "1.0 K tokens today")
     #expect(bench.tap.lastCounted == [.claudeCode: bench.now])
     #expect(bench.claude.starts == 0, "a hook needs no receiver")
     bench.tick()
@@ -210,14 +210,14 @@ func aRequestThatThePluginAndTheTelemetryReportCountsOnce(pluginFirst: Bool) thr
     #expect(!bench.claude.isRunning)
     bench.tap.hear(request(), from: .codex)
     #expect(bench.today.total == claudeTotal, "what was counted stays, and nothing is added")
-    #expect(bench.tap.isShown)
+    #expect(bench.tap.foot != nil)
 
     // It is remembered, and a copy of the app that starts now asks for nothing.
     let next = TokenBench(settings: bench.settings)
     #expect(!next.tap.isOn)
     next.tap.hear(request(), from: .codex)
     #expect(next.store.claims == 0 && next.claude.starts == 0)
-    #expect(!next.tap.isShown)
+    #expect(next.tap.foot == nil)
 
     next.tap.setOn(true)
     #expect(next.claude.isRunning)
@@ -231,9 +231,9 @@ func aRequestThatThePluginAndTheTelemetryReportCountsOnce(pluginFirst: Bool) thr
     // because no request has come yet.
     let bench = TokenBench(wiring: .notWired)
     bench.tap.readSettings(reporters: [.codex])
-    #expect(bench.tap.isCounting && bench.tap.isShown)
+    #expect(bench.tap.isCounting)
     #expect(bench.tap.isCounted(.codex) && !bench.tap.isCounted(.claudeCode))
-    // Preferences reads the settings again and knows nothing of plugins.
+    // Settings reads the settings again and knows nothing of plugins.
     bench.tap.readSettings()
     #expect(bench.tap.isCounted(.codex))
     bench.tap.readSettings(reporters: [])

@@ -144,7 +144,7 @@ First a status block, always there. The first line that applies:
 | State | Words | Buttons |
 |---|---|---|
 | The helper is asked | as below, with a spinner | all off |
-| A hold with a known end | On, and the bar with its line as today | Start again, End |
+| A hold with a known end | On. The Mac stays awake when you close the lid. Below it the bar with its line as today | Start again, End |
 | Sleep is off, no known end, helper registered | Sleep is switched off on this Mac. It stays awake with the lid closed. | End |
 | Sleep is off, no helper registered | the same, and `turnSleepOn` with the command | none |
 | Off, helper registered | Off. The Mac sleeps when you close the lid. | Arm lid-closed mode |
@@ -272,7 +272,9 @@ One list in the model, each entry with a short line, and a page or none.
 
 | Today | In the panel | Show opens |
 |---|---|---|
-| `hookAdvisory` | short, one line for each agent | Agents, Set up by hand, where the full sentence and the snippet are |
+| `hookAdvisory`, some hooks missing | "Some hooks for Claude Code are missing." | Agents, Set up by hand, where the full sentence and the snippet are |
+| `hookAdvisory`, nothing set up and never heard | "Claude Code is not connected." | Agents, where the command is |
+| `hookAdvisory`, a plugin that does not find the app | short | Agents, because a plugin has no file to change by hand |
 | `staleHelperPanelAdvisory` | as today, without "See Preferences" | Lid closed |
 | `suppressionAdvisory` | whole, only where it says more than the status: On was refused or released, and the control went back | none |
 | `lidHoldEnded` | whole | none |
@@ -281,6 +283,9 @@ One list in the model, each entry with a short line, and a page or none.
 | notices of the token count | short | Tokens |
 
 A warning without a page is never shortened.
+
+Changed while it was built: the approved table sent every hook warning to **Set up by hand**.
+Somebody who has connected nothing needs one command, and that is on Agents.
 
 ## 6. First run
 

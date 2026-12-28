@@ -160,7 +160,7 @@ public enum BrandPalette {
     /// Issue #30 was therefore answered by spending SHAPE instead. The
     /// advisories dropped the pigment for a symbol and a `.primary` sentence;
     /// see `AdvisoryRow` in `AdvisoryRow.swift`, which both the panel and the
-    /// Preferences window render through. This value is unchanged because
+    /// settings window render through. This value is unchanged because
     /// nothing here was wrong — the role was never the carrier.
     ///
     /// So: `.warning` marks an icon or a rule, never body text in the light

@@ -7,12 +7,16 @@ import SwiftUI
 
 /// The words around the rows. `AgentRow` has those inside.
 enum AgentText {
+    /// Never folded: whoever runs the command lets this happen.
+    static let whatTheCommandDoes = """
+        The command installs a plugin. At each event of a session it starts a short program that tells this app. \
+        coffee-bar writes to no settings file.
+        """
     static let intro = """
         For Claude Code and Codex, one command installs the coffee-bar plugin. coffee-bar then keeps the Mac awake \
         while the agent works, counts its tokens, and lets it ask for the Mac by itself. You run the command: \
         coffee-bar writes to no settings file.
         """
-    /// Said where the command is, because whoever runs it lets this happen.
     static let whatThePluginIs = """
         The plugin comes from github.com/ArangoGutierrez/coffee-bar. At each event of a session it starts a short \
         program that tells this app. In Claude Code a small part of it runs inside Claude Code itself, and hands \
@@ -21,42 +25,41 @@ enum AgentText {
     static let byHand = "Set up by hand"
 }
 
-/// Every agent, how coffee-bar stands with it, and the one thing to do next. In
-/// Settings and in the first-run sheet.
+/// What the plugin does, every agent with how coffee-bar stands with it, and the one thing
+/// to do next. On the Agents page and in the first run, as rows of the form it is put in.
 struct YourAgents: View {
     let model: ServingModel
     /// The folder of the running app's programs.
     var folder = Bundle.main.executableURL?.deletingLastPathComponent().path
     var home = FileManager.default.homeDirectoryForCurrentUser.path
+    /// Nil where there is no way to the counts, as in the first run.
+    var openCounts: (() -> Void)?
     /// Whose lines are on the clipboard, as far as this window knows.
     @State private var copied: AgentTool?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Your agents").font(.headline)
-            Caption(AgentText.intro)
-            ForEach(model.agentRows(folder: folder, home: home), id: \.tool) { row in
-                AgentRowView(row: row, tap: model.tokens, copied: $copied)
+        // On the one view that is always there. The rows below it are rows of the form, and
+        // each would do it once more.
+        Caption(AgentText.whatTheCommandDoes)
+            // It says what was just done, and the clipboard may hold something else soon.
+            .task(id: copied) {
+                guard copied != nil, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+                copied = nil
             }
-            Caption(AgentText.whatThePluginIs)
-            if let tokens = model.tokens, tokens.missesOwnRequests { Caption(TokenText.ownRequests) }
-        }
-        // It says what was just done, and the clipboard may hold something else soon.
-        .task(id: copied) {
-            guard copied != nil, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
-            copied = nil
-        }
-        .onAppear { model.refresh() }
-        // Back from the terminal in which the command ran.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.refresh()
+            .onAppear { model.refresh() }
+            // Back from the terminal in which the command ran.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.refresh()
+            }
+        ForEach(model.agentRows(folder: folder, home: home), id: \.tool) { row in
+            AgentRowView(row: row, openCounts: openCounts, copied: $copied)
         }
     }
 }
 
 struct AgentRowView: View {
     let row: AgentRow
-    let tap: TokenTap?
+    let openCounts: (() -> Void)?
     @Binding var copied: AgentTool?
 
     var body: some View {
@@ -84,7 +87,7 @@ struct AgentRowView: View {
     }
 
     @ViewBuilder private var button: some View {
-        if let title = row.buttonTitle(isCopied: copied == row.tool) {
+        if row.action != .details || openCounts != nil, let title = row.buttonTitle(isCopied: copied == row.tool) {
             Button(title.shown) { act() }.accessibilityLabel(title.spoken)
         }
     }
@@ -93,7 +96,7 @@ struct AgentRowView: View {
         switch row.action {
         case .run(let command): copy(command)
         case .copyHooks: HookSnippet.json(for: row.tool).map(copy)
-        case .details: if let tap { TokenDetailsWindow.shared.show(tap) }
+        case .details: openCounts?()
         case nil: break
         }
     }
@@ -104,64 +107,12 @@ struct AgentRowView: View {
     }
 }
 
-/// The same without the plugin, for whoever wants to see each line first, or runs
-/// a tool that has none.
-struct AgentsByHand: View {
-    let model: ServingModel
-
-    var body: some View {
-        DisclosureGroup(AgentText.byHand) {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Hooks").font(.headline)
-                Caption(ServingModel.agentToolsLabel)
-                if let advisory = model.hookAdvisory { Caption(advisory) }
-                if let advice = model.interruptAdvice { Caption(advice) }
-
-                // Built over the list that the advisory is built over, so that no
-                // tool gets advice without the lines that answer it.
-                ForEach(AgentTool.hookTools, id: \.self) { tool in
-                    HStack {
-                        // The user's own answer to which tools they run. The panel
-                        // speaks about no other.
-                        Toggle(isOn: Binding(get: { model.advises(tool) },
-                                             set: { model.setAdvises($0, for: tool) })) {
-                            Text("~/" + (HookHealth.settingsPath(for: tool) ?? ""))
-                                .font(.caption)
-                                .monospaced()
-                        }
-
-                        Spacer()
-
-                        Button("Copy hook snippet") {
-                            guard let snippet = HookSnippet.json(for: tool) else { return }
-                            CopyLines.copy(snippet, to: .general)
-                        }
-
-                        // In Finder and not in an editor. What the user merges goes
-                        // into a file that has their own settings.
-                        Button("Reveal") {
-                            if let url = HookHealthReader.defaultURL(for: tool) {
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
-                            }
-                        }
-                    }
-                }
-
-                AgentSetup()
-                if let tokens = model.tokens { ClaudeTelemetry(tap: tokens) }
-            }
-            .padding(.top, 10)
-        }
-    }
-}
-
 /// The lines with which Claude Code reports every request, its own too.
 struct ClaudeTelemetry: View {
     let tap: TokenTap
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("All requests of Claude Code").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
             Caption(TokenText.claudeState(
                 tap.wiring, last: tap.lastTelemetry.map { TokenText.time(of: $0, now: Date(), zone: .autoupdatingCurrent) },
                 isOn: tap.isOn, pluginCounts: tap.countsClaudeRequests))

@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarTestSupport
 import Foundation
 import Testing
 
@@ -196,4 +197,15 @@ private func matches(of pattern: String, in text: String,
     let ns = text as NSString
     return regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         .map { ns.substring(with: $0.range(at: 1)) }
+}
+
+/// The script presses the button that has this name for VoiceOver. A panel that calls it
+/// something else would make the script stop at a correct app.
+@Test func theScriptLooksForTheButtonThatThePanelHas() throws {
+    let script = try String(contentsOf: acceptanceScript, encoding: .utf8)
+    #expect(try matches(of: "(?m)^BUTTON_NAME=\"([^\"]+)\"$", in: script) == ["Settings"])
+
+    let panel = swiftCodeWithoutComments(
+        try String(contentsOf: acceptancePackageRoot().appending(path: "Sources/CoffeeBarUI/PanelView.swift"), encoding: .utf8))
+    #expect(panel.components(separatedBy: ".accessibilityLabel(\"Settings\")").count == 2)
 }

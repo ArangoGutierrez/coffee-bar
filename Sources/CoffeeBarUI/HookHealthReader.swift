@@ -33,7 +33,7 @@ public protocol HookHealthProviding: Sendable {
     /// mid-setup and the advisory is for them — and a tool they did not name is
     /// still reported on when its file IS there, because the file is evidence
     /// and throwing it away would silence every user who has never opened
-    /// Preferences. Deciding what to SAY out of what is reported is
+    /// Settings. Deciding what to SAY out of what is reported is
     /// `ServingModel.hookAdvisory`'s job, one layer up, where the user's choice
     /// lives.
     func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus]
@@ -227,7 +227,7 @@ public struct HookHealthReader: HookHealthProviding {
     ///
     /// The file being there is still evidence in its own right, which is why
     /// this is an `||` and not a replacement. A user who has never opened
-    /// Preferences has named nothing, and coffee-bar has to keep working for
+    /// Settings has named nothing, and coffee-bar has to keep working for
     /// them: `ServingModel` decides what an empty answer means, and this reader
     /// only ever reports what it can see.
     ///

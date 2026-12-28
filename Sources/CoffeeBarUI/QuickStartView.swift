@@ -3,112 +3,46 @@
 
 import SwiftUI
 
-/// The first-run quick start (issue #52): the agents, two questions, then out of the
-/// way.
+/// The first run (issue #52): the agents, and what holds without a question.
 ///
-/// **It is also the UPGRADE experience.** It is presented once to everyone
-/// rather than only to a user with no settings, which is why every control here
-/// is bound to a value the user may already have chosen.
-///
-/// EVERY CONTROL BINDS TO `ServingModel`, and none of them holds a copy. That is
-/// what makes two things true at once and neither is a coincidence:
-///
-///   1. **Pre-filling is free and cannot write.** The page shows what the
-///      getters report, and a getter writes nothing. There is no seeding step to
-///      forget to leave out, so a user who clicks through without touching
-///      anything keeps their 40% floor rather than being handed the product's
-///      15%.
-///   2. **Every answer lands on the key the Settings window writes.** These are
-///      the same properties `SettingsView` binds to, so the wizard has no
-///      write path of its own to spell a key differently in. A key is a STORED
-///      FORMAT — `SettingsKey` says so — and a second spelling works until the
-///      app restarts and then reverts with nothing to report.
-///
-/// A `@State` mirror of any answer would give up both.
-/// `theQuickStartPageConnectsAgentsAndAsksThroughTheModel` refuses one.
-///
-/// TWO QUESTIONS AND NO MORE. `quietEverythingElse` and the lid-closed hold
-/// are settings, not first-run questions: the first does nothing until a user
-/// has named a demotable process, and the second configures a mode this process
-/// cannot arm. Both are in the window behind this page, where a user meets them
-/// after coffee-bar is already working.
-///
-/// Every sentence comes from `ServingModel` with none composed here — M1 design
-/// §5.4 forbids asserting on rendered AppKit text, so copy written in a view is
-/// copy no check reads.
+/// Whoever updates sees it once too, so nothing here may change what they chose. The one
+/// thing it does is what the Agents page does, through the same rows. It asked for the
+/// screen and the battery floor as well until 0.3.1. Both have a value that suits most, and
+/// the page says which and where.
 public struct QuickStartView: View {
-    @Bindable var model: ServingModel
+    /// Inside the settings window as it opens the first time.
+    static let size = CGSize(width: 520, height: 460)
+
+    let model: ServingModel
 
     public init(model: ServingModel) { self.model = model }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(ServingModel.quickStartIntro)
-                        .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(ServingModel.quickStartIntro)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
 
-                    // The rows of the window behind this page. A command that is run
-                    // while the page is open shows here.
-                    YourAgents(model: model)
-
-                    // The display question. The picker is the one `SettingsView`
-                    // draws, labels included, because they are the same question and
-                    // two wordings of it would be two things for the user to
-                    // reconcile.
-                    Text(ServingModel.quickStartDisplayQuestion)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Picker("Display", selection: $model.holdDisplayAwake) {
-                        Text(ServingModel.displayLabel(for: false)).tag(false)
-                        Text(ServingModel.displayLabel(for: true)).tag(true)
-                    }
-
-                    Text(ServingModel.quickStartFloorQuestion)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    // The control Preferences uses, so the two apply the floor by
-                    // the same rule.
-                    FloorSlider(model: model)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsForm {
+                Section { YourAgents(model: model) }
+                Section { Caption(model.floorSentence) }
             }
 
             Divider()
 
-            // BOTH EXITS, and they do different things — see
-            // `completeQuickStart()` and `deferQuickStart()`. "Ask me later"
-            // records nothing at all, so the page returns next launch; that
-            // is the difference between "not now" and "never", and it is one
-            // line away from being lost. They stay below the page, in sight at every
-            // length of it.
-            //
-            // Neither writes an answer. Every answer was written as the user
-            // gave it, by the bindings above.
+            // Two ways out that are not the same. "Ask me later" records nothing, so the page
+            // is back at the next start. Below the page, in sight at every length of it.
             HStack {
-                Button(ServingModel.quickStartDeferLabel) {
-                    model.deferQuickStart()
-                }
-
+                Button(ServingModel.quickStartDeferLabel) { model.deferQuickStart() }
                 Spacer()
-
-                Button(ServingModel.quickStartFinishLabel) {
-                    model.completeQuickStart()
-                }
-                .keyboardShortcut(.defaultAction)
+                Button(ServingModel.quickStartFinishLabel) { model.completeQuickStart() }
+                    .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        // Sized to the window it is presented over, so the page does not open a
-        // sheet narrower than the settings behind it. `SettingsView` opens at
-        // 420 and states why that number is the maintainer's rather than a
-        // derivation; matching it keeps the two from disagreeing.
-        .frame(minWidth: 420, idealWidth: 420, minHeight: 320, idealHeight: 560)
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }

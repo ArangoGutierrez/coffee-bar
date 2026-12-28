@@ -249,7 +249,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
     // reader told about nobody still reports what it can see.
     //
     // Named bug this catches: `selected.contains(tool)` replacing the existence
-    // test rather than joining it. Every user who has never opened Preferences
+    // test rather than joining it. Every user who has never opened Settings
     // would then hear nothing about the tool they actually run.
     let root = packageRoot.appending(path: "Tests/Fixtures")
     let reader = HookHealthReader(hookFiles: [
@@ -401,7 +401,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
 /// second.
 ///
 /// Internal rather than `private`, which in Swift is scoped to this file.
-/// `SettingsView_test.swift` holds the same no-write line over the window
+/// `ViewWiring_test.swift` holds the same no-write line over the window
 /// that offers the Copy button, and it is the same line for the same reason:
 /// design §6 says print, never write. ONE list in this target, not two — a
 /// second copy drifts from this one, and the two guards then disagree about
@@ -415,9 +415,9 @@ let forbiddenWriteCalls = [
     // characters of Darwin and it walked straight through both entries.
     //
     // `write(` matches all three spellings, and it costs nothing measurable —
-    // no file either this guard or
-    // `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile` reads contains
-    // the substring anywhere, comments included. Every `write(` under
+    // no file that this guard reads contains the substring, comments included,
+    // and of those that `noViewGoesAroundTheModel` reads only the page that
+    // exports the token counts. Every `write(` under
     // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarClient`,
     // `CoffeeBarProbe` or `CoffeeBarGovernorHarness`, and none of those names
     // a way to reach an agent tool's settings file.
@@ -474,7 +474,7 @@ let forbiddenWriteCalls = [
 /// them — a six-line `HookInstaller` appended to
 /// `Sources/CoffeeBarUI/ProcessGovernance.swift` calling
 /// `try? Data(snippet.utf8).write(to: HookHealthReader.defaultURL(for: tool))`,
-/// with a `Button("Install")` beside Reveal in the Preferences window. That
+/// with a `Button("Install")` beside Reveal in the settings window. That
 /// build TRUNCATES AND OVERWRITES `~/.claude/settings.json`,
 /// `~/.codex/hooks.json` and `~/.cursor/hooks.json`, and the whole suite stayed
 /// green: `ProcessGovernance.swift` spells neither `.claude/settings.json` nor
@@ -555,7 +555,7 @@ let pathReachingTokens = [
     // slip past this anchor is how the next file that really does write one
     // gets in.
     //
-    // `YourAgents.swift`, then a part of `SettingsView.swift`, joined when this scan started keying on the
+    // `AgentsPage.swift` joined when this scan started keying on the
     // ACCESSORS rather than on the spelling, and it is the file the widening
     // exists for. It names `HookHealth.settingsPath(for:)` to LABEL each tool's
     // row and `HookHealthReader.defaultURL(for:)` to hand Finder something to
@@ -571,6 +571,7 @@ let pathReachingTokens = [
     // `TokenText.swift` tells the user which file to paste them into.
     // `AgentRows.swift` names the file from which pasted hooks should come out.
     #expect(knowsThePath.sorted() == ["AgentRows.swift",
+                                      "AgentsPage.swift",
                                       "HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
@@ -578,8 +579,7 @@ let pathReachingTokens = [
                                       "TapSnippet.swift",
                                       "TapWiringReader.swift",
                                       "TelemetryRecon.swift",
-                                      "TokenText.swift",
-                                      "YourAgents.swift"],
+                                      "TokenText.swift"],
             "the set of files that can reach the settings path changed: \(knowsThePath.sorted())")
 }
 

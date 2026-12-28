@@ -19,7 +19,7 @@ import Foundation
 /// unable to express one it accepts.
 ///
 /// **Why the value never reaches the daemon.** The hold a user picks here is
-/// written into the `--ttl` of the command the Preferences window PRINTS, and
+/// written into the `--ttl` of the command the settings window PRINTS, and
 /// the user runs that command themselves. It arrives at the root process as an
 /// argument somebody typed, not as a preferences file that process went looking
 /// for. SECURITY.md defers "a root process reading an unprivileged user's

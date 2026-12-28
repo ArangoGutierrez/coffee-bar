@@ -276,7 +276,6 @@ public final class TokenTap {
     /// Also true for a copy that was set aside, which no other thing shows.
     var canDelete: Bool { isOnDisk || !isEmpty }
     var isEmpty: Bool { ledger.isEmpty }
-    var isShown: Bool { isCounting || !isEmpty || !notices.isEmpty }
 
     func summary(of period: TokenPeriod) -> TokenSummary {
         ledger.summary(of: today.adding(1 - period.length)...today)

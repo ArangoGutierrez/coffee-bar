@@ -114,49 +114,29 @@ private func uiCode(_ name: String) throws -> String {
         contentsOf: packageRoot.appending(path: "Sources/CoffeeBarUI/\(name)"), encoding: .utf8))
 }
 
-@Test func bothSurfacesUseTheOneFloorSlider() throws {
-    for name in ["SettingsView.swift", "QuickStartView.swift"] {
-        let code = try uiCode(name)
-        #expect(code.contains("FloorSlider(model: model)"), "\(name) has no floor slider")
-        // A second slider over the floor is a second rule for when it applies.
-        #expect(!code.contains("batteryFloorPercent"), "\(name) binds the floor itself")
-        #expect(!code.contains("BatteryFloor."), "\(name) builds its own floor control")
-    }
-}
-
 @MainActor
-@Test func bothSurfacesSayWhenTheFloorSleepsTheMac() throws {
+@Test func theSentencesSayWhenTheFloorSleepsTheMac() {
     // The user who sets the floor is the one it will put to sleep.
     let idle = "\(Int(FloorSleepGate.requiredIdle / 60)) minutes"
     let warning = "\(Int(FloorSleepGate.warningLength)) seconds"
-    for sentence in [ServingModel.floorSleepNote, ServingModel.quickStartFloorQuestion] {
+    for sentence in [ServingModel.floorSleepNote, SettingText.floorSleepNote] {
+        #expect(sentence.contains("In Auto and On"), "\(sentence)")
         #expect(sentence.contains(idle) && sentence.contains(warning), "\(sentence)")
-        #expect(sentence.contains("In Auto and On") && sentence.contains("another app"), "\(sentence)")
     }
-
-    // Beside the controls it is about, and under both, for the reason
-    // `powerScopeNote` gives: a paragraph above a slider reads as that slider's.
-    let prefs = try uiCode("SettingsView.swift")
-    #expect(braceDepth(atFirst: "ServingModel.floorSleepNote", in: prefs)
-            == braceDepth(atFirst: "Text(\"Power\")", in: prefs))
-    let hold = try #require(prefs.range(of: "LidClosedHold.permitted"))
-    let note = try #require(prefs.range(of: "ServingModel.floorSleepNote"))
-    #expect(hold.upperBound < note.lowerBound)
-
-    // The switch sits on the sentence that says what it switches.
-    let toggle = "Toggle(ServingModel.floorSleepLabel, isOn: $model.sleepsAtFloor)"
-    #expect(braceDepth(atFirst: toggle, in: prefs) == braceDepth(atFirst: "Text(\"Power\")", in: prefs))
-    let control = try #require(prefs.range(of: toggle))
-    #expect(hold.upperBound < control.lowerBound && control.upperBound < note.lowerBound)
+    // The row has no room for what the Mac does not wait for, so the fold says it.
+    #expect(ServingModel.floorSleepNote.contains("another app"))
 }
 
-@Test func theFloorSliderIsDrawnUnconditionally() throws {
-    // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` holds
-    // the use of this view. This holds its inside: the `struct`, `body` and the
-    // `HStack` are the three braces, and nothing else may enclose the control.
+@Test func theFloorSliderTakesItsRangeFromTheRule() throws {
+    // A second rule for the range, or for what a value outside it means, is one that can
+    // disagree with the battery floor that is in force.
     let code = try uiCode("FloorSlider.swift")
-    #expect(braceDepth(atFirst: "Slider(", in: code) == 3)
-    #expect(braceDepth(atFirst: "Text(", in: code) == 3)
+    #expect(code.contains("in: Double(BatteryFloor.permitted.lowerBound)"))
+    #expect(code.contains("... Double(BatteryFloor.permitted.upperBound)"))
+    #expect(code.contains("step: Double(BatteryFloor.step)"))
+    #expect(!code.contains(".bounded("))
+    #expect(code.contains("?? model.floorReadout)"))
+    #expect(conditions(around: "Slider(", in: code) == [] && conditions(around: "Text(", in: code) == [])
 }
 
 @Test func theFloorSliderTellsItsDraftWhenADragBeginsAndEnds() throws {

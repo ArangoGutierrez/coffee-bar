@@ -17,7 +17,7 @@ struct LidBlock: Equatable {
 extension ServingModel {
     func lidBlock(_ availability: HelperAvailability) -> LidBlock {
         if lidHoldLeft != nil {
-            return LidBlock(headline: "On", explanation: nil, primary: .restart, canEnd: true)
+            return LidBlock(headline: "On. The Mac stays awake when you close the lid.", explanation: nil, primary: .restart, canEnd: true)
         }
         let hasHelper = registeredHelperIsActive
         if sleepIsOff == true {

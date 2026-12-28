@@ -202,7 +202,7 @@ public func decide(_ inputs: WatchdogInputs,
     //
     // **WHOSE NUMBER `ttlSeconds` IS, since #74.** It used to be an author's
     // constant that a `--ttl` could raise; it is now the hold the user chose in
-    // Preferences, carried here as the `--ttl` of a command they ran
+    // Settings, carried here as the `--ttl` of a command they ran
     // themselves, and clamped by `JournalRecord` to a ceiling of 24 hours. That
     // changes nothing on this line, and saying so is the point: the rung reads
     // the journal's own field and does not care where it came from, which is

@@ -1,0 +1,118 @@
+// Copyright 2026 Carlos Eduardo Arango Gutierrez
+// SPDX-License-Identifier: Apache-2.0
+
+import AppKit
+import CoffeeBarCore
+import CoffeeBarPower
+import Foundation
+import SwiftUI
+import Testing
+@testable import CoffeeBarUI
+
+// MARK: - What the foot says
+
+@Test func theBatteryIsANumberAndASymbolWithTheRestInWords() {
+    func battery(_ source: PowerSource, _ percent: Int?) -> PanelBattery {
+        PanelBattery(PowerReading(source: source, percent: percent))
+    }
+    #expect(battery(.battery, 61) == PanelBattery(text: "61%", symbol: "battery.50", spoken: "61% · battery"))
+    #expect(battery(.ac, 61) == PanelBattery(text: "61%", symbol: "battery.100.bolt", spoken: "61% · AC power"))
+    #expect(battery(.ac, nil)
+            == PanelBattery(text: "AC power", symbol: "powerplug", spoken: "no battery · AC power"))
+    // The number is what somebody looks for here, so its absence is said in words.
+    #expect(battery(.unknown, nil) == PanelBattery(text: "Battery unknown", symbol: "questionmark.circle",
+                                                   spoken: "The battery cannot be read"))
+    #expect(battery(.battery, nil).text == "Battery unknown" && battery(.unknown, 80).text == "Battery unknown")
+    let steps: KeyValuePairs = [100: "battery.100", 88: "battery.100", 87: "battery.75", 63: "battery.75",
+                                62: "battery.50", 38: "battery.50", 37: "battery.25", 13: "battery.25",
+                                12: "battery.0", 0: "battery.0"]
+    for (percent, symbol) in steps { #expect(battery(.battery, percent).symbol == symbol, "\(percent)") }
+    for symbol in Set(steps.map(\.value)).union(["battery.100.bolt", "powerplug", "questionmark.circle"]) {
+        #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)")
+    }
+}
+
+@MainActor
+@Test func theTimedHoldNamesItsLength() {
+    let bench = WindowBench()
+    #expect(ServingModel.startManualHoldLabel == "Keep awake for 30 minutes")
+    bench.model.startManualHold()
+    #expect(bench.model.endManualHoldLabel == "End (30 min)")
+    bench.pass(8 * 60 + 1)
+    #expect(bench.model.endManualHoldLabel == "End (22 min)")
+    bench.model.endManualHold()
+    #expect(bench.model.endManualHoldLabel == nil)
+}
+
+@MainActor
+@Test func aNewerVersionIsOneLineInThePanel() {
+    let settings = TokenMemorySettings()
+    let bench = WindowBench(settings: settings)
+    #expect(bench.model.newerVersionLine == nil)
+    settings.setStringArray(["updateAvailable", "0.5.0"], forKey: SettingsKey.lastUpdateVerdict)
+    #expect(WindowBench(settings: settings).model.newerVersionLine == "coffee-bar 0.5.0 is published.")
+}
+
+// MARK: - The size
+
+@MainActor
+@Suite(.serialized) struct PanelDrawingTests {
+    /// What a day looks like, and what a bad one does.
+    enum Day: String, CaseIterable { case atWork, quiet, problems, crowded }
+
+    private func bench(_ day: Day) async -> WindowBench {
+        let bench = await (day == .atWork ? Situation.signedWithAHold : .allConnected).bench()
+        switch day {
+        case .quiet:
+            break
+        case .atWork:
+            bench.ask("a", in: "/Users/x/src/website")
+            bench.pass(240)
+            bench.hear("UserPromptSubmit", "b", in: "/Users/x/src/api-server")
+            bench.hear("UserPromptSubmit", "c", in: "/Users/x/src/notes", from: .codex)
+            bench.hear("UserPromptSubmit", "d", in: "/Users/x/src/api-server", from: .codex)
+            bench.pass(120)
+            bench.hear("Stop", "d", in: "/Users/x/src/api-server", from: .codex)
+        case .problems:
+            bench.mac.hooks = [.claudeCode: .missing(["Stop"]), .codex: .strandedPlugin]
+            bench.mac.agents = [.claudeCode: AgentSetUp(ownHooks: .some), .codex: AgentSetUp(plugin: .stranded)]
+            bench.mac.isListening = false
+            bench.mac.power = PowerReading(source: .battery, percent: 9)
+        case .crowded:
+            for index in 0..<14 {
+                bench.hear("UserPromptSubmit", "s\(index)", in: "/Users/x/src/project-\(index)")
+                if index > 9 { bench.hear("Stop", "s\(index)", in: "/Users/x/src/project-\(index)") }
+            }
+        }
+        bench.model.refresh()
+        return bench
+    }
+
+    @Test(arguments: Day.allCases)
+    func thePanelStaysOnTheScreen(day: Day) async throws {
+        // Named bug this catches: the list of sessions pushing the foot out of a screen, where
+        // nobody can reach Settings or Quit any more. It has happened with twelve sessions.
+        let bench = await bench(day)
+        let drawing = try await Drawing(PanelView(model: bench.model), width: PanelView.width)
+        #expect(drawing.height > 150)
+        #expect(drawing.height < 640, "a 13-inch screen has 800 points under the menu bar")
+        if day == .crowded {
+            let list = try #require(drawing.scroll)
+            #expect(bench.model.panelSessions.count == 14)
+            #expect(list.content > list.visible, "all of them are drawn, and the rest is to scroll to")
+            #expect(list.visible > 180, "about six rows are in sight")
+        }
+        try drawing.close(savingAs: "panel-\(day)")
+    }
+
+    @Test(arguments: Situation.allCases)
+    func theFirstRunFitsWithoutScrolling(situation: Situation) async throws {
+        let bench = await situation.bench()
+        let drawing = try await Drawing(QuickStartView(model: bench.model), width: QuickStartView.size.width,
+                                        height: QuickStartView.size.height)
+        let scroll = try #require(drawing.scroll)
+        #expect(scroll.content > 150)
+        #expect(scroll.content <= scroll.visible)
+        try drawing.close(savingAs: "first-\(situation)")
+    }
+}

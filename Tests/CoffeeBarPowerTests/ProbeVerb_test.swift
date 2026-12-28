@@ -171,7 +171,7 @@ func advertisedVerbs(in usage: String) -> [String] {
     // agent run the user had walked away from on purpose.
     //
     // So the default is now the AC hold: long enough to outlast a real run,
-    // bounded by the ceiling, and adjustable in Preferences.
+    // bounded by the ceiling, and adjustable in Settings.
     //
     // Named bug this catches: somebody restores a "safe-looking" short default
     // on battery-life grounds, and lid-closed mode goes back to expiring in the

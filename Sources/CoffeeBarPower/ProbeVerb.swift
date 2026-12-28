@@ -60,7 +60,7 @@ public enum ProbeVerb: String, CaseIterable, Sendable {
     /// ended it in the middle of the long unattended run the mode exists for.
     ///
     /// So this is the AC hold: long enough to outlast a real agent run, and
-    /// adjustable. The Preferences window writes the value a user chose into
+    /// adjustable. The settings window writes the value a user chose into
     /// the `--ttl` on the command it prints, up to the ceiling. That is the
     /// only route the setting takes — nothing here reads a preference file,
     /// because this process runs as root and the preferences belong to a user.
@@ -71,7 +71,7 @@ public enum ProbeVerb: String, CaseIterable, Sendable {
     ///
     /// **Two programs read this string and they are not the same program.**
     /// `main.swift` matches on it to parse argv; `ServingModel` interpolates the
-    /// user's chosen hold beside it into the command the Preferences window
+    /// user's chosen hold beside it into the command the settings window
     /// prints. Before this constant those were two literals in two modules, and
     /// the drift between them is silent in the worst way: `parse()` ignores
     /// unknown flags by design, so renaming the flag in `main.swift` — to

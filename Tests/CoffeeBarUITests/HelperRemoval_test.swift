@@ -802,7 +802,7 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
 @Test func theRemovalControlGoesAwayWithoutARelaunchOnceTheHelperIsGone() async {
     // Named bug: reading the registration only in `refresh()`, which runs on a
     // 30-second timer. The click that makes the answer false happens in the
-    // Preferences window of a running app, so a value left until the next tick
+    // settings window of a running app, so a value left until the next tick
     // leaves the user looking at a Remove button for a helper that is already
     // gone — and clicking it a second time refuses. The same frozen-state
     // defect `armingThroughTheHelperClearsTheStaleAdvisoryOnTheNextRefresh`
@@ -895,75 +895,6 @@ func whoeverArmsWithoutAnAnswerReadsWhatTheMacSays(sleepDisabled: Bool?, says: S
 
 // MARK: - The surface
 
-@Test func thePreferencesWindowOffersRemovalOnlyWhileAHelperIsRegistered() throws {
-    // PRESENCE and CONDITIONALITY together, because for this control they are
-    // one decision. `ServingModel` can hold the whole sequence and
-    // `PrivilegedHelperClient` can take the registration off with every check
-    // in this package green while no surface offers a way to do it — the shape
-    // `ProcGovernor` and `LaunchDaemonInstaller` both shipped in, which issue
-    // #13 exists to complain about.
-    //
-    // The condition is the other half: a Remove button on a Mac with no
-    // registered helper does nothing a user can understand, and on an unsigned
-    // build there is nothing it could ever remove.
-    //
-    // COMMENT-STRIPPED, for the reason the quiet-others guard gives:
-    // `SettingsView.swift` explains every control at length, so a raw read
-    // would be satisfied by prose about a control that had been deleted.
-    let prefs = try removalSurfaceCode()
-
-    // The block the control has to live in, found by its condition. A `contains`
-    // over the whole file proves the button is SPELLED, which is not the
-    // invariant: moving it out of the `if` leaves every `contains` green.
-    let gated = try #require(braceBlock(after: "if model.registeredHelperIsActive", in: prefs), """
-        SettingsView.swift has no `if model.registeredHelperIsActive` block, \
-        so either the removal control is gone or it is offered on machines with \
-        no helper to remove.
-        """)
-
-    #expect(gated.block.contains("removeRegisteredHelper()"), """
-        the removal control is not inside the block that checks for a \
-        registered helper, so the window offers Remove on a Mac that has \
-        nothing to remove, including every unsigned build, where the click \
-        could only ever refuse.
-        """)
-
-    #expect(gated.block.contains("ServingModel.removeHelperLabel"), """
-        SettingsView.swift names its own label for the removal control. It \
-        belongs on ServingModel beside the other control labels, where a check \
-        can read it.
-        """)
-
-    // The way to end a hold and keep the helper. Without it the only control that
-    // ends lid-closed mode uninstalls it.
-    #expect(gated.block.contains("Button(ServingModel.endLidHoldLabel)"))
-    #expect(gated.block.contains("await model.endLidHold()"))
-
-    // The ARM button must NOT have been swept into the same condition. Gating it
-    // on an existing registration is how the button that CREATES one becomes
-    // unreachable, and it is a plausible way to write this change that no
-    // `contains` check above would notice.
-    #expect(!gated.block.contains("buttonTitle"), """
-        the arm control was moved inside the registered-helper condition, so \
-        the button that registers the helper is offered only to users who \
-        already have one.
-        """)
-}
-
-/// `SettingsView.swift`, comment-stripped.
-///
-/// Resolved from `#filePath` rather than from the working directory, so the
-/// scan reads the file in THIS worktree and not whichever checkout the suite
-/// happens to be launched from.
-private func removalSurfaceCode() throws -> String {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests
-        .deletingLastPathComponent()    // …/Tests
-        .deletingLastPathComponent()    // the package root
-    let view = root.appending(path: "Sources/CoffeeBarUI/SettingsView.swift")
-    return swiftCodeWithoutComments(try String(contentsOf: view, encoding: .utf8))
-}
-
 // MARK: - Where the pmset read runs
 
 /// A `CommandRunning` that runs nothing and remembers WHERE it was asked to.
@@ -1041,7 +972,7 @@ private func runningOnTheMainThread() -> Bool { Thread.isMainThread }
     // cannot demonstrate anything about leaving it.
     #expect(runningOnTheMainThread(), """
         this check is not running on the main thread, so it is not driving the \
-        reader the way the Preferences window does and cannot see the block it \
+        reader the way the settings window does and cannot see the block it \
         exists to catch.
         """)
 

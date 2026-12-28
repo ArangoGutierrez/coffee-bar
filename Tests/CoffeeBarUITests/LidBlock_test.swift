@@ -59,7 +59,7 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     let bench = WindowBench()
     await bench.arm(for: 10_080)
     #expect(bench.model.lidBlock(.registrable)
-            == LidBlock(headline: "On", explanation: nil, primary: .restart, canEnd: true))
+            == LidBlock(headline: "On. The Mac stays awake when you close the lid.", explanation: nil, primary: .restart, canEnd: true))
     // Beside "Lid closed" in the sidebar.
     #expect(bench.model.lidHoldLeft?.short == "2 h 48 min")
 }

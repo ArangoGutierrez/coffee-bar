@@ -55,7 +55,7 @@ private func parse(_ arguments: [String]) -> Invocation {
         case "--json":
             invocation.wantsJSON = true
         // The SYMBOL, never the literal it used to be. `ServingModel` prints
-        // this same flag into the command the Preferences window hands the
+        // this same flag into the command the settings window hands the
         // user, and `parse()` ignores unknown flags — so two spellings do not
         // error, they silently discard the hold the user chose (#74).
         case ProbeVerb.ttlFlag:

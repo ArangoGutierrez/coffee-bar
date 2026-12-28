@@ -1159,7 +1159,7 @@ private func fixtureHealth(_ files: [AgentTool: String]) -> HookHealthReader {
 @MainActor
 @Test func anUnsetSelectionAdvisesExactlyAsTheFileGateAlwaysHas() {
     // **The unset case, pinned against the build that shipped before issue
-    // #51.** An existing user who has never opened Preferences must read exactly
+    // #51.** An existing user who has never opened Settings must read exactly
     // what they read yesterday, and the fifth key is `Optional` throughout, so
     // that has to be a DECISION rather than a `?? []` that happens to work.
     //
@@ -2036,72 +2036,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     #expect(spy.displaySleepRequests.last == decided?.displaySleepAssertion)
 }
 
-// MARK: - What the panel says is held
-
-@MainActor
-@Test func theServingLineNamesTheDisplayOnlyWhenTheDisplayIsHeld() {
-    // The sentence beside the control, and the reason it moved out of
-    // `PanelView`: it read "Holding the system awake. The display may still
-    // sleep." unconditionally, which is FALSE the moment a user opts in — a
-    // false claim in the UI of a product whose pitch is that it tells you the
-    // truth about what is keeping your Mac awake. Composed in the view, no
-    // check in this package could read it (design §5.4).
-    let reader = FakeReader(source: .ac, percent: 80)
-    let store = FakeSettings()
-    let model = ServingModel(holder: SpyHolder(), reader: reader,
-                             health: fixtureHealth(), settings: store)
-
-    // Nothing held at all.
-    #expect(model.servingSummary == "Not holding any assertion.")
-
-    // Held, screen free to sleep — the shipped default.
-    model.intent = .serve
-    #expect(model.isServing == true, "precondition: the machine is held")
-    #expect(model.servingSummary == "Holding the system awake. The display may still sleep.")
-
-    // Held, screen held too.
-    model.holdDisplayAwake = true
-    #expect(model.servingSummary == "Holding the system awake, and the display with it.")
-
-    // And back. The three sentences are distinct, so no one of them can stand
-    // in for another.
-    model.holdDisplayAwake = false
-    #expect(model.servingSummary == "Holding the system awake. The display may still sleep.")
-}
-
-@MainActor
-@Test func theServingLineNamesTheDisplayHoldAndTheFloorRelease() {
-    // Named bug this catches: a wrong or stale SUMMARY STRING. Mutating either
-    // literal in `servingSummary` turns this red. That is the whole of its
-    // value, and the name now says so.
-    //
-    // What it does NOT catch, corrected after a mutation proved it: this cannot
-    // tell `desired?.displaySleepAssertion` from `holdDisplayAwake`. An earlier
-    // name and comment here claimed it caught exactly that substitution. It does
-    // not, and no check at this level can. `PowerBroker.decide` grants the
-    // display assertion only in the branch that also grants the system hold, and
-    // `servingSummary` guards on `isServing` before reading the expression, so
-    // the two agree in every reachable state. Planting the substitution left the
-    // full suite green — 486 tests, zero failures.
-    //
-    // The decision-not-the-setting invariant is pinned where it IS falsifiable:
-    // `theOffPositionVetoesTheDisplayHoldToo` and
-    // `theBatteryFloorReleasesTheDisplayHoldToo` in `PowerBroker_test.swift`.
-    let reader = FakeReader(source: .battery, percent: 25)
-    let model = ServingModel(
-        holder: SpyHolder(), reader: reader, health: fixtureHealth(),
-        settings: FakeSettings([SettingsKey.holdDisplayAwake: true]))
-
-    model.intent = .serve
-    #expect(model.servingSummary == "Holding the system awake, and the display with it.",
-            "precondition: the opt-in reached the panel above the floor")
-
-    reader.set(source: .battery, percent: 14)
-    model.refresh()
-
-    #expect(model.holdDisplayAwake == true, "precondition: the setting itself did not change")
-    #expect(model.servingSummary == "Not holding any assertion.")
-}
+// MARK: - What the picker offers
 
 @MainActor
 @Test func theDisplayLabelsAreTwoDistinctWordsForTheTwoPositions() {
@@ -2289,7 +2224,7 @@ private struct DisagreeingHealth: HookHealthProviding {
     // What the derivation does NOT give for free is below.
     //
     // THE CONTROL IS A SLIDER, not a picker, since the floor moved into the
-    // Preferences window. `choices` describes the STEP-ALIGNED POSITIONS that
+    // settings window. `choices` describes the STEP-ALIGNED POSITIONS that
     // slider can produce — it is built `in: permitted, step: step`, so the
     // values it yields are `lowerBound + n * step`, which is what `stride`
     // computes. Nothing renders `choices`; it is a derived DESCRIPTION of the
@@ -2885,7 +2820,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
 @MainActor
 @Test func armingThroughTheHelperClearsTheStaleAdvisoryOnTheNextRefresh() {
     // Named bug this catches: reading the registration ONCE, in `init`. The
-    // click that makes the advisory false happens in the Preferences window of a
+    // click that makes the advisory false happens in the settings window of a
     // running app, so a value frozen at launch leaves the user staring at the
     // sentence their click just disproved — the same frozen-state defect
     // `theStaleHelperAdvisoryClearsOnTheNextRefreshWithoutARelaunch` names for
@@ -3039,7 +2974,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
 @MainActor
 @Test func armingThroughTheHelperSilencesTheLidClosedParagraphOnTheNextRefresh() {
     // Named bug this catches: reading the registration ONCE, in `init`. The
-    // click that makes this paragraph false happens in the Preferences window of
+    // click that makes this paragraph false happens in the settings window of
     // a running app, and the paragraph sits directly above the button that was
     // clicked — a value frozen at launch leaves the user reading instructions
     // their own click just disproved, which is what
@@ -3152,7 +3087,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     // on `integer(forKey:)` earning its keep a second time.
     //
     // Named bug this catches: `?? 0`, or the built-in `integer(forKey:)` whose
-    // missing-key answer IS 0. Every user who has never opened Preferences would
+    // missing-key answer IS 0. Every user who has never opened Settings would
     // be handed `--ttl 0` — a hold that has expired before the watchdog's first
     // tick — and lid-closed mode would appear to do nothing whatever, with no
     // error anywhere and nothing in the window to say why.
@@ -3208,15 +3143,14 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
     // -3600` is one command away, and `--ttl -3600` in a sudo command is a
     // product telling its user something has gone wrong without saying what.
     //
-    // BOUNDED ONCE, at `holdInForce`. The readout and the printed command both
+    // BOUNDED ONCE, at `holdInForce`. The menu and the printed command both
     // read that one property, so they cannot disagree.
     let store = FakeSettings([SettingsKey.lidClosedHoldSeconds: -3_600])
     let low = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
                            health: fixtureHealth(), settings: store)
 
     #expect(low.holdInForce == 1_800, "a stored -3600 reached the window as \(low.holdInForce)")
-    #expect(low.holdReadout == "30 minutes", "the readout quoted \(low.holdReadout)")
-    #expect(!ServingModel.lidClosedCommand(holdingFor: low.holdInForce).contains("-3600"), """
+        #expect(!ServingModel.lidClosedCommand(holdingFor: low.holdInForce).contains("-3600"), """
         the window prints "\(ServingModel.lidClosedCommand(holdingFor: low.holdInForce))" \
         into a root shell.
         """)
@@ -3228,7 +3162,6 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
         health: fixtureHealth(),
         settings: FakeSettings([SettingsKey.lidClosedHoldSeconds: 999_999_999]))
     #expect(high.holdInForce == 86_400, "a stored 999999999 reached the window as \(high.holdInForce)")
-    #expect(high.holdReadout == "24 hours", "the readout quoted \(high.holdReadout)")
 
     // REPORTED, never rewritten — the rule issue #68 settled for the floor. This
     // project does not silently edit a preference a user set; it declines to act
@@ -3240,7 +3173,7 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
 @MainActor
 @Test func anInRangeStoredHoldIsReadOutUnchanged() {
     // The regression half, for the reason `anInRangeStoredFloorIsReadOutUnchanged`
-    // exists: every hold a user can reach on the slider is inside
+    // exists: every hold a user can choose is inside
     // `LidClosedHold.permitted`, so the bounding above is worthless if it moves
     // any of them.
     //
@@ -3253,16 +3186,15 @@ private final class StubRegisteredHelper: RegisteredHelperReporting, @unchecked 
             holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
             health: fixtureHealth(),
             settings: FakeSettings([SettingsKey.lidClosedHoldSeconds: stored]))
-        #expect(model.holdReadout == expected,
-                "a stored \(stored) read out as \(model.holdReadout)")
+        #expect(ServingModel.holdLabel(for: model.holdInForce) == expected, "a stored \(stored)")
     }
 
-    // And the live path: dragging the slider moves the readout on the same pass
+    // And the live path: a choice in the menu is in force on the same pass
     // rather than at the next launch.
     let model = ServingModel(holder: SpyHolder(), reader: FakeReader(source: .ac, percent: 80),
                              health: fixtureHealth(), settings: FakeSettings())
     model.lidClosedHoldSeconds = 3_600
-    #expect(model.holdReadout == "1 hour", "the readout lagged the control: \(model.holdReadout)")
+    #expect(model.holdInForce == 3_600)
 }
 
 // MARK: - Issue #73: the scope the window claims against the scope the daemon has
@@ -3357,7 +3289,7 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
     // what the daemon actually does.
     let enforced = try #require(floorTheWatchdogLadderEnforces(), """
         no battery charge from 0 to 100 makes the watchdog ladder end a hold \
-        under WatchdogPolicy.default, so the floor the Preferences window \
+        under WatchdogPolicy.default, so the floor the settings window \
         describes is not a floor the daemon has. Either rung 5 stopped firing \
         or the policy lost its floor; the window's sentence is wrong either way.
         """)
@@ -3370,7 +3302,7 @@ private func floorTheWatchdogLadderEnforces() -> Int? {
     // beside the built-in one puts two answers to one question in one caption,
     // which is #73 restated rather than closed.
     #expect(claimed == [enforced], """
-        the Preferences window names the floors \(claimed) while the watchdog \
+        the settings window names the floors \(claimed) while the watchdog \
         ladder ends a hold at \(enforced)%. The window is claiming a scope the \
         daemon does not have, which is the whole of issue #73. Derive the number \
         from WatchdogPolicy.default rather than writing it out.

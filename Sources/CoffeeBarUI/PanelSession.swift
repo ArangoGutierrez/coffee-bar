@@ -61,6 +61,15 @@ extension SessionRow.Group {
         case .done: "Done"
         }
     }
+
+    /// Three shapes, so that the groups differ for somebody who sees no colour.
+    var symbol: String {
+        switch self {
+        case .waiting: "hand.raised.fill"
+        case .working: "play.fill"
+        case .done: "checkmark"
+        }
+    }
 }
 
 extension SessionHold {

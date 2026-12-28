@@ -34,7 +34,7 @@ struct LidHoldBar: View {
 }
 
 /// Lid-closed mode in the panel, only while it is on: the time left, and what can be
-/// done about it. Setting it up stays in the Preferences window (issue #56).
+/// done about it. Setting it up stays in the settings window (issue #56).
 struct LidHoldSection: View {
     let model: ServingModel
     let left: LidHoldLeft
@@ -45,7 +45,7 @@ struct LidHoldSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Lid-closed mode").font(.caption).bold()
+                Text(SettingsPage.lidClosed.title).font(.caption).bold()
                 Spacer()
                 if model.helperIsBusy { ProgressView().controlSize(.mini) }
             }
@@ -70,5 +70,7 @@ struct LidHoldSection: View {
             .controlSize(.small)
             .disabled(model.helperIsBusy)
         }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }

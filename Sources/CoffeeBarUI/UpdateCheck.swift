@@ -11,7 +11,7 @@ import Foundation
 // inside the Homebrew prefix, so an app that replaced its own bundle would
 // desynchronise Homebrew's manifest and the next `brew upgrade` would fight it.
 // The whole outcome of a check is a sentence — in the panel, and in the
-// Preferences window beside the interval.
+// settings window beside the interval.
 //
 // **No Sparkle, and no package dependency of any kind.** `SECURITY.md` cites
 // the empty dependency list as a security fact — "no third-party code is

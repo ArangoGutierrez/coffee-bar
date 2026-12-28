@@ -273,18 +273,14 @@ private func makeModel(_ settings: FakeSettings,
 // inference, and this repository pins no toolchain.
 @MainActor
 @Test func theLoginItemLabelSaysWhatTheSwitchDoesAndPromisesNothingElse() {
-    // The label lives on the model, where a check can read it: design §5.4
-    // rules out asserting on rendered AppKit text, so a label written in the
-    // view is a label nothing in this package reads.
-    //
     // It names OPENING THE APP, and claims nothing about holding the machine
     // awake. A login item that read as "keep my Mac awake after a reboot" would
     // be a false claim in the one direction this product cannot afford: the
     // hold is decided by the intent, the battery floor and the sessions, none
     // of which this switch touches.
-    let label = ServingModel.launchAtLoginLabel
+    let label = SettingText.login
 
-    #expect(label == "Open coffee-bar at login")
+    #expect(label == "Open at login")
     for claim in ["awake", "sleep", "hold", "faster", "battery"] {
         #expect(label.lowercased().contains(claim) == false,
                 "the login-item label claims \(claim), which this switch does not do")

@@ -197,7 +197,7 @@ final class TokenBench {
     bench.claude.send(try tokenFixture("claude.bin"))
     #expect(bench.today.total == claudeTotal)
     #expect(bench.tap.isCounting)
-    #expect(bench.tap.wiring == .ownUnreadable, "Preferences still has to say it")
+    #expect(bench.tap.wiring == .ownUnreadable, "Settings still has to say it")
     // It is read again, and the lines are gone.
     bench.wiring = .notWired
     bench.tap.readSettings()
@@ -573,7 +573,6 @@ private func oldLedger() -> TokenLedger {
     let bench = TokenBench(wiring: .notWired) { ($0.isElsewhere, $0.file) = (true, oldLedger()) }
     #expect(bench.store.claims == 1)
     #expect(bench.tap.notices == [])
-    #expect(!bench.tap.isShown)
 }
 
 @MainActor
@@ -625,7 +624,6 @@ private func oldLedger() -> TokenLedger {
 @Test func aFileThatCannotBeReadIsKeptAndSaid() throws {
     let bench = TokenBench(wiring: .notWired) { $0.unreadable = true }
     #expect(bench.store.asides == 1)
-    #expect(bench.tap.isShown, "somebody who counts no more has lost what was counted")
     #expect(bench.tap.notices == [TokenText.startedOver(kept: "tokens-set-aside-2026-12-25.json")])
     bench.wiring = .wired
     bench.tap.readSettings()
@@ -684,25 +682,16 @@ private func oldLedger() -> TokenLedger {
 // MARK: - Whether there is anything to show
 
 @MainActor
-@Test func thePanelSaysNothingUntilThereIsSomethingToSay() throws {
-    let bench = TokenBench(wiring: .notWired)
-    #expect(!bench.tap.isShown)
-    bench.wiring = .incomplete(["A"])
-    bench.tap.readSettings()
-    #expect(!bench.tap.isShown, "Preferences says what is missing")
-    bench.wiring = .wired
-    bench.tap.readSettings()
-    #expect(bench.tap.isShown)
-    bench.claude.open()
+@Test func theFootOfThePanelStaysWithWhatWasCounted() throws {
+    let bench = TokenBench()
+    #expect(bench.tap.foot == nil, "nothing was ever counted")
     bench.claude.send(try tokenFixture("claude.bin"))
+    let line = try #require(bench.tap.foot)
     bench.wiring = .notWired
     bench.tap.readSettings()
-    #expect(bench.tap.isShown, "what was counted does not disappear")
+    #expect(bench.tap.foot == line, "what was counted does not disappear")
     bench.tap.deleteAll()
-    #expect(!bench.tap.isShown)
-    bench.wiring = .wired
-    bench.tap.readSettings()
-    #expect(bench.tap.isShown)
+    #expect(bench.tap.foot == nil)
 }
 
 @MainActor

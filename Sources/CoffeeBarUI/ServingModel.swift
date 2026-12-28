@@ -196,8 +196,6 @@ public final class ServingModel {
 
     /// The sessions in `holds` that are at work. One at a permission prompt holds
     /// too, and the panel lists it under what waits on the user.
-    ///
-    /// `workingSummary` below is what the panel renders.
     var working: [AgentSession] {
         holds.filter { $0.reason != .permissionPrompt }.map(\.session)
     }
@@ -298,7 +296,7 @@ public final class ServingModel {
     /// `isServing` only.
     public private(set) var hookHealths: [AgentTool: HookHealthStatus] = [:]
 
-    /// The agent tools the user chose in Preferences, or `nil` when they have
+    /// The agent tools the user chose in Settings, or `nil` when they have
     /// never chosen (issue #51).
     ///
     /// **`nil` is a THIRD state and not a synonym for empty.** `[]` is a user
@@ -469,7 +467,7 @@ public final class ServingModel {
     ///
     /// Re-read on every `refresh()` rather than once in `init`, for the reason
     /// `helperState` is: the user's whole recovery path is a click in the
-    /// Preferences window, and a registration remembered from launch would keep
+    /// settings window, and a registration remembered from launch would keep
     /// the advisory on screen until coffee-bar was relaunched.
     /// `armingThroughTheHelperClearsTheStaleAdvisoryOnTheNextRefresh` holds it.
     public private(set) var registeredHelperIsActive = false
@@ -797,7 +795,7 @@ public final class ServingModel {
         }
     }
 
-    /// The detailed line the Preferences window shows about the root helper,
+    /// The detailed line the settings window shows about the root helper,
     /// or `nil` for no line.
     ///
     /// **Derived, not stored, so it cannot disagree with what was read.** It
@@ -926,7 +924,7 @@ public final class ServingModel {
     nonisolated public static let lidClosedCommand =
         "sudo \(shellQuoted(privilegedProbePath)) \(ProbeVerb.arm.rawValue)"
 
-    /// The line the Preferences window shows once the button has copied that
+    /// The line the settings window shows once the button has copied that
     /// command (issue #142).
     ///
     /// Composed on the model side, like every other sentence that window
@@ -951,7 +949,7 @@ public final class ServingModel {
     /// The same command, carrying the hold the user chose (issue #74).
     ///
     /// **This function IS the channel the setting travels down.** The value a
-    /// user picks in Preferences reaches the root daemon by being typed into a
+    /// user picks in Settings reaches the root daemon by being typed into a
     /// shell as part of this string, and by no other route: coffee-bar never
     /// elevates its own privilege, and a root process reading an unprivileged
     /// user's preference file is a new data flow SECURITY.md declines to create
@@ -1009,7 +1007,7 @@ public final class ServingModel {
     nonisolated public static let lidClosedReportCommand =
         "sudo \(shellQuoted(privilegedProbePath)) \(ProbeVerb.report.rawValue)"
 
-    /// The short version of lid-closed mode, for the Preferences window.
+    /// The short version of lid-closed mode, for the settings window.
     ///
     /// **Two sentences, and the brevity is the requirement.** This replaced
     /// `lidClosedAdvisory`, roughly 80 words that the 260pt Serving panel
@@ -1237,7 +1235,7 @@ public final class ServingModel {
         + "it then warns for \(Int(FloorSleepGate.warningLength)) seconds and puts the Mac to sleep, "
         + "also when another app asks to stay awake."
 
-    /// Under the floor's slider in Preferences.
+    /// Under the floor's slider in Settings.
     nonisolated static let floorSleepNote =
         "At the battery floor coffee-bar releases its own holds in every mode. " + floorSleepRule
 
@@ -1340,8 +1338,7 @@ public final class ServingModel {
     ///
     /// Here rather than in `PanelView`, for the reason `label(for:)` is: design
     /// §5.4 rules out asserting on the rendered control, so two literals in the
-    /// view are two literals no check reads — and `servingSummary` below
-    /// describes the same two states in prose that a check DOES read.
+    /// view are two literals no check reads.
     ///
     /// It names what the SCREEN does, not what the setting is called. "On" and
     /// "Off" sit on the Serving control one line above and would read as a
@@ -1406,39 +1403,6 @@ public final class ServingModel {
         Self.floorLabel(for: controller.floorInForce)
     }
 
-    /// The one line the panel shows about what is held right now.
-    ///
-    /// Built HERE and not in `PanelView`, and issue #12 is why. The view
-    /// composed it as "Holding the system awake. The display may still sleep."
-    /// — unconditional, and FALSE the moment a user opts in. M1 design §5.4
-    /// forbids asserting on rendered AppKit text, so that sentence was a claim
-    /// no check in this package could read, in the UI of a product whose pitch
-    /// is that it tells you the truth about what is keeping your Mac awake.
-    ///
-    /// It reads the DECISION and not the setting, deliberately — but be honest
-    /// about what that buys today. No check at this level can tell the two
-    /// apart, and an earlier version of this comment wrongly claimed one did.
-    /// `PowerBroker.decide` grants `displaySleepAssertion` only in the branch
-    /// that also grants the system hold, and the guard below returns before the
-    /// expression whenever nothing is held, so `desired?.displaySleepAssertion`
-    /// and `holdDisplayAwake` agree in every state reachable here. Substituting
-    /// one for the other is a semantic no-op today, proved by mutation.
-    ///
-    /// Reading the decision is still the correct source: it stays right if a
-    /// later change ever denies the screen while granting the machine, which is
-    /// exactly when a setting-derived sentence would begin to lie. The invariant
-    /// is pinned where it IS falsifiable — `theOffPositionVetoesTheDisplayHoldToo`
-    /// and `theBatteryFloorReleasesTheDisplayHoldToo` in `PowerBroker_test.swift`.
-    ///
-    /// Not `Optional`, unlike the advisories: this line is always on screen.
-    /// "Nothing is held" is the answer a user opening the panel most needs.
-    public var servingSummary: String {
-        guard isServing else { return "Not holding any assertion." }
-        return desired?.displaySleepAssertion == true
-            ? "Holding the system awake, and the display with it."
-            : "Holding the system awake. The display may still sleep."
-    }
-
     /// Turns a `start()` failure into something the user can act on.
     ///
     /// Each case names the path and the next step, because "ingest is not
@@ -1461,32 +1425,6 @@ public final class ServingModel {
         case .socketPathTooLong(let bytes):
             return "The socket path is \(bytes) bytes, over the 103-byte limit."
         }
-    }
-
-    /// The one line the panel shows about what is holding the machine awake, or
-    /// `nil` for no line.
-    ///
-    /// PE finding I4, resolved as design §14. The attention list shows the two
-    /// BLOCKED states, so without this the session actually holding the
-    /// assertion appears nowhere — in a product whose whole pitch is that you
-    /// can see what is keeping your Mac awake. §14 says a count is enough.
-    ///
-    /// The sentence is built here rather than in `PanelView` for the reason
-    /// `hookAdvisory` is: M1 design §5.4 forbids asserting on rendered AppKit
-    /// text, so a sentence composed in the view would be a sentence no check
-    /// reads — and "1 sessions working" would ship.
-    ///
-    /// It states the COUNT and claims no cause. Under `.serve` the hold exists
-    /// whatever the sessions are doing, and under `.stop` it exists for none of
-    /// them, so "2 sessions are keeping this Mac awake" would be false in both
-    /// positions. The panel already says whether it is holding, one line above.
-    /// Both lines are true independently, which is the only way two lines can
-    /// sit together and stay honest.
-    ///
-    /// Derived, not stored, so it cannot disagree with `working`.
-    public var workingSummary: String? {
-        guard working.isEmpty == false else { return nil }
-        return working.count == 1 ? "1 session working" : "\(working.count) sessions working"
     }
 
     /// What the ingest socket's read route answers with (issue #9).
@@ -1727,7 +1665,7 @@ public final class ServingModel {
         // a way the floor's is not. `UserDefaults.integer(forKey:)` answers 0
         // for a key nobody wrote; 0 seconds becomes `--ttl 0`, a hold that has
         // expired before the watchdog's first tick. Every user who has never
-        // opened Preferences would find lid-closed mode does nothing at all,
+        // opened Settings would find lid-closed mode does nothing at all,
         // with nothing to read anywhere that says why.
         //
         // NOT bounded here, for the reason the floor above is not: `holdInForce`
@@ -1891,6 +1829,14 @@ public final class ServingModel {
     /// click that reads like more would give it one.
     var offersManualHold: Bool { controller.intent != .serve }
 
+    static let startManualHoldLabel =
+        "Keep awake for \(Int(HoldController.defaultManualHoldDuration / 60)) minutes"
+
+    /// With the time left, because that is what somebody asks before they end it.
+    var endManualHoldLabel: String? {
+        manualHoldRemaining.map { "End (\(Int(($0 / 60).rounded(.up))) min)" }
+    }
+
     /// A bounded hold for apps that cannot send task events. Power safety still applies.
     public func startManualHold(for duration: TimeInterval = HoldController.defaultManualHoldDuration) {
         guard duration.isFinite, duration > 0 else { return }
@@ -1992,7 +1938,7 @@ public final class ServingModel {
     /// `init`. Private, for the reason `holdDisplayAwakeStorage` is.
     private var batteryFloorPercentStorage: Int
 
-    /// Bound to the Preferences window's lid-closed hold slider. How long the
+    /// Bound to the settings window's lid-closed hold slider. How long the
     /// user wants `arm` to hold the machine (issue #74).
     ///
     /// **It reports what the user STORED, unbounded**, exactly as
@@ -2047,27 +1993,6 @@ public final class ServingModel {
         LidClosedHold.bounded(lidClosedHoldSecondsStorage)
     }
 
-    /// What the hold control's readout SAYS, ready to render.
-    ///
-    /// A finished STRING rather than an `Int`, following `floorReadout`: the
-    /// view is then left no number to pick the wrong one of, which is precisely
-    /// the defect issue #68 shipped when a call site handed the formatter the
-    /// stored setting instead of the bounded one.
-    ///
-    /// HOURS AND MINUTES, not raw seconds. The stored unit is seconds because
-    /// that is what `--ttl` takes, and "28800" beside a slider is a number a
-    /// reader has to do arithmetic on before it means anything. Singular and
-    /// plural are both spelled because "1 hours" beside a settings control reads
-    /// as a bug in the product.
-    ///
-    /// It reads `holdInForce`, never the storage. `theFloorReadoutNamesTheDefault…`
-    /// records what the equivalent mistake cost on the floor, and
-    /// `aHoldOutsideThePermittedRangeIsReadOutBoundedAndPrintedBounded` goes red
-    /// on this one.
-    public var holdReadout: String {
-        Self.holdLabel(for: holdInForce)
-    }
-
     /// What the menu "How long" offers. A stored time that is none of the usual ones is in
     /// it, so that opening the page changes no choice.
     var holdChoices: [Int] {
@@ -2078,9 +2003,9 @@ public final class ServingModel {
     /// `seconds` as a phrase a person reads.
     ///
     /// `static` and taking its number as a parameter, for the reason
-    /// `floorLabel(for:)` is: it FORMATS a duration and chooses none. Which
-    /// duration the readout shows is `holdReadout`'s business, and a formatter
-    /// that picked its own number would be a second place the hold is decided.
+    /// `floorLabel(for:)` is: it FORMATS a duration and chooses none. Which one is
+    /// in force is `holdInForce`'s business, and a formatter that picked its own
+    /// number would be a second place the hold is decided.
     ///
     /// Whole minutes, because `LidClosedHold.step` is half an hour and every
     /// position the control can take is a whole number of them. A hold with
@@ -2152,7 +2077,6 @@ public final class ServingModel {
         }
     }
     private var sleepsAtFloorStorage: Bool
-    nonisolated static let floorSleepLabel = "Put an idle Mac to sleep at the battery floor"
 
     /// What the quiet-others control is CALLED.
     ///
@@ -2232,19 +2156,6 @@ public final class ServingModel {
     /// `init`. Private, for the reason `holdDisplayAwakeStorage` is.
     private var launchAtLoginStorage: Bool
 
-    /// What the login-item control is CALLED.
-    ///
-    /// Here rather than in `SettingsView`, for the reason every other control
-    /// label on this type is: design §5.4 rules out asserting on the rendered
-    /// control, so a label written in the view is a label no check reads.
-    ///
-    /// **It names OPENING THE APP and claims nothing about holding the machine
-    /// awake.** "Keep my Mac awake after a reboot" is the tempting wording and
-    /// it is false: what is held is decided by the intent, the battery floor and
-    /// the running sessions, none of which this switch touches. All this does is
-    /// start the process, which then behaves exactly as it does today.
-    static let launchAtLoginLabel = "Open coffee-bar at login"
-
     /// What ticking the switch puts on the machine, and how to get it off again.
     ///
     /// **The sentence that earns this control the right to write a file at all.**
@@ -2272,7 +2183,7 @@ public final class ServingModel {
     ///
     /// **It is not a first-run flag, and the difference is the product
     /// decision.** The obvious gate — "this user has no settings yet" — skips
-    /// everybody who has ever opened Preferences, and this page is also the
+    /// everybody who has ever opened Settings, and this page is also the
     /// UPGRADE experience: it is shown once to EVERYONE, with the answers they
     /// already have pre-filled. `theQuickStartIsShownToAnUpgradingUserAndNotOnlyToAnEmptyOne`
     /// drives a store holding three configured settings, which is exactly the
@@ -2344,43 +2255,9 @@ public final class ServingModel {
         quickStartDeferred = true
     }
 
-    /// What the page says it is for.
-    ///
-    /// Here rather than in the view, for the reason `quietOthersLabel` is:
-    /// design §5.4 rules out asserting on rendered AppKit text, so a sentence
-    /// composed in the view is a sentence no check reads — which is how this
-    /// window came to promise a scope nobody had checked (issue #73).
-    ///
-    /// It promises the answers can be changed later, because they can: every one
-    /// of them is a control in this same window once the page is done with.
-    static let quickStartIntro = """
-        Connect the agents you use, and answer two questions. All of it is in this window too, so it can be \
-        changed later.
-        """
+    /// What the page is for.
+    static let quickStartIntro = "Connect the agents you use, and coffee-bar keeps the Mac awake while they work."
 
-    /// The display question.
-    ///
-    /// It names the DEFAULT rather than recommending an answer. coffee-bar lets
-    /// the screen sleep unless the user says otherwise — that is the product's
-    /// difference from the blunt tools — and a first-run page that talked a user
-    /// into the display hold would be selling the behaviour it exists to avoid.
-    static let quickStartDisplayQuestion = """
-        While an agent is working, should the screen stay on? coffee-bar lets it \
-        sleep unless you say otherwise.
-        """
-
-    /// The battery-floor question.
-    ///
-    /// It says what the number DOES, because "battery floor" names a concept
-    /// this user has not met yet. The wording is the scope the two power
-    /// controls share; `powerScopeNote` states the lid-closed exception where
-    /// that control lives, and repeating it here would put an exception in front
-    /// of a user who has not been told the rule.
-    static let quickStartFloorQuestion =
-        "At or below this charge on battery, coffee-bar releases its wake holds in every mode. "
-        + floorSleepRule
-
-    /// The label on the exit that records the page as shown.
     /// What holds without a question. Whoever updates sees the first run too, so it
     /// names the settings in force and not the defaults.
     var floorSentence: String {
@@ -2390,6 +2267,7 @@ public final class ServingModel {
             + "Change this in Settings, under \(SettingsPage.power.title)."
     }
 
+    /// The label on the exit that records the page as shown.
     static let quickStartFinishLabel = "Done"
 
     /// The label on the exit that records nothing.
@@ -2513,7 +2391,7 @@ public final class ServingModel {
     }
 
     /// The page that the settings window shows. Whoever opens the window sets it first.
-    var settingsPage = SettingsPage.general
+    public var settingsPage = SettingsPage.general
 
     /// What the last click that asked the helper came to. In the model and not in a view,
     /// because the panel and the window both ask, and an open window went on saying
@@ -2919,13 +2797,18 @@ public final class ServingModel {
         return UpdateCheck.sentence(for: updateVerdict)
     }
 
-    /// When the window says that was.
     /// The version that is out and newer than this one, where a check has found one.
     var newerVersion: String? {
         guard case .updateAvailable(let version) = updateVerdict else { return nil }
         return version
     }
 
+    /// For the panel. What to do about it is on the General page.
+    var newerVersionLine: String? {
+        newerVersion.map { TokenText.firstSentence(of: UpdateCheck.sentence(for: .updateAvailable($0))) }
+    }
+
+    /// When the window says that was.
     public var lastUpdateCheckLine: String { UpdateCheck.lastCheckLine(lastUpdateCheck) }
 
     /// Looks for a newer published version, whatever the interval says.
@@ -3100,7 +2983,7 @@ public final class ServingModel {
         // tool the user says they run is read whether or not its file is there,
         // because that user is mid-setup. An unset selection falls back to
         // `assumedAgentTools`, which is what makes a user who has never opened
-        // Preferences see exactly what they saw before the key existed.
+        // Settings see exactly what they saw before the key existed.
         if forceAdvisory || !hasAdvisorySnapshot {
             var found = health.statuses(advising: selectedAgentTools ?? Self.assumedAgentTools)
             // Whoever set up another agent, and never chose, need not have Claude Code.
@@ -3714,7 +3597,7 @@ public final class ServingModel {
 }
 
 extension ServingModel {
-    /// What the panel draws beside `servingSummary`.
+    /// What the panel draws beside its status.
     ///
     /// `static` and `nonisolated` on purpose. A swift-testing `@Test` function
     /// is nonisolated, and `ServingModel` is main-actor isolated, so an

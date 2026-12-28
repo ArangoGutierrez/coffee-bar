@@ -434,7 +434,7 @@ private func makeModel(listener: any IngestListening,
     //    nothing is held yet, so the hold at the end comes from the recovery.
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
     #expect(model.isServing == false)
-    #expect(model.workingSummary == "1 session working")
+    #expect(model.working.count == 1)
     #expect(holder.acquireCount == 0)
 
     // 3. The user clicks On. The floor refuses the hold and says why.
@@ -938,28 +938,12 @@ private func quietHolds(_ model: ServingModel) -> [String] {
 
     // Precondition: an idle machine names nothing, so the line below is caused
     // by the event and not printed unconditionally.
-    #expect(model.workingSummary == nil)
+    #expect(model.working.isEmpty)
 
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
 
     #expect(model.isServing == true)
-    #expect(model.workingSummary == "1 session working")
-}
-
-@MainActor
-@Test func theWorkingCountIsPluralisedAndCounts() throws {
-    // Named bug this catches: "2 session working", and a count hard-coded to 1.
-    // The line is built in the model rather than in the view because M1 design
-    // §5.4 forbids asserting on rendered AppKit text — a sentence composed in
-    // `PanelView` would be a sentence no check reads.
-    let listener = StubListener()
-    let model = makeModel(listener: listener)
-    try model.startMonitoring(interval: 3600)
-
-    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
-    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s2"))
-
-    #expect(model.workingSummary == "2 sessions working")
+    #expect(model.working.count == 1)
 }
 
 @MainActor
@@ -976,7 +960,7 @@ private func quietHolds(_ model: ServingModel) -> [String] {
 
     #expect(model.attention.map(\.sessionID) == ["s1"])
     #expect(model.isServing == false)
-    #expect(model.workingSummary == nil, "a session blocked on the user was counted as working")
+    #expect(model.working.isEmpty, "a session blocked on the user was counted as working")
 }
 
 @MainActor
@@ -992,7 +976,7 @@ private func quietHolds(_ model: ServingModel) -> [String] {
 
     #expect(model.isServing)
     #expect(model.attention.map(\.sessionID) == ["s1"])
-    #expect(model.workingSummary == nil)
+    #expect(model.working.isEmpty)
     func counts() -> [Int] {
         let status = model.ingestStatus(version: "test")
         return [status.working, status.waiting, status.done, status.attention]
@@ -1018,7 +1002,7 @@ private func quietHolds(_ model: ServingModel) -> [String] {
 
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "busy"))
     listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "blocked"))
-    #expect(model.workingSummary == "1 session working")
+    #expect(model.working.count == 1)
     #expect(model.attention.map(\.sessionID) == ["blocked"])
 
     // Only the clock moves. The one route from here to the panel is `refresh()`.
@@ -1027,7 +1011,7 @@ private func quietHolds(_ model: ServingModel) -> [String] {
 
     #expect(model.sessions.allSatisfy { $0.state == .stale },
             "the fixture did not go stale, so the expectations below prove nothing")
-    #expect(model.workingSummary == nil, "a dead agent was still counted as working")
+    #expect(model.working.isEmpty, "a dead agent was still counted as working")
     #expect(model.attention.isEmpty, "a dead agent was still listed as waiting on the user")
 }
 

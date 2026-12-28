@@ -34,7 +34,7 @@ enum TokenText {
     }
     static let fileInTheWay = """
         The saved token counts could not be read, and the file could not be moved. New counts \
-        are lost when coffee-bar quits. Delete all, in Details, removes the file.
+        are lost when coffee-bar quits. Delete all token counts, on the Tokens page in Settings, removes the file.
         """
     static let notSaved = """
         The token counts could not be saved. Counting goes on, and coffee-bar tries again \
@@ -73,10 +73,16 @@ enum TokenText {
 
     static func headline(_ summary: TokenSummary, isCounting: Bool) -> String {
         guard summary.total > 0 else {
-            return isCounting ? "No tokens counted yet." : "Nothing is being counted. Preferences says why."
+            return isCounting ? "No tokens counted yet." : "Nothing is being counted."
         }
         let count = short(summary.total) + (summary.total == 1 ? " token" : " tokens")
         return summary.cacheReadShare.map { "\(count) · cache read \(percent($0 * 100))" } ?? count
+    }
+
+    static func whyNothingIsCounted(isOn: Bool, isCounting: Bool, hasNotices: Bool) -> String? {
+        if !isOn { return switchedOff }
+        if isCounting || hasNotices { return nil }
+        return "No agent reports its tokens to coffee-bar. The Agents page has what to do."
     }
 
     /// The gauge measures the whole Mac, so this never says that anybody used it.
@@ -98,10 +104,6 @@ enum TokenText {
 
     /// Beside a total, which would look like one that goes on.
     static let switchedOff = "Counting tokens is switched off."
-
-    static func panelRows(_ summary: TokenSummary) -> [TokenRow] {
-        summary.repositories.prefix(3).map(row)
-    }
 
     // MARK: - The details
 
@@ -143,7 +145,7 @@ enum TokenText {
     }
     static let notExported = "The file could not be written."
 
-    // MARK: - Preferences
+    // MARK: - Settings
 
     static let whatIsKept = """
         A count per day, tool, model and repository, kept on this Mac for 90 days. As soon as \
@@ -156,7 +158,7 @@ enum TokenText {
         Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
         Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
         they can be half of the tokens. \
-        For a full count, see Set up by hand in Preferences.
+        For a full count, see Set up by hand, on the Agents page.
         """
 
     static func offersClaudeLines(_ wiring: TapWiring) -> Bool {

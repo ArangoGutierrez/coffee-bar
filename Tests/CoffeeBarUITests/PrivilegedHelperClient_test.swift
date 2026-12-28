@@ -353,7 +353,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
 @Test func aHelperEnabledWhileTheAppRunsIsReportedWithoutARelaunch() {
     // The same rule stated as behaviour rather than as a count, and it is the
     // user's own story: the click that registers the daemon happens in the
-    // Preferences window of a RUNNING app. An answer frozen at the first call
+    // settings window of a RUNNING app. An answer frozen at the first call
     // leaves them reading the advisory their click just disproved until they
     // relaunch.
     //

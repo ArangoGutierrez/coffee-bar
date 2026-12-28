@@ -49,7 +49,7 @@ public enum SettingsKey {
     /// prefix or a substring. This list decides what MAY be demoted, so a loose
     /// match widens the blast radius rather than narrowing it.
     ///
-    /// Since v0.4.0 the user lists apps in Preferences, under
+    /// Since v0.4.0 the user lists apps in Settings, under
     /// `listedApplications`. These names still count.
     public static let demotableProcessNames = "demotableProcessNames"
 
@@ -79,7 +79,7 @@ public enum SettingsKey {
     /// #51 rests on keeping it tellable apart from an answer:
     ///
     /// - `nil`, never chosen. The app assumes, exactly as it did before this key
-    ///   existed, so a user who has never opened Preferences sees no change.
+    ///   existed, so a user who has never opened Settings sees no change.
     /// - `[]`, chose nothing. The user asked for silence and gets it.
     /// - a list, chose those.
     ///
@@ -106,7 +106,7 @@ public enum SettingsKey {
     /// `integer(forKey:)` exists for — more sharply than the first. A missing
     /// key read as 0 becomes `--ttl 0`: a hold that has expired before the
     /// watchdog's first tick, so lid-closed mode would appear to do nothing
-    /// whatever for every user who has never opened Preferences, with no error
+    /// whatever for every user who has never opened Settings, with no error
     /// anywhere and nothing in the window to say why.
     ///
     /// SECONDS, not minutes or hours, because that is the unit `--ttl` takes and
@@ -168,7 +168,7 @@ public enum SettingsKey {
     /// above. Those decide what coffee-bar does on this machine; this one
     /// decides how often it speaks off it. A rename reads as "never checked" at
     /// every launch, so coffee-bar would post a request at every start while the
-    /// Preferences window carried on stating that it looks once a day —
+    /// settings window carried on stating that it looks once a day —
     /// silently, with nothing anywhere reporting the difference.
     ///
     /// Absent by default, and absent means NEVER CHECKED rather than "checked

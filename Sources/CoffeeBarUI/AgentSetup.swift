@@ -38,8 +38,7 @@ struct AgentSetup: View {
 
     var body: some View {
         let rows = Self.rows(folder: folder)
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Requests from agents").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
             Caption(Self.what)
             ForEach(rows, id: \.place) { row in
                 Caption(row.place)
