@@ -62,6 +62,11 @@ import Testing
 
     private func bench(_ day: Day) async -> WindowBench {
         let bench = await (day == .atWork ? Situation.signedWithAHold : .allConnected).bench()
+        if day != .quiet {
+            bench.model.tokens?.hear(HookEvent(
+                hookEventName: "PostModelRequest", sessionID: "a",
+                usage: RequestUsage(id: "r", model: "m", source: "main", counts: [.input: 123_456_789])), from: .claudeCode)
+        }
         switch day {
         case .quiet:
             break
@@ -73,11 +78,15 @@ import Testing
             bench.hear("UserPromptSubmit", "d", in: "/Users/x/src/api-server", from: .codex)
             bench.pass(120)
             bench.hear("Stop", "d", in: "/Users/x/src/api-server", from: .codex)
+            // As it is while somebody looks: the click that opened the panel was input.
+            bench.mac.idle = 0
         case .problems:
             bench.mac.hooks = [.claudeCode: .missing(["Stop"]), .codex: .strandedPlugin]
             bench.mac.agents = [.claudeCode: AgentSetUp(ownHooks: .some), .codex: AgentSetUp(plugin: .stranded)]
             bench.mac.isListening = false
-            bench.mac.power = PowerReading(source: .battery, percent: 9)
+            // The longest foot there is: "Battery unknown" and "not counting".
+            bench.mac.power = PowerReading(source: .unknown, percent: nil)
+            bench.model.tokens?.setOn(false)
         case .crowded:
             for index in 0..<14 {
                 bench.hear("UserPromptSubmit", "s\(index)", in: "/Users/x/src/project-\(index)")

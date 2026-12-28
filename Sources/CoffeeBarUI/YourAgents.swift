@@ -46,11 +46,6 @@ struct YourAgents: View {
                 guard copied != nil, (try? await Task.sleep(for: .seconds(3))) != nil else { return }
                 copied = nil
             }
-            .onAppear { model.refresh() }
-            // Back from the terminal in which the command ran.
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                model.refresh()
-            }
         ForEach(model.agentRows(folder: folder, home: home), id: \.tool) { row in
             AgentRowView(row: row, openCounts: openCounts, copied: $copied)
         }

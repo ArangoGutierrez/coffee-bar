@@ -144,12 +144,12 @@ First a status block, always there. The first line that applies:
 | State | Words | Buttons |
 |---|---|---|
 | The helper is asked | as below, with a spinner | all off |
-| A hold with a known end | On. The Mac stays awake when you close the lid. Below it the bar with its line as today | Start again, End |
+| A hold with a known end | On. The Mac stays awake when you close the lid. Where macOS does not say that sleep is off: Lid-closed mode was started, and macOS does not confirm that it is on. Below it the bar with its line as today | Start again, End |
 | Sleep is off, no known end, helper registered | Sleep is switched off on this Mac. It stays awake with the lid closed. | End |
 | Sleep is off, no helper registered | the same, and `turnSleepOn` with the command | none |
 | Off, helper registered | Off. The Mac sleeps when you close the lid. With a display in use and power it does not, and the line says so. | Arm lid-closed mode |
 | Off, signed build, no helper yet | the same, and `explanation`: macOS will not run the helper until you approve it | Arm lid-closed mode |
-| Off, any other build | the same, and `explanation` with the command | Copy the command instead |
+| Off, any other build | the same, and `explanation` with the command. Where the program is not installed yet, the command that installs it stands before it | Copy the command instead, which copies both then |
 | Whether sleep is off cannot be read | that it cannot be read | Arm, and End while a helper is registered |
 
 The answer of the helper (`helperLine`, else `lidHoldEnded`) stands below the buttons, and
@@ -212,7 +212,8 @@ version, the first run (Agents). The window that is already open changes its pag
    The order is the one of `cause`, which `coffeebar status` uses too, so both give the same
    reason. With the screen held too, the line ends in ", screen on". Whether sleep is off
    and cannot be read counts as not off here, as in `coffeebar status`.
-2. **Off, Auto, On**, as wide as the panel.
+2. **Off, Auto, On.** As wide as its three words: a segmented control of SwiftUI does not
+   stretch on macOS 14, and the drawing had it as wide as the panel.
 3. **Warnings**, all of them and not only the first. See 5.2.
 4. **An offer** to make room, or to open apps again. As today.
 5. **Sessions**, in one list with three headings, each only while it has rows.
@@ -283,6 +284,8 @@ One list in the model, each entry with a short line, and a page or none.
 |---|---|---|
 | `hookAdvisory`, some hooks missing | "Some hooks for Claude Code are missing." | Agents, Set up by hand, where the full sentence and the snippet are |
 | `hookAdvisory`, nothing set up and never heard | "Claude Code is not connected." | Agents, where the command is |
+| `hookAdvisory`, the plugin is off and never heard | "The plugin in Claude Code is switched off." | Agents, where the command is |
+| `hookAdvisory`, heard, and its own file has no hooks | none: they are somewhere else, and Agents says "Connected." | |
 | `hookAdvisory`, a plugin that does not find the app | short | Agents, because a plugin has no file to change by hand |
 | `staleHelperPanelAdvisory` | as today, without "See Preferences" | Lid closed |
 | `suppressionAdvisory` | whole, only where it says more than the status: On was refused or released, and the control went back | none |

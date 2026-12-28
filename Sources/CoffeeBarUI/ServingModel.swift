@@ -941,11 +941,10 @@ public final class ServingModel {
     /// sentence beside it by hand. Printing it back is also the confirmation:
     /// a user who pasted into the wrong window can read what they should have.
     ///
-    /// Built ON `lidClosedCommand` and not beside it, for the reason
-    /// `lidClosedCommand(holdingFor:)` gives: two spellings of one command line
-    /// drift, and this one is quoted for a root shell.
-    nonisolated public static func commandCopiedNote(holdingFor seconds: Int) -> String {
-        "\(lidClosedCommand(holdingFor: seconds)) is on the clipboard. Paste it into Terminal and "
+    /// It takes the line that was copied and does not spell it again: two spellings
+    /// of one command line drift, and this one is quoted for a root shell.
+    nonisolated public static func copiedNote(_ command: String) -> String {
+        "\(command) is on the clipboard. Paste it into Terminal and "
         + "run it there: coffee-bar never elevates its own privilege."
     }
 

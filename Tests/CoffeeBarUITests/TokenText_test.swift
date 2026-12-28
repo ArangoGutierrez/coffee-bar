@@ -131,7 +131,7 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     // Three ways in which nothing comes, and what counts then.
     for other in [TapWiring.foreign([]), .managed([]), .unreadable("a.json")] {
         #expect(say(other).hasSuffix(" The plugin still counts."), "\(other)")
-        #expect(say(other, plugin: false).hasSuffix(" Its plugin would count here all the same. See Your agents."),
+        #expect(say(other, plugin: false).hasSuffix(" Its plugin would count here all the same. See the Agents page."),
                 "\(other)")
         #expect(!say(other, plugin: false).contains("still counts"), "\(other)")
     }

@@ -15,9 +15,13 @@ struct LidBlock: Equatable {
 }
 
 extension ServingModel {
-    func lidBlock(_ availability: HelperAvailability) -> LidBlock {
+    /// `path` is where this copy of the app has the helper's program.
+    func lidBlock(_ availability: HelperAvailability, probeAt path: String) -> LidBlock {
         if lidHoldLeft != nil {
-            return LidBlock(headline: "On. The Mac stays awake when you close the lid.", explanation: nil, primary: .restart, canEnd: true)
+            // The time left is a clock of this app. Whether the Mac stays awake is what macOS says.
+            return LidBlock(headline: sleepIsOff == true ? "On. The Mac stays awake when you close the lid."
+                                : "Lid-closed mode was started, and macOS does not confirm that it is on.",
+                            explanation: nil, primary: .restart, canEnd: true)
         }
         let hasHelper = registeredHelperIsActive
         if sleepIsOff == true {
@@ -25,16 +29,28 @@ extension ServingModel {
             return LidBlock(headline: "Sleep is switched off on this Mac. It stays awake with the lid closed.",
                             explanation: hasHelper ? nil : Self.turnSleepOn, primary: nil, canEnd: hasHelper)
         }
-        let primary: LidBlock.Button = switch availability.buttonAction(holdingFor: holdInForce) {
-        case .arm: .arm
-        case .copyCommand(let command): .copyCommand(command)
+        var explanation = hasHelper ? nil : availability.explanation(holdingFor: holdInForce)
+        var primary: LidBlock.Button
+        switch availability.buttonAction(holdingFor: holdInForce) {
+        case .arm:
+            primary = .arm
+        case .copyCommand(let arm):
+            primary = .copyCommand(arm)
+            // The program that the command runs is not there yet.
+            if helperState == .notInstalled {
+                let install = Self.lidClosedInstallCommand(probeAt: path)
+                primary = .copyCommand("\(install) && \(arm)")
+                explanation = """
+                    This build is not signed by coffee-bar's developer, so it cannot install a privileged helper. \
+                    Lid-closed mode still works with two commands that you run yourself. Once: \(install). \
+                    Each time: \(arm).
+                    """
+            }
         }
         let headline = sleepIsOff == nil ? "coffee-bar cannot read whether sleep is switched off on this Mac."
             : lidCausesSleep == false ? "Off. With this display and power, the Mac stays awake when you close the lid."
             : "Off. The Mac sleeps when you close the lid."
         return LidBlock(
-            headline: headline,
-            explanation: hasHelper ? nil : availability.explanation(holdingFor: holdInForce),
-            primary: primary, canEnd: hasHelper && sleepIsOff == nil)
+            headline: headline, explanation: explanation, primary: primary, canEnd: hasHelper && sleepIsOff == nil)
     }
 }

@@ -26,6 +26,9 @@ private func lines(_ bench: WindowBench) -> [String] {
      "Some hooks for Claude Code are missing.", SettingsPage.byHand),
     (.missing(["Stop"]), AgentSetUp(), "Claude Code is not connected.", .agents),
     (.unreadable, AgentSetUp(), "Claude Code is not connected.", .agents),
+    (.missing(["Stop"]), AgentSetUp(plugin: .off), "The plugin in Claude Code is switched off.", .agents),
+    (.unreadable, AgentSetUp(plugin: .off), "The plugin in Claude Code is switched off.", .agents),
+    (.missing(["Stop"]), AgentSetUp(plugin: .off, ownHooks: .some), "Some hooks for Claude Code are missing.", .byHand),
     (.unreadable, AgentSetUp(isBroken: true), "The settings of Claude Code cannot be read.", .byHand),
     (.strandedPlugin, AgentSetUp(plugin: .stranded), "The plugin in Claude Code does not find coffee-bar.", .agents),
 ])
@@ -41,17 +44,24 @@ func aWarningAboutAnAgentIsShortAndShowsThePageThatHelps(
 }
 
 @MainActor
-@Test func anAgentThatIsHeardIsNotCalledUnconnected() {
-    // Its hooks can stand in the settings of a project, which this app does not read.
+@Test func anAgentThatIsHeardHasNoWarning() throws {
+    // Its hooks can stand in the settings of a project, which this app does not read. The
+    // page says "Connected.", so a warning for as long as the app runs would be the opposite.
     let bench = WindowBench()
     bench.mac.hooks = [.claudeCode: .missing(["Stop"])]
     bench.mac.agents = [.claudeCode: AgentSetUp()]
     bench.model.refresh()
+    #expect(bench.model.notices.map(\.line) == ["Claude Code is not connected."])
     bench.hear("SessionStart")
     bench.model.refresh()
-    #expect(bench.model.notices == [
-        PanelNotice(id: "agent-claudeCode", line: "Some hooks for Claude Code are missing.", page: .byHand),
-    ])
+    #expect(bench.model.notices == [])
+    let row = try #require(bench.model.agentRows(folder: "/Applications", home: "/Users/x").first)
+    #expect(row.tool == .claudeCode && row.mark == .connected)
+
+    // Its own file has some of them, so what is missing is known.
+    bench.mac.agents = [.claudeCode: AgentSetUp(ownHooks: .some)]
+    bench.model.refresh()
+    #expect(bench.model.notices.map(\.line) == ["Some hooks for Claude Code are missing."])
 }
 
 @MainActor

@@ -172,7 +172,7 @@ enum TokenText {
     /// requests whatever the telemetry does.
     static func claudeState(_ wiring: TapWiring, last: String?, isOn: Bool, pluginCounts: Bool) -> String {
         let end = !isOn ? switchedOff : pluginCounts ? "The plugin still counts."
-            : "Its plugin would count here all the same. See Your agents."
+            : "Its plugin would count here all the same. See the Agents page."
         let ifOff = isOn ? "" : " \(switchedOff)"
         switch wiring {
         case .notWired:

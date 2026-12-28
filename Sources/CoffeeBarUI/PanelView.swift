@@ -236,11 +236,16 @@ public struct PanelView: View {
         let battery = PanelBattery(model.reading)
         return HStack(spacing: 12) {
             Label(battery.text, systemImage: battery.symbol)
+                // The tokens beside it can break, and this cannot.
+                .fixedSize()
                 .help(battery.spoken)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(battery.spoken)
             if let tokens = model.tokens?.foot {
-                Button { showSettings(on: .tokens) } label: { Text(tokens).lineLimit(1) }
+                Button { showSettings(on: .tokens) } label: {
+                    // Next to "Battery unknown" it is too long for one line, and its end is news.
+                    Text(tokens).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
                     .buttonStyle(.plain)
                     .help("Show the counts in Settings")
             }

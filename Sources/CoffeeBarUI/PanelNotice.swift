@@ -45,12 +45,13 @@ extension ServingModel {
             return ("The plugin in \(name) does not find coffee-bar.", .agents)
         case .missing, .unreadable:
             if setUp.isBroken { return ("The settings of \(name) cannot be read.", .byHand) }
-            // Nothing was ever set up, so the command on that page is the way and not the
-            // hooks. An agent that is heard has them somewhere else.
-            if setUp.plugin == .none, setUp.ownHooks == .none, !isHeard(tool) {
-                return ("\(name) is not connected.", .agents)
-            }
-            return ("Some hooks for \(name) are missing.", .byHand)
+            if setUp.ownHooks == .some { return ("Some hooks for \(name) are missing.", .byHand) }
+            // It has them somewhere else, in the settings of a project for example, and the
+            // page says that it is connected.
+            if isHeard(tool) { return nil }
+            // One command on that page is the way, and not the hooks.
+            return (setUp.plugin == .off ? "The plugin in \(name) is switched off." : "\(name) is not connected.",
+                    .agents)
         }
     }
 }

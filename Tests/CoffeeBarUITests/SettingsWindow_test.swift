@@ -52,7 +52,7 @@ import Testing
     // Named bug this catches: macOS keeps the frame of the last window of that name. The one
     // of 0.3.1 was 420 wide, and the sidebar would have taken half of it.
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 100, y: 200, width: 420, height: 320),
+    let window = NSWindow(contentRect: NSRect(x: 100, y: 300, width: 420, height: 320),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.alphaValue = 0
@@ -67,6 +67,27 @@ import Testing
     SettingsWindow.prepare(window)
     #expect(window.contentRect(forFrameRect: window.frame).size == NSSize(width: 900, height: 420))
     window.close()
+}
+
+@MainActor
+@Test func aWindowThatGrowsStaysOnItsScreen() {
+    // Named bug this catches: a narrow window at the right edge grew past it, and the
+    // controls at the end of each row were off the screen.
+    let screen = NSRect(x: 0, y: 80, width: 1_440, height: 780)
+    func grown(_ x: CGFloat, _ y: CGFloat, on screen: NSRect?) -> NSRect {
+        SettingsWindow.frame(from: NSRect(x: x, y: y, width: 420, height: 348), to: NSSize(width: 600, height: 428),
+                             on: screen)
+    }
+    #expect(grown(100, 300, on: screen) == NSRect(x: 100, y: 220, width: 600, height: 428))
+    #expect(grown(1_020, 300, on: screen) == NSRect(x: 840, y: 220, width: 600, height: 428))
+    #expect(grown(100, 90, on: screen) == NSRect(x: 100, y: 80, width: 600, height: 428))
+    // Another screen, left of the first one.
+    #expect(grown(-300, 300, on: NSRect(x: -1_920, y: 0, width: 1_920, height: 1_080))
+            == NSRect(x: -600, y: 220, width: 600, height: 428))
+    // Too small for the window: the title bar and the left edge count.
+    #expect(grown(50, 50, on: NSRect(x: 0, y: 0, width: 500, height: 400))
+            == NSRect(x: 0, y: -28, width: 600, height: 428))
+    #expect(grown(1_020, 300, on: nil) == NSRect(x: 1_020, y: 220, width: 600, height: 428))
 }
 
 // MARK: - Every page, in every state

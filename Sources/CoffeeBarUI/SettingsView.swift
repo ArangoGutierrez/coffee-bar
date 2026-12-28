@@ -53,6 +53,13 @@ public struct SettingsView: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         .onDisappear { NSApp.setActivationPolicy(.accessory) }
+        // Each page says how something stands, and the ticker is up to 30 seconds late.
+        .onAppear { model.refresh() }
+        .onChange(of: model.settingsPage) { model.refresh() }
+        // Back from the terminal in which a command ran.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refresh()
+        }
     }
 
     private var sidebar: some View {
@@ -135,9 +142,19 @@ enum SettingsWindow {
         let now = window.contentRect(forFrameRect: window.frame).size, least = SettingsView.leastSize
         let size = NSSize(width: max(now.width, least.width), height: max(now.height, least.height))
         guard size != now else { return }
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
-        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-        window.setFrame(frame, display: true)
+        let whole = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+        window.setFrame(frame(from: window.frame, to: whole, on: window.screen?.visibleFrame), display: true)
+    }
+
+    /// It grows down and to the right, so the title bar stays where the user left it, unless
+    /// that would take a part of it off the screen.
+    static func frame(from old: NSRect, to size: NSSize, on screen: NSRect?) -> NSRect {
+        var frame = NSRect(x: old.minX, y: old.maxY - size.height, width: size.width, height: size.height)
+        if let screen {
+            frame.origin.x = max(screen.minX, min(frame.minX, screen.maxX - size.width))
+            frame.origin.y = min(screen.maxY - size.height, max(frame.minY, screen.minY))
+        }
+        return frame
     }
 }
 

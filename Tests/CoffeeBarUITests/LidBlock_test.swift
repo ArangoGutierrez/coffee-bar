@@ -10,6 +10,7 @@ import Testing
 private let off = "Off. The Mac sleeps when you close the lid."
 private let sleepIsOff = "Sleep is switched off on this Mac. It stays awake with the lid closed."
 private let unread = "coffee-bar cannot read whether sleep is switched off on this Mac."
+private let probe = "/Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe"
 private let approval = """
     coffee-bar can install the privileged helper for you. macOS will not run it until you approve it in System \
     Settings yourself.
@@ -51,7 +52,9 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     bench.mac.hasHelper = hasHelper
     bench.model.lidClosedHoldSeconds = 7_200
     bench.model.refresh()
-    #expect(bench.model.lidBlock(availability) == expected)
+    bench.mac.helper = .current
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(availability, probeAt: probe) == expected)
 }
 
 /// Named bug this catches: a Mac on a desk, with a display and the charger, was told that it
@@ -61,24 +64,64 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     let bench = WindowBench()
     bench.mac.lidSleeps = false
     bench.model.refresh()
-    #expect(bench.model.lidBlock(.registrable).headline
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline
             == "Off. With this display and power, the Mac stays awake when you close the lid.")
     // Unplugged.
     bench.mac.lidSleeps = true
     bench.model.refresh()
-    #expect(bench.model.lidBlock(.registrable).headline == off)
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == off)
     // The setting that nobody can read counts before it.
     bench.mac.lidSleeps = false
     bench.mac.sleepIsOff = nil
     bench.model.refresh()
-    #expect(bench.model.lidBlock(.registrable).headline == unread)
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == unread)
+}
+
+/// Named bug this catches: the command that starts the mode was in sight, and the one that has
+/// to run before it, once, was in the fold. So the first try ended with "command not found".
+@MainActor
+@Test func aBuildWithoutTheHelperNamesTheInstallationFirst() {
+    let bench = WindowBench()
+    bench.model.lidClosedHoldSeconds = 7_200
+    bench.model.refresh()
+    let install = "sudo install -o root -g wheel -m 755 /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe "
+        + "/Library/PrivilegedHelperTools/coffee-bar-probe"
+    let arm = "sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200"
+    #expect(bench.model.lidBlock(.unavailable, probeAt: probe) == LidBlock(
+        headline: off, explanation: """
+            This build is not signed by coffee-bar's developer, so it cannot install a privileged helper. Lid-closed \
+            mode still works with two commands that you run yourself. Once: \(install). Each time: \(arm).
+            """,
+        primary: .copyCommand("\(install) && \(arm)"), canEnd: false))
+    // A signed build installs its own.
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).explanation == approval)
+    // An old copy is there, and the advice below the block replaces it.
+    bench.mac.helper = .stale
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.unavailable, probeAt: probe).explanation == command)
+}
+
+/// Named bug this catches: "On. The Mac stays awake", from a clock that runs, while macOS says
+/// that sleep is on or says nothing.
+@MainActor
+@Test(arguments: [nil, false])
+func aHoldThatMacOSDoesNotConfirmPromisesNothing(isOff: Bool?) async {
+    let bench = WindowBench()
+    await bench.arm(for: 3_600)
+    bench.mac.sleepIsOff = isOff
+    // Before the model has worked out whether it is over.
+    bench.model.refresh()
+    #expect(bench.model.lidHoldLeft != nil)
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe) == LidBlock(
+        headline: "Lid-closed mode was started, and macOS does not confirm that it is on.", explanation: nil,
+        primary: .restart, canEnd: true))
 }
 
 @MainActor
 @Test func aHoldWithAKnownEndCanStartAgainAndEnd() async {
     let bench = WindowBench()
     await bench.arm(for: 10_080)
-    #expect(bench.model.lidBlock(.registrable)
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe)
             == LidBlock(headline: "On. The Mac stays awake when you close the lid.", explanation: nil, primary: .restart, canEnd: true))
     // Beside "Lid closed" in the sidebar.
     #expect(bench.model.lidHoldLeft?.short == "2 h 48 min")
@@ -92,7 +135,7 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     #expect(HelperAvailability.unavailable.buttonAction(holdingFor: 7_200)
             == .copyCommand("sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200"))
     #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200) == .arm)
-    #expect(ServingModel.commandCopiedNote(holdingFor: 7_200) == """
+    #expect(ServingModel.copiedNote("sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200") == """
         sudo /Library/PrivilegedHelperTools/coffee-bar-probe arm --ttl 7200 is on the clipboard. Paste it into \
         Terminal and run it there: coffee-bar never elevates its own privilege.
         """)

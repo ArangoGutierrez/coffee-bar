@@ -68,6 +68,11 @@ private let settings: [Wiring] = [
         // An app without a Dock icon opens its windows behind the others and gets no keys.
         (".onAppear { NSApp.setActivationPolicy(.regular) NSApp.activate(ignoringOtherApps: true) }", []),
         (".onDisappear { NSApp.setActivationPolicy(.accessory) }", []),
+        // What every page shows is of now: when the window opens, when another page does, and
+        // when the user is back from the terminal in which a command ran.
+        (".onAppear { model.refresh() }", []),
+        (".onChange(of: model.settingsPage) { model.refresh() }", []),
+        ("NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }", []),
     ]),
     Wiring("SidebarRow: View", "SettingsView.swift", [
         ("Label(page.title, systemImage: page.symbol)", []),
@@ -115,8 +120,6 @@ private let settings: [Wiring] = [
         // Whoever runs the command lets this happen, so it is not in the fold.
         ("Caption(AgentText.whatTheCommandDoes)", []),
         ("ForEach(model.agentRows(folder: folder, home: home), id: \\.tool)", []),
-        (".onAppear { model.refresh() }", []),
-        ("NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }", []),
         ("copied = nil", []),
     ]),
     Wiring("AgentRowView: View", "YourAgents.swift", [
@@ -152,7 +155,7 @@ private let settings: [Wiring] = [
     ]),
     Wiring("LidClosedPage: View", "LidClosedPage.swift", [
         ("Section { status }", []),
-        ("model.lidBlock(availability)", []),
+        ("model.lidBlock(availability, probeAt: probe)", []),
         ("Text(block.headline)", []),
         ("ProgressView().controlSize(.small)", ["if model.helperIsBusy"]),
         ("LidHoldBar(left: left)", ["if let left = model.lidHoldLeft"]),
@@ -172,7 +175,7 @@ private let settings: [Wiring] = [
             + "await model.startLidHold { await \(realClient).arm(seconds: model.holdInForce)",
          ["switch primary"]),
         ("case .copyCommand(let command): Button(availability.buttonTitle) { CopyLines.copy(command, to: .general) "
-            + "Task { await model.askHelper { ServingModel.commandCopiedNote(holdingFor: model.holdInForce)",
+            + "Task { await model.askHelper { ServingModel.copiedNote(command)",
          ["switch primary"]),
         ("get: { model.holdInForce }, set: { model.lidClosedHoldSeconds = $0 }", []),
         ("ForEach(model.holdChoices, id: \\.self) { Text(ServingModel.holdLabel(for: $0)).tag($0) }", []),
@@ -241,8 +244,11 @@ private let panel: [Wiring] = [
         ("Link(PanelView.legalLine(), destination: PanelView.legalURL())", []),
         (".onAppear { model.refresh() }", []),
         ("PanelBattery(model.reading)", []),
+        ("Label(battery.text, systemImage: battery.symbol) .fixedSize()", []),
         (".accessibilityLabel(battery.spoken)", []),
-        ("Button { showSettings(on: .tokens) } label: { Text(tokens)", ["if let tokens = model.tokens?.foot"]),
+        // "not counting" is at its end, so the line may break and nothing is cut off.
+        ("Button { showSettings(on: .tokens) } label: { Text(tokens).lineLimit(2)"
+            + ".fixedSize(horizontal: false, vertical: true)", ["if let tokens = model.tokens?.foot"]),
         ("Button { showSettings() } label: { Image(systemName: \"gearshape\") } .keyboardShortcut(\",\") "
             + ".help(\"Settings\") .accessibilityLabel(\"Settings\")", []),
         ("Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: \"power\") } "

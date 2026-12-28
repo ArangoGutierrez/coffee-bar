@@ -34,7 +34,7 @@ struct LidClosedPage: View {
     }
 
     private var status: some View {
-        let block = model.lidBlock(availability)
+        let block = model.lidBlock(availability, probeAt: probe)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(block.headline).fixedSize(horizontal: false, vertical: true)
@@ -85,7 +85,7 @@ struct LidClosedPage: View {
         case .copyCommand(let command):
             Button(availability.buttonTitle) {
                 CopyLines.copy(command, to: .general)
-                Task { await model.askHelper { ServingModel.commandCopiedNote(holdingFor: model.holdInForce) } }
+                Task { await model.askHelper { ServingModel.copiedNote(command) } }
             }
         }
     }
