@@ -143,6 +143,9 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
 
+    /// Whether one of them runs an agent, which can ask for a permission.
+    public let runsSubagent: Bool
+
     /// What a request to the model cost, on the event of a request only.
     public let usage: RequestUsage?
     /// Whether the event says what the request cost in a way this version does not
@@ -179,7 +182,8 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
                 toolUseID: String? = nil, agentID: String? = nil, notification: NotificationKind? = nil,
-                runningBackgroundTasks: Int = 0, usage: RequestUsage? = nil, usageIsMisread: Bool = false) {
+                runningBackgroundTasks: Int = 0, runsSubagent: Bool = false,
+                usage: RequestUsage? = nil, usageIsMisread: Bool = false) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
@@ -190,6 +194,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         self.agentID = agentID
         self.notification = notification
         self.runningBackgroundTasks = runningBackgroundTasks
+        self.runsSubagent = runsSubagent
         self.usage = usage
         self.usageIsMisread = usageIsMisread
     }
@@ -225,6 +230,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []
         runningBackgroundTasks = tasks.count(where: \.usesThisMac)
+        runsSubagent = tasks.contains(where: \.runsAgent)
         (usage, usageIsMisread) = hookEventName == RequestUsage.eventName
             ? RequestUsage.read(from: decoder) : (nil, false)
     }
@@ -240,6 +246,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         /// asks for that.
         var usesThisMac: Bool {
             status == "running" && type != "cloud session" && type != "monitor"
+        }
+
+        var runsAgent: Bool {
+            status == "running" && ["subagent", "teammate", "workflow"].contains(type)
         }
 
         private enum CodingKeys: String, CodingKey { case type, status }

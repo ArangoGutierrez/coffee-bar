@@ -150,6 +150,31 @@ the other direction, and there a limit on silence is what ends it:
 **Reopen when.** A hook reports an approval, or the tasks an interrupted turn
 leaves behind.
 
+## Who waits at a permission prompt is worked out (v0.4.0)
+
+**Behaviour.** Agents report that a prompt appeared. They do not report which tool call it
+is for, nor that somebody answered. The panel moves a session out of **Waiting on you**
+when the call that asked ends or its agent makes another one. With several calls open it
+does so when one of them goes on after somebody has used the Mac. Three cases come out
+wrong:
+
+- A subagent that was refused, and that ends without another call, leaves the session
+  under Waiting until the turn ends.
+- Somebody uses the Mac without answering, and another call of the session ends then. The
+  session moves to Working although the prompt still stands.
+- An agent that does not say which subagent made a call counts as one agent. The next call
+  of any of them then reads as the answer.
+
+**Why accepted.** The panel says "asked for permission, maybe answered" once somebody has
+used the Mac, and the agent shows its prompt itself. How long the Mac stays awake follows
+rules of its own, and none of the three changes it.
+
+**Guard.** `Tests/CoffeeBarCoreTests/SessionRow_test.swift`,
+`anAnswerEndsTheWaitAlsoBesideACallThatGoesOn` and
+`aCallThatEndedBeforeAnybodyCameIsNoAnswer`, pin the rule.
+
+**Reopen when.** A hook reports the answer, or names the call that a prompt is for.
+
 ## Any program of yours can hold the Mac (v0.4.0)
 
 **Behaviour.** Whatever runs as you, and is not in a sandbox that forbids it, can

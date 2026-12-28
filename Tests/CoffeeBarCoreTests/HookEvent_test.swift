@@ -135,6 +135,23 @@ private func runningTasks(_ json: String) throws -> Int {
     #expect(try runningTasks(#"[{"type":"something new","status":"running"}]"#) == 1)
 }
 
+@Test func theEndOfATurnSaysWhetherAnAgentGoesOn() throws {
+    func runsSubagent(_ type: String, _ status: String = "running") throws -> Bool {
+        let raw = Data(#"""
+        {"hook_event_name":"Stop","session_id":"s","background_tasks":
+         [{"type":"shell","status":"running"},{"type":"\#(type)","status":"\#(status)"}]}
+        """#.utf8)
+        return try JSONDecoder().decode(HookEvent.self, from: raw).runsSubagent
+    }
+    for type in ["subagent", "teammate", "workflow"] {
+        #expect(try runsSubagent(type), "\(type)")
+        #expect(try !runsSubagent(type, "completed"), "\(type)")
+    }
+    for type in ["shell", "monitor", "MCP task", "cloud session"] {
+        #expect(try !runsSubagent(type), "\(type)")
+    }
+}
+
 @Test func aTaskListOfAnotherShapeCostsOnlyTheCount() throws {
     // Named bug this catches: one changed field in a payload that ends a turn
     // failing the whole payload, so the turn never ends.

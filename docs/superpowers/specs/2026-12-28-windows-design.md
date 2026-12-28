@@ -250,17 +250,23 @@ Every open session is in exactly one group, the first that applies:
 Waiting and Working have the longest first, Done the newest.
 
 Nothing reports that a prompt was answered. A session keeps the calls that were open when
-the prompt came, each with the subagent that made it (`AgentSession.prompt`). The wait ends
-with the call, or when the same agent makes its next one: a call that was refused with a
-remark reports no end. What another agent of the session does ends nothing, and a prompt of
-a subagent in the background outlives the turn. One that has work of an earlier turn in the
-background and stands at a prompt waits, although the hold names the background. The status of the panel and the numbers in `/status` count by these groups,
-and `working` leaves out a session whose hold ran out.
+the prompt came, each with the subagent that made it (`AgentSession.prompt`). The call that
+runs a subagent is not one of them: it asks for nothing and stays open for as long as the
+subagent works. A call goes on when it ends, or when the same agent makes its next one,
+because a call that was refused with a remark reports no end. The wait is over when
+
+- every one of the calls went on, or
+- one of them did, and somebody had used the Mac since the prompt.
+
+A prompt of a subagent in the background outlives the turn. One that has work of an earlier
+turn in the background and stands at a prompt waits, although the hold names the background.
+The status of the panel and the numbers in `/status` count by these groups, and `working`
+leaves out a session whose hold ran out. What this gets wrong is in `docs/ACCEPTED-RISKS.md`.
 
 Changed after the review of the branch: the approved text moved a session to Working as soon
 as somebody had used the Mac since the prompt. The click that opens the panel is such a use,
-so whoever looked for the sessions that wait found them at work. Input now changes the words
-of the row, and the hold as before, and not the group.
+so whoever looked for the sessions that wait found them at work. Input alone now changes the
+words of the row, and the hold as before, and not the group.
 
 "Done" is new for a finished turn. Today that session stands under "Waiting on you" with
 "waiting for you", like one that is stuck at a prompt. A session that only started, or is

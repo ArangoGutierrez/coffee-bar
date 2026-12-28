@@ -171,21 +171,26 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Nothing reports which call the prompt was for, or that somebody answered.
     public internal(set) var promptedAwake: TimeInterval?
 
-    /// Which subagent made an open call. Those of the agent that the user talks to are not
-    /// in here.
-    var callAgents: [String: String] = [:]
+    /// The open calls that a permission prompt can be about, each with the subagent that made
+    /// it, or with no name for the agent that the user talks to.
+    ///
+    /// The call that runs a subagent is not in here. It asks for nothing and stays open for
+    /// as long as the subagent works.
+    var askable: [String: String] = [:]
 
     /// A permission prompt that may still be on the screen.
     struct Prompt: Codable, Equatable, Sendable {
         let since: Date
         /// When the newest one appeared, on the clock of `lastEventAwake`.
         let awake: TimeInterval
-        /// The calls that it can be about, each with its subagent, or with no name. Nothing
-        /// reports which of them it is.
+        /// Those of `askable` that it can be about. Nothing reports which of them it is.
         var calls: [String: String]
         /// Whether somebody has used the Mac since. That is no answer: to look at the panel
         /// is to use the Mac.
         var maybeAnswered = false
+        /// Whether one of the calls went on since the last look at `maybeAnswered`. After
+        /// input that is an answer, and without input it can be any other call.
+        var hasMoved = false
     }
 
     /// Who waits, for the list. `promptedAwake` is for the hold, and input ends that one,

@@ -71,7 +71,8 @@ extension SessionHub {
     /// its place in the list for `blockedTimeout`.
     ///
     /// It also notes that a prompt may have been answered, because the only evidence
-    /// for that is how long ago the last input was, and it does not last.
+    /// for that is how long ago the last input was, and it does not last. Where a call
+    /// went on after that input, the prompt is answered.
     public static func expiring(_ sessions: [AgentSession], at moment: Moment,
                                 under conditions: HoldConditions) -> [AgentSession] {
         let atBest = HoldConditions(
@@ -84,9 +85,13 @@ extension SessionHub {
             if session.state.isOver { return session }
             var session = session
             if callsAreRunning(in: session, under: conditions) { session.promptedAwake = nil }
-            if let prompt = session.prompt, let idle = conditions.secondsSinceInput,
-               conditions.awake - idle > prompt.awake {
-                session.prompt?.maybeAnswered = true
+            if var prompt = session.prompt {
+                if let idle = conditions.secondsSinceInput, conditions.awake - idle > prompt.awake {
+                    prompt.maybeAnswered = true
+                }
+                let isAnswered = prompt.maybeAnswered && prompt.hasMoved
+                prompt.hasMoved = false
+                session.prompt = isAnswered ? nil : prompt
             }
             let waits = session.state == .starting
                 || SessionState.attentionStates.contains(session.state)
@@ -124,7 +129,7 @@ extension SessionHub {
         session.state = state
         session.stateEnteredAt = moment.date
         session.attentionSince = nil
-        session.openCalls = []
+        (session.openCalls, session.askable) = ([], [:])
         session.backgroundTasks = 0
         session.backgroundIsGuess = false
         session.promptedAwake = nil
