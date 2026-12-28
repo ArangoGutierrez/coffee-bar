@@ -2053,9 +2053,10 @@ private struct SilenceRow {
 @Test func theFieldsTheSecurityPolicyListsAreTheOnesTheDecoderReads() throws {
     // Named bug this catches: a field added to the decoder and not to the
     // promise about it. Both sides are read from the files.
-    let source = try surfaceText("Sources/CoffeeBarCore/HookEvent.swift")
+    let source = try ["HookEvent", "RequestUsage"].map { try surfaceText("Sources/CoffeeBarCore/\($0).swift") }
+        .joined(separator: "\n")
     var read: Set<String> = []
-    for block in try matches("enum CodingKeys: String, CodingKey \\{([\\s\\S]*?)\\}", in: source) {
+    for block in try matches("enum \\w+Keys: String, CodingKey \\{([\\s\\S]*?)\\}", in: source) {
         for line in try matches("case ([^\\n]*)", in: block[1]).map({ $0[1] }) {
             if let quoted = try matches("\"(\\w+)\"", in: line).first { read.insert(quoted[1]); continue }
             line.split(separator: ",").forEach {
@@ -2080,7 +2081,7 @@ private struct SilenceRow {
     let end = try #require(policy.range(of: "The session ID is used", range: start.upperBound..<policy.endIndex))
     let listed = Set(try matches("`([\\w.]+)`", in: String(policy[start.upperBound..<end.lowerBound])).map { $0[1] })
     let read = OTLPMetrics.allowedAttributes.union(
-        [OTLPMetrics.claudeMetric, OTLPMetrics.codexMetric, OTLPMetrics.codexMemory])
+        [OTLPMetrics.claudeMetric])
     #expect(listed == read, "listed \(listed.sorted()), read \(read.sorted())")
 }
 
@@ -2091,6 +2092,4 @@ private struct SilenceRow {
     let claude = TapSnippet.claudeCode(
         socketPath: "/Users/YOU/Library/Application Support/coffee-bar/metrics.sock")
     #expect(page.contains("```json\n\(claude)\n```"))
-    let codex = TapSnippet.codex(port: 8_788, token: "THE-SECRET-FROM-PREFERENCES")
-    #expect(page.contains("```toml\n\(codex)\n```"))
 }

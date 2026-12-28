@@ -27,7 +27,7 @@ private func request(_ id: String? = nil, session: String = recordedSession, in 
     #expect(bench.tap.isCounting)
     #expect(bench.tap.isShown)
     #expect(bench.tap.lastCounted == [.claudeCode: bench.now])
-    #expect(bench.claude.starts == 0 && bench.codex.isEmpty, "a hook needs no receiver")
+    #expect(bench.claude.starts == 0, "a hook needs no receiver")
     bench.tick()
     #expect(bench.store.file?.rows.map(\.tokens) == [900, 100])
     #expect(bench.store.file?.rows.map(\.source) == ["main", "main"])

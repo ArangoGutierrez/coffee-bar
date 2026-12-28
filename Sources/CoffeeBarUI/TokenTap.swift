@@ -38,8 +38,6 @@ public final class TokenTap {
     /// The user's own switch. On until it is turned off.
     private(set) var isOn: Bool
     private(set) var wiring = TapWiring.notWired
-    /// `nil` while the user does not want Codex counted.
-    private(set) var codexTap: CodexTap?
     private(set) var today: Day
     /// When each tool was last counted, in this run of the app.
     private(set) var lastCounted: [AgentTool: Date] = [:]
@@ -59,7 +57,6 @@ public final class TokenTap {
     private var heard: Set<AgentTool> = []
     private var misread: Set<AgentTool> = []
     private var claudeIntake: TokenIntake
-    private var codexIntake: TokenIntake?
 
     /// What became of a file that could not be read.
     private enum OldFile { case kept(String), inTheWay }
@@ -67,7 +64,6 @@ public final class TokenTap {
     private var saveFailed = false
     private var deleteFailed = false
 
-    @ObservationIgnored private let makeCodexReceiver: (CodexTap) -> any OTLPReceiving
     @ObservationIgnored private let store: any TokenStoring
     @ObservationIgnored private let settings: any SettingsStoring
     @ObservationIgnored private let battery: any BatteryChargeReading
@@ -87,7 +83,6 @@ public final class TokenTap {
         let path = UnixOTLPReceiver.defaultSocketPath
         self.init(socketPath: path,
                   claude: UnixOTLPReceiver(socketPath: path),
-                  codex: { LoopbackOTLPReceiver(port: $0.port, token: $0.token) },
                   store: TokenStore(),
                   settings: UserDefaultsSettingsStore(),
                   battery: BatteryChargeReader(),
@@ -98,13 +93,11 @@ public final class TokenTap {
     }
 
     init(socketPath: String, claude: any OTLPReceiving,
-         codex: @escaping (CodexTap) -> any OTLPReceiving,
          store: any TokenStoring, settings: any SettingsStoring, battery: any BatteryChargeReading,
          wiring: @escaping () -> TapWiring, home: String, zone: @escaping () -> TimeZone,
          now: @escaping () -> Date) {
         self.socketPath = socketPath
         claudeIntake = TokenIntake(claude)
-        makeCodexReceiver = codex
         self.store = store
         self.settings = settings
         self.battery = battery
@@ -198,12 +191,10 @@ public final class TokenTap {
     var isCounting: Bool { isWanted && ownership == .mine }
     /// Whether the counts of this tool come here, as far as anybody can tell.
     func isCounted(_ tool: AgentTool) -> Bool {
-        isOn && (plugins.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere)
-            || (tool == .codex && codexTap != nil))
+        isOn && (plugins.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere))
     }
     /// Also true for a copy that was set aside, which no other thing shows.
     var canDelete: Bool { isOnDisk || !isEmpty }
-    var codexIntakeState: TokenIntake.State { codexIntake?.state ?? .closed }
     var isEmpty: Bool { ledger.isEmpty }
     var isShown: Bool { isCounting || !isEmpty || !notices.isEmpty }
 
@@ -233,10 +224,6 @@ public final class TokenTap {
         if case .failed(let reason) = claudeIntake.state {
             out.append(reason == .anotherCopy ? TokenText.anotherCopyCounts : TokenText.socketNotOpen)
         }
-        if let codexTap, case .failed(let reason) = codexIntake?.state {
-            out.append(reason == .portTaken ? TokenText.portTaken(codexTap.port)
-                                            : TokenText.portNotOpen(codexTap.port))
-        }
         out += AgentTool.allCases.filter(misread.contains).map(TokenText.notUnderstood)
         return out
     }
@@ -245,18 +232,6 @@ public final class TokenTap {
         settings.setBool(on, forKey: SettingsKey.countsTokens)
         isOn = on
         follow()
-    }
-
-    func setCountsCodex(_ counts: Bool) {
-        if counts { settings.turnCodexTapOn() } else { settings.turnCodexTapOff() }
-        follow()
-    }
-
-    /// `false` when a user may not open that port.
-    func setCodexPort(_ port: Int) -> Bool {
-        guard settings.setCodexPort(port) else { return false }
-        follow()
-        return true
     }
 
     func deleteAll() {
@@ -275,27 +250,17 @@ public final class TokenTap {
     // MARK: - Inside
 
     private var isWanted: Bool {
-        isOn && (claudeSendsHere || codexTap != nil || !plugins.isEmpty || !heard.isEmpty)
+        isOn && (claudeSendsHere || !plugins.isEmpty || !heard.isEmpty)
     }
 
     /// Does what the settings ask for, once this copy of the app may.
     private func follow() {
-        let wanted = settings.codexTap()
-        if wanted != codexTap {
-            codexIntake?.close()
-            codexIntake = wanted.map { TokenIntake(makeCodexReceiver($0)) }
-            codexTap = wanted
-            forgetConnection(of: .codex)
-        }
         takeTheLedger()
 
         if claudeSendsHere, isCounting {
             claudeIntake.keepOpen { [weak self] in self?.receive($0, from: .claudeCode) }
         } else {
             claudeIntake.close()
-        }
-        if isCounting {
-            codexIntake?.keepOpen { [weak self] in self?.receive($0, from: .codex) }
         }
     }
 
@@ -385,7 +350,7 @@ public final class TokenTap {
 @Observable
 final class TokenIntake {
 
-    enum Failure { case anotherCopy, portTaken, other }
+    enum Failure { case anotherCopy, other }
     enum State: Equatable { case closed, opening, open, failed(Failure) }
 
     private(set) var state = State.closed
@@ -433,9 +398,7 @@ final class TokenIntake {
     }
 
     private func fail() {
-        // Read before `stop`, which forgets it.
-        let isTaken = if case .portTaken = receiver.failure { true } else { false }
         receiver.stop()
-        state = .failed(isTaken ? .portTaken : .other)
+        state = .failed(.other)
     }
 }

@@ -627,33 +627,12 @@ the path has to be written out:
 Sessions that you start after that are counted. The repository comes from the
 hooks, so wire those too.
 
-**Codex.** Turn on **Count Codex tokens** in Preferences. Codex cannot use a unix
-socket, so this opens port 8788 on 127.0.0.1, which nothing outside this Mac can
-reach. The lines carry a secret that the switch made, and a request without it is
-refused. Add them at the end of `~/.codex/config.toml`, because every line below
-them belongs to them. If the file has an `[otel]` table already, change only its
-`metrics_exporter` line:
-
-```toml
-[otel]
-exporter = "none"
-trace_exporter = "none"
-log_user_prompt = false
-metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:8788/v1/metrics", protocol = "binary", headers = { "x-coffee-bar-token" = "THE-SECRET-FROM-PREFERENCES" } } }
-```
-
-Codex sends these numbers to OpenAI when no such lines are there. With them it
-sends them to coffee-bar instead. If the port is taken, the panel says so, and
-Preferences lets you choose another one. Replace the `metrics_exporter` line after
-that.
-
 What to know about the numbers:
 
 - The panel shows today. **Details…** shows up to 90 days, writes a CSV file, and
   deletes everything.
 - A count goes to the folder its session started in, wherever the agent changes
   to. Work in your home folder has no repository.
-- Codex does not say which repository it works in, so it has one line of its own.
 - The battery is what the whole Mac lost while an agent worked, screen included.
   It is not what the agent used. On a charger nothing is recorded.
 - Counts sent while coffee-bar does not run are lost. The agent does not wait for

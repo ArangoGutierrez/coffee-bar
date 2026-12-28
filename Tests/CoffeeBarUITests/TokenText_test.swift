@@ -157,28 +157,6 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     }
 }
 
-@Test func theCodexSwitchSaysWhereItsNumbersGoOtherwise() {
-    #expect(TokenText.codexNote.contains("OpenAI"))
-    #expect(TokenText.codexNote.contains("instead"))
-    #expect(TokenText.codexOffNote.contains("~/.codex/config.toml"))
-}
-
-@Test func everyStateOfTheCodexPortIsExplained() {
-    #expect(TokenText.codexState(.opening, port: 8_788, lastCounted: nil) == "Opening port 8788.")
-    let open = TokenText.codexState(.open, port: 9_000, lastCounted: nil)
-    #expect(open?.contains("9000") == true)
-    // Pasted above the user's own keys, the table swallows them. Pasted twice,
-    // or beside a table that is there, Codex does not start.
-    #expect(open?.contains("at the end of ~/.codex/config.toml") == true)
-    #expect(open?.contains("change only its metrics_exporter line") == true)
-    #expect(open?.contains("since coffee-bar started") == true)
-    #expect(TokenText.portTaken(9_000).contains("replace the metrics_exporter line"))
-    #expect(TokenText.codexState(.open, port: 9_000, lastCounted: "at 14:32")?.hasSuffix("came at 14:32.") == true)
-    // The advisory above it says what happened, and once is enough.
-    #expect(TokenText.codexState(.failed(.portTaken), port: 9_000, lastCounted: nil) == nil)
-    #expect(TokenText.codexState(.closed, port: 9_000, lastCounted: nil) == nil)
-}
-
 @Test func whatIsKeptNamesTheBatteryToo() {
     // Turning on Codex alone also keeps where the other agents worked.
     #expect(TokenText.whatIsKept.contains("battery"))
@@ -186,16 +164,12 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
 }
 
 @MainActor
-@Test func theSecretIsMarkedForClipboardManagers() {
-    let board = NSPasteboard(name: .init("cb-test-\(UUID().uuidString)"))
+@Test func copiedLinesReplaceWhatWasOnTheClipboard() {
+    let board = NSPasteboard(name: .init("coffee-bar-test-\(UUID().uuidString)"))
     defer { board.releaseGlobally() }
-    let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-    CopyLines.copy("lines", isSecret: true, to: board)
-    #expect(board.string(forType: .string) == "lines")
-    #expect(board.types?.contains(concealed) == true)
-    CopyLines.copy("more", isSecret: false, to: board)
+    CopyLines.copy("lines", to: board)
+    CopyLines.copy("more", to: board)
     #expect(board.string(forType: .string) == "more")
-    #expect(board.types?.contains(concealed) == false)
 }
 
 @Test func theQuestionBeforeDeletingSaysWhatGoes() {

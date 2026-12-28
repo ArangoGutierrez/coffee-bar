@@ -181,34 +181,11 @@ one, and nothing quits without a click.
 
 **Reopen when.** Requests can do more than these two things.
 
-## Somebody else can take the Codex port (v0.4.0)
-
-**Behaviour.** While **Count Codex tokens** is on and coffee-bar does not run,
-its port is free. Another user of this Mac can listen on it, and then receives
-what Codex sends: token counts, model names, what else Codex puts into its
-metrics, and the secret from `~/.codex/config.toml`. With the secret that user
-can send invented counts to coffee-bar later.
-
-**Why accepted.** Codex offers no other way: it refuses a unix socket, which is
-why the port exists. The switch is off by default and a Mac with one user is not
-affected. The messages carry no prompt and no code. The secret opens nothing but
-a list of numbers, and turning the switch off and on makes a new one.
-
-**Guard.** `Tests/CoffeeBarIngestTests/LoopbackOTLPReceiver_test.swift` holds
-what coffee-bar controls: the address, the secret, and what is refused without
-it. `aTakenPortIsNamedAtOnce` holds that a port which is taken when coffee-bar
-starts is reported in the panel.
-
-**Reopen when.** Codex can send metrics to a unix socket.
-
 ## Token counts can be invented, and can be missing (v0.4.0)
 
-**Behaviour.** Any program that you run can write to the metrics socket, or read
-the secret for the Codex port, and add counts. Counts that an agent sends while
-coffee-bar does not run are lost. So are up to 60 seconds of counts when
-coffee-bar is killed and does not quit. A program on this Mac that opens
-connections to the Codex port without pause can push a count out before its
-secret was read.
+**Behaviour.** Any program that you run can write to the two sockets and add
+counts. Counts that an agent sends while coffee-bar does not run are lost. So are up to 60 seconds of counts when
+coffee-bar is killed and does not quit.
 
 A day is what the clock of the Mac says it is, and counts older than 90 days are
 deleted. If the clock is set ahead by mistake, the days that are then too old are

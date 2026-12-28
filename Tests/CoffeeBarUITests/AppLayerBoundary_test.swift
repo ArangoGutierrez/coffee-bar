@@ -164,7 +164,6 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarIngest/GRPCConnection.swift",
     "Sources/CoffeeBarIngest/HTTPRequestFramer.swift",
     "Sources/CoffeeBarIngest/IngestListener.swift",
-    "Sources/CoffeeBarIngest/LoopbackOTLPReceiver.swift",
     "Sources/CoffeeBarIngest/OTLPReceiver.swift",
     "Sources/CoffeeBarIngest/PrivateSocket.swift",
     "Sources/CoffeeBarIngest/SocketHolders.swift",
@@ -257,16 +256,6 @@ private let privilegedHelperEntitlement: [String: [String]] = [
 private let networkEntitlement = (file: "UpdateChecker.swift",
                                   allowed: "URLSession",
                                   host: "arangogutierrez.github.io")
-
-/// The one file that may listen on a port, and the one way it may name it.
-///
-/// Codex refuses to send metrics to a unix socket, so counting its tokens needs
-/// a port. It is off until the user turns it on, and it exists on 127.0.0.1
-/// alone. `thePortIsOnLoopbackAndNowhereElse` asks the kernel; this reads the
-/// source, so a second file or a second address is seen without running it.
-private let loopbackEntitlement = (file: "LoopbackOTLPReceiver.swift",
-                                   allowed: ".hostPort(",
-                                   endpoint: ".hostPort(host: .ipv4(.loopback), port:")
 
 /// How many `.swift` files a correct scan reaches. The content checks assert
 /// this so that neither can pass by reading nothing.
@@ -1851,7 +1840,6 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
         // list still applies to it, and every name applies to everything else.
         let refused = forbidden.filter {
             ($0, file.lastPathComponent) != (networkEntitlement.allowed, networkEntitlement.file)
-                && ($0, file.lastPathComponent) != (loopbackEntitlement.allowed, loopbackEntitlement.file)
         }
 
         for name in refused {
@@ -1859,7 +1847,7 @@ private func codeWithoutSpaces(_ name: String) throws -> String {
                 \(file.lastPathComponent) names \(name) in CODE. coffee-bar \
                 posts nothing off this machine but the update check, which is \
                 \(networkEntitlement.file) and nothing else. What listens is a \
-                unix socket, or 127.0.0.1 in \(loopbackEntitlement.file). \
+                unix socket. \
                 SECURITY.md states that to users, so this is a promise, not a \
                 preference.
                 """)
@@ -2045,16 +2033,6 @@ private func httpsAddresses(in code: String) -> [String] {
             requiredLocalEndpoint. A listener with no local endpoint binds a \
             TCP port, which is reachable from off this machine.
             """)
-        if file.lastPathComponent == loopbackEntitlement.file {
-            // Every address it names, and there has to be one.
-            let named = code.components(separatedBy: loopbackEntitlement.allowed).count - 1
-            let pinned = code.components(separatedBy: loopbackEntitlement.endpoint).count - 1
-            #expect(named == 1 && pinned == 1, """
-                \(file.lastPathComponent) names \(named) address(es), \(pinned) of \
-                them 127.0.0.1. It may name that one, once.
-                """)
-            continue
-        }
         #expect(code.contains(".unix("), """
             \(file.lastPathComponent) builds NWParameters but never names a \
             .unix(path:) endpoint. The socket must live on the filesystem, \
@@ -2075,8 +2053,8 @@ private func httpsAddresses(in code: String) -> [String] {
             parameters that name its one local endpoint.
             """)
     }
-    #expect(listeners == ["PrivateSocket.swift": 1, loopbackEntitlement.file: 1], """
-        The listeners are \(listeners). SECURITY.md names two files with one each.
+    #expect(listeners == ["PrivateSocket.swift": 1], """
+        The listeners are \(listeners). SECURITY.md names one file with one.
         """)
 
     #expect(sawParameters, """

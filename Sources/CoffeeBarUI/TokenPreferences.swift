@@ -11,12 +11,11 @@ import SwiftUI
 /// user's.
 struct TokenPreferences: View {
     let tap: TokenTap
-    @State private var port = ""
-    @State private var portIsRefused = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Tokens").font(.headline)
+            Toggle("Count tokens", isOn: Binding(get: { tap.isOn }, set: { tap.setOn($0) }))
             note(TokenText.whatIsKept)
             ForEach(tap.notices, id: \.self) { AdvisoryRow(line: $0) }
 
@@ -25,42 +24,15 @@ struct TokenPreferences: View {
                 CopyLines(text: TapSnippet.claudeCode(socketPath: tap.socketPath), label: "Copy lines for Claude Code")
             }
 
-            Toggle("Count Codex tokens", isOn: Binding(get: { tap.codexTap != nil },
-                                                       set: { tap.setCountsCodex($0) }))
-            note(TokenText.codexNote)
-            if let codex = tap.codexTap {
-                if let state = TokenText.codexState(tap.codexIntakeState, port: codex.port,
-                                                    lastCounted: lastCounted(.codex)) { note(state) }
-                HStack {
-                    Text("Port")
-                    TextField("Port", text: $port)
-                        .labelsHidden()
-                        .frame(width: 70)
-                        .onSubmit(usePort)
-                    Button("Use port", action: usePort).disabled(port == String(codex.port))
-                }
-                if portIsRefused { AdvisoryRow(line: TokenText.portRange) }
-                CopyLines(text: TapSnippet.codex(port: codex.port, token: codex.token), label: "Copy lines for Codex",
-                          isSecret: true)
-                note(TokenText.codexOffNote)
-            }
             note(TokenText.cursorNote)
             // Here too, because the details are out of reach once nobody counts.
             if tap.canDelete { DeleteTokensButton(tap: tap) }
-        }
-        .onChange(of: tap.codexTap, initial: true) { _, codex in
-            port = codex.map { String($0.port) } ?? ""
-            portIsRefused = false
         }
         .onAppear { tap.readSettings() }
         // Back from the editor the lines were pasted into.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             tap.readSettings()
         }
-    }
-
-    private func usePort() {
-        portIsRefused = !(Int(port).map(tap.setCodexPort) ?? false)
     }
 
     private func lastCounted(_ tool: AgentTool) -> String? {

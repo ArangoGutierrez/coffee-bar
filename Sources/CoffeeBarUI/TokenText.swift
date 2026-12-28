@@ -20,16 +20,6 @@ enum TokenText {
         The socket for the token counts of Claude Code is not open, so they are not counted. \
         coffee-bar keeps trying.
         """
-    static func portTaken(_ port: UInt16) -> String {
-        """
-        Port \(port) is taken by another program, so Codex tokens are not counted. Choose \
-        another port in Preferences, then replace the metrics_exporter line in \
-        ~/.codex/config.toml.
-        """
-    }
-    static func portNotOpen(_ port: UInt16) -> String {
-        "Port \(port) could not be opened, so Codex tokens are not counted. coffee-bar keeps trying."
-    }
     static func notUnderstood(_ tool: AgentTool) -> String {
         """
         \(name(of: tool)) reports tokens in a way this version of coffee-bar does not know. \
@@ -214,37 +204,7 @@ enum TokenText {
 
     private static func list(_ names: [String]) -> String { names.joined(separator: ", ") }
 
-    static let codexNote = """
-        Codex sends these numbers to OpenAI. With the lines this switch shows, it sends them \
-        here instead. Codex cannot use a socket, so the switch opens a port that only this Mac \
-        can reach, for requests that carry the secret in the lines. While coffee-bar does not \
-        run, another user of this Mac can take that port and receive the numbers.
-        """
-    static let codexOffNote = """
-        Turning the switch off closes the port and discards the secret. Take the lines out of \
-        ~/.codex/config.toml then.
-        """
-    static let portRange = "Choose a port from 1024 to 65535."
     static let cursorNote = "Cursor does not report its tokens on this Mac."
-
-    /// `nil` where a notice says it already.
-    static func codexState(_ state: TokenIntake.State, port: UInt16, lastCounted: String?) -> String? {
-        switch state {
-        case .closed, .failed:
-            return nil
-        case .opening:
-            return "Opening port \(port)."
-        case .open:
-            guard let lastCounted else {
-                return """
-                    Port \(port) is open. No count has arrived since coffee-bar started. Add these \
-                    lines at the end of ~/.codex/config.toml and start a new session. If the file \
-                    has an [otel] table already, change only its metrics_exporter line.
-                    """
-            }
-            return "Codex sends its counts here. The last count came \(lastCounted)."
-        }
-    }
 }
 
 /// One line of a list: a name and what is known about it.
