@@ -188,8 +188,7 @@ public struct TokenLedger: Equatable, Sendable {
         for (key, count) in tokens where days.contains(key.day) {
             total = Self.sum(total, count)
             byTool[key.tool] = Self.sum(byTool[key.tool] ?? 0, count)
-            // Codex does not say where it worked, so it has a line of its own.
-            if key.tool != .codex { byRepository[key.repository] = Self.sum(byRepository[key.repository] ?? 0, count) }
+            byRepository[key.repository] = Self.sum(byRepository[key.repository] ?? 0, count)
             if key.kind != .output { read = Self.sum(read, count) }
             if key.kind == .cacheRead { cached = Self.sum(cached, count) }
         }
@@ -284,7 +283,7 @@ public struct TokenSummary: Equatable, Sendable {
     public let cacheReadShare: Double?
     /// Lost while several repositories worked at once.
     public let sharedBatteryPercent: Double
-    /// Most tokens first. Without Codex, which names no repository.
+    /// Most tokens first.
     public let repositories: [Repository]
 
     public var batteryPercent: Double {

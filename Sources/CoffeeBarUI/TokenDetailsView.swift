@@ -34,8 +34,8 @@ struct TokenDetailsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.claudeSendsHere,
-                                               codexIsCounted: tap.codexTap != nil), id: \.name) {
+                    ForEach(TokenText.toolRows(summary, claudeIsCounted: tap.isCounted(.claudeCode),
+                                               codexIsCounted: tap.isCounted(.codex)), id: \.name) {
                         TokenRowView(row: $0)
                     }
                     if !repositories.isEmpty {

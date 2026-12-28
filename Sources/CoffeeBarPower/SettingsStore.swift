@@ -252,6 +252,10 @@ public enum SettingsKey {
     /// fourth type in the store.
     public static let standingPosition = "standingPosition"
 
+    /// Whether tokens are counted. Absent means yes: nothing is counted before an
+    /// agent is set up to report, and that is the user's own step.
+    public static let countsTokens = "countsTokens"
+
     /// The port Codex sends its token counts to.
     public static let codexPort = "codexPort"
 

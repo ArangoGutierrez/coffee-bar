@@ -58,15 +58,14 @@ private func summary(_ tokens: [(AgentTool, String?, Int)] = [], cached: Int = 0
     #expect(TokenText.batteryLine(summary(battery: [nil: 3, "a": 11.2])) == "Battery used while working: 14%")
 }
 
-@Test func thePanelNamesThreeRepositoriesAndCodexApart() {
+@Test func thePanelNamesTheThreeBusiestRepositoriesOfAllTools() {
     let busy = summary([(.claudeCode, "coffee-bar", 1_100_000), (.claudeCode, nil, 320_000),
-                        (.claudeCode, "other", 90_000), (.claudeCode, "fourth", 10_000), (.codex, nil, 110_000)],
+                        (.claudeCode, "other", 90_000), (.claudeCode, "fourth", 10_000), (.codex, "other", 110_000)],
                        battery: ["coffee-bar": 9, "other": 3, "fourth": 1])
     #expect(TokenText.panelRows(busy) == [
         TokenRow(name: "coffee-bar", tokens: "1.10 M", battery: "9%"),
         TokenRow(name: "Unknown repository", tokens: "320.0 K", battery: ""),
-        TokenRow(name: "other", tokens: "90.0 K", battery: "3%"),
-        TokenRow(name: "Codex, all", tokens: "110.0 K", battery: ""),
+        TokenRow(name: "other", tokens: "200.0 K", battery: "3%"),
     ])
     #expect(TokenText.panelRows(summary()) == [])
 }

@@ -117,7 +117,7 @@ final class TokenMemorySettings: SettingsStoring, @unchecked Sendable {
 @MainActor
 final class TokenBench {
     let claude = TokenFakeReceiver(), store = TokenMemoryStore(), battery = TokenFakeBattery()
-    let settings = TokenMemorySettings()
+    let settings: TokenMemorySettings
     private(set) var codex: [(tap: CodexTap, receiver: TokenFakeReceiver)] = []
     var wiring = TapWiring.wired
     private(set) var wiringReads = 0
@@ -127,8 +127,10 @@ final class TokenBench {
     var sessions: [AgentSession] = []
     private(set) var tap: TokenTap!
 
-    init(wiring: TapWiring = .wired, store configure: (TokenMemoryStore) -> Void = { _ in }) {
+    init(wiring: TapWiring = .wired, settings: TokenMemorySettings = TokenMemorySettings(),
+         store configure: (TokenMemoryStore) -> Void = { _ in }) {
         self.wiring = wiring
+        self.settings = settings
         configure(store)
         tap = TokenTap(
             socketPath: "/tmp/m.sock", claude: claude,

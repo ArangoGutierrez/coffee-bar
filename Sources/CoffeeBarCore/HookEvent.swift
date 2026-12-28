@@ -138,6 +138,9 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
 
+    /// What a request to the model cost, on the event of a request only.
+    public let usage: RequestUsage?
+
     /// The process the hook ran under, when the sender names it. The listener
     /// sets it from a header, and nothing in a payload can.
     public var process: ProcIdentity?
@@ -160,7 +163,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
                 toolUseID: String? = nil, notification: NotificationKind? = nil,
-                runningBackgroundTasks: Int = 0) {
+                runningBackgroundTasks: Int = 0, usage: RequestUsage? = nil) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
@@ -170,6 +173,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         self.toolUseID = toolUseID
         self.notification = notification
         self.runningBackgroundTasks = runningBackgroundTasks
+        self.usage = usage
     }
 
     public init(from decoder: any Decoder) throws {
@@ -200,6 +204,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []
         runningBackgroundTasks = tasks.count(where: \.usesThisMac)
+        usage = hookEventName == RequestUsage.eventName ? RequestUsage(reading: decoder) : nil
     }
 
     /// The two words read off a background task. It also carries its command

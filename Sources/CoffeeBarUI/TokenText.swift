@@ -97,7 +97,6 @@ enum TokenText {
 
     static func panelRows(_ summary: TokenSummary) -> [TokenRow] {
         summary.repositories.prefix(3).map(row)
-            + (summary.tokens[.codex].map { [TokenRow(name: "Codex, all", tokens: short($0), battery: "")] } ?? [])
     }
 
     // MARK: - The details
@@ -129,8 +128,7 @@ enum TokenText {
 
     static let batteryNote = """
         The battery is what the whole Mac lost while an agent worked, screen included. 100% is \
-        one full charge, so several days can add up to more. Codex does not say which \
-        repository it works in.
+        one full charge, so several days can add up to more.
         """
 
     static func deleteQuestion(isCounting: Bool) -> String {

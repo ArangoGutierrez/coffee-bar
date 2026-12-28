@@ -49,14 +49,14 @@ private func ledger(_ fill: (inout TokenLedger) -> Void) -> TokenLedger {
         $0.add(sample(.output, 100), repository: "b", on: day)
         $0.add(sample(.output, 1_000, model: "opus"), repository: "a", on: day)
         $0.add(sample(.output, 10_000), repository: "a", on: day.adding(1))
-        $0.add(sample(.output, 100_000, tool: .codex), repository: nil, on: day)
+        $0.add(sample(.output, 100_000, tool: .codex), repository: "b", on: day)
     }
     #expect(out.rows.count == 6)
     let today = out.summary(of: day...day)
     #expect(today.total == 101_116)
     #expect(today.repositories == [
+        .init(name: "b", tokens: 100_100, batteryPercent: 0),
         .init(name: "a", tokens: 1_016, batteryPercent: 0),
-        .init(name: "b", tokens: 100, batteryPercent: 0),
     ])
     #expect(today.tokens[.codex] == 100_000)
     #expect(today.tokens[.claudeCode] == 1_116)

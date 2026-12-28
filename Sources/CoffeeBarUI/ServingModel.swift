@@ -3381,6 +3381,12 @@ public final class ServingModel {
     /// the array in and takes the answer back, so an event Claude Code adds
     /// later cannot mint a phantom session here.
     func ingest(from tool: AgentTool, _ event: HookEvent) {
+        // What a request cost says nothing about who works, and it comes many
+        // times in a turn.
+        if event.usage != nil {
+            tokens?.count(event, from: tool)
+            return
+        }
         let moment = Moment(date: now(), awake: awakeNow())
         // A conversation may go on in another process because the first one was
         // killed. Its open call would then hold the Mac under the new process.

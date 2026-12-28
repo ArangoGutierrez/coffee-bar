@@ -1,0 +1,13 @@
+{
+  "agent_id": null,
+  "cwd": "/private/tmp/claude/fixtures/tap-demo",
+  "hook_event_name": "PostModelRequest",
+  "model": "claude-opus-5-6",
+  "session_id": "11111111-2222-3333-4444-555555555555",
+  "usage": {
+    "cache_creation_input_tokens": 7096,
+    "cache_read_input_tokens": 12487,
+    "input_tokens": 2,
+    "output_tokens": 4
+  }
+}

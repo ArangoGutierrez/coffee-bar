@@ -218,6 +218,11 @@ public enum OTLPMetrics {
         return bytes
     }
 
+    /// The same for a name that is text already.
+    static func modelName(_ raw: String) -> String? {
+        PrintableName.cut(text(modelName(ArraySlice(raw.utf8))))
+    }
+
     /// Long enough for every allowed name, so a longer one cannot match by its
     /// beginning.
     private static func text(_ bytes: ArraySlice<UInt8>) -> String {
