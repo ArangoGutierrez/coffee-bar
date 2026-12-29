@@ -451,4 +451,18 @@ private func writtenJob(at url: URL) throws -> [String: Any] {
         #expect(written.hasSuffix("/link-to-coffee-bar") == false,
                 "the plist carries the symlink, which can be repointed before the next login")
     }
+
+    /// Named bug this catches: with Homebrew the app did not start at login any more after an
+    /// update, because the job named the folder of the version that the update removed.
+    @Test func aHomebrewInstallStartsAtLoginAfterItsNextUpdateToo() throws {
+        let scratch = ScratchAgents()
+        defer { scratch.clean() }
+        let installer = LoginItemInstaller(
+            settings: FakeSettings([SettingsKey.launchAtLogin: true]),
+            plistURL: scratch.plistURL,
+            programPath: "/opt/homebrew/Cellar/coffee-bar/0.4.0_1/CoffeeBar.app/Contents/MacOS/coffee-bar")
+        try installer.install()
+        #expect(try writtenJob(at: scratch.plistURL)["ProgramArguments"] as? [String]
+                == ["/opt/homebrew/opt/coffee-bar/CoffeeBar.app/Contents/MacOS/coffee-bar"])
+    }
 }

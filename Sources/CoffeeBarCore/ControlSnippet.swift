@@ -15,15 +15,21 @@ public enum ControlSnippet {
     /// `nil` for an app that macOS runs from a path it made up. It does that with
     /// a download that was never moved, and the path is gone after a restart.
     public static func lastingPath(ofCommandIn folder: String) -> String? {
-        var parts = folder.components(separatedBy: "/")
-        guard !parts.contains("AppTranslocation") else { return nil }
-        // Homebrew keeps each version in Cellar/<name>/<version>, and a link to
-        // the one in use at opt/<name>.
+        guard !folder.components(separatedBy: "/").contains("AppTranslocation") else { return nil }
+        return "\(lastingPath(folder))/\(commandName)"
+    }
+
+    /// Where something inside the app still is after the next update.
+    ///
+    /// Homebrew keeps each version in Cellar/<name>/<version>, and a link to the one in
+    /// use at opt/<name>.
+    public static func lastingPath(_ path: String) -> String {
+        var parts = path.components(separatedBy: "/")
         if let cellar = parts.firstIndex(of: "Cellar"), parts.count > cellar + 3 {
             parts.remove(at: cellar + 2)
             parts[cellar] = "opt"
         }
-        return (parts + [commandName]).joined(separator: "/")
+        return parts.joined(separator: "/")
     }
 
     /// The plugin, as the settings of Claude Code and Codex name it.
