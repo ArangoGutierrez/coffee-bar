@@ -63,7 +63,7 @@ import Testing
 @MainActor
 @Suite(.serialized) struct PanelDrawingTests {
     /// What a day looks like, and what a bad one does.
-    enum Day: String, CaseIterable { case atWork, quiet, problems, crowded, worktrees }
+    enum Day: String, CaseIterable { case atWork, quiet, problems, crowded, worktrees, fiveNamesOfTwoLines }
 
     private func bench(_ day: Day) async -> WindowBench {
         let bench = await (day == .atWork ? Situation.signedWithAHold : .allConnected).bench()
@@ -101,6 +101,15 @@ import Testing
             bench.ask("87ed91c1", in: folder + "/87ed91c1")
             bench.hear("Stop", "186e0561", in: folder + "/186e0561")
             bench.mac.idle = 0
+        case .fiveNamesOfTwoLines:
+            // A morning of 29 December 2026: two at a prompt, two at work and one done.
+            let folder = "/Users/x/src/coffee-bar/.worktrees/release-v040"
+            for id in ["87ed91c1", "c58f8e54", "186e0561", "497cd406", "7d3fd2b6"] {
+                bench.hear("UserPromptSubmit", id, in: folder + "/" + id)
+            }
+            for id in ["497cd406", "7d3fd2b6"] { bench.ask(id, in: folder + "/" + id) }
+            bench.hear("Stop", "186e0561", in: folder + "/186e0561")
+            bench.mac.idle = 0
         case .crowded:
             for index in 0..<14 {
                 bench.hear("UserPromptSubmit", "s\(index)", in: "/Users/x/src/project-\(index)")
@@ -124,6 +133,13 @@ import Testing
             #expect(bench.model.panelSessions.count == 14)
             #expect(list.content > list.visible, "all of them are drawn, and the rest is to scroll to")
             #expect(list.visible > 180, "about six rows are in sight")
+        }
+        if day == .fiveNamesOfTwoLines {
+            // Named bug this catches: the heading "Waiting on you" cut off at the top of a list
+            // of five, because a name took two lines and the list had the height of six short ones.
+            let list = try #require(drawing.scroll)
+            #expect(bench.model.panelSessions.count == 5)
+            #expect(list.content <= list.visible, "nobody has to scroll to who waits")
         }
         try drawing.close(savingAs: "panel-\(day)")
     }

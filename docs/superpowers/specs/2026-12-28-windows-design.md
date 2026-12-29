@@ -283,8 +283,8 @@ of at most three sentences and "and N more".
 Names come from `SessionLabel.rowNames` over all rows together. A name that is too long for
 one line, as with two agents in one worktree, takes a second one and breaks only at a space.
 The list is as high as
-its content up to about six rows, then it scrolls; the panel never grows past that. With no
-row at all: "No agent session is open."
+its content up to five rows with names of two lines, then it scrolls; the panel never grows
+past that. With no row at all: "No agent session is open."
 
 The dot on the menu bar icon and what it means stay as they are.
 

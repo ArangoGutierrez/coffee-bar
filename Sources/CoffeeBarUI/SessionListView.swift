@@ -12,9 +12,10 @@ import SwiftUI
 struct SessionListView: View {
     let sessions: [PanelSession]
 
-    /// About six rows with their headings, then the list scrolls. An endless one takes the
-    /// foot of the panel off the screen, and with it the way to Settings and Quit.
-    nonisolated static let maximumHeight: CGFloat = 236
+    /// Five rows with names of two lines under their three headings, then the list scrolls.
+    /// An endless one takes the foot of the panel off the screen, and with it the way to
+    /// Settings and Quit.
+    nonisolated static let maximumHeight: CGFloat = 340
 
     var body: some View {
         if sessions.isEmpty {
