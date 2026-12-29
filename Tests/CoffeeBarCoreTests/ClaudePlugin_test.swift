@@ -60,9 +60,8 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
     let skill = try String(contentsOf: repository.appending(path: "plugin/skills/keep-awake/SKILL.md"), encoding: .utf8)
     #expect(skill.hasPrefix("---\nname: keep-awake\ndescription: "))
     #expect(!skill.contains("allowed-tools") && !skill.contains("hooks:"))
-    // Finder leaves a .DS_Store, which git ignores.
-    #expect(try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugin").path)
-        .filter { $0 != ".DS_Store" }.sorted()
+    // What git tracks and not what is in the folder: Finder and Claude Code leave things of their own there.
+    #expect(Set(try trackedTextFiles().filter { $0.hasPrefix("plugin/") }.map { String($0.split(separator: "/")[1]) }).sorted()
         == [".claude-plugin", ".codex-plugin", ".mcp.json", "codex-mcp.json", "hooks", "scripts", "skills"])
 }
 
