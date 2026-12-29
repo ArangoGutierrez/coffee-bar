@@ -137,7 +137,8 @@ under **Agents**, **Set up by hand**, has all of them. The panel says so when on
 five is missing. `Interrupt` needs Claude Code 2.1.335, so leave it out before that,
 and only Settings mentions it. Or take the pasted hooks out and install the plugin,
 which also counts the tokens. The pasted hooks of Claude Code do not. These six are for
-Claude Code. Cursor needs two more, `beforeSubmitPrompt` and `stop`, and Codex none.
+Claude Code. Cursor needs two more, `beforeSubmitPrompt` and `stop`. Codex needs one,
+`PostModelRequest`, and only to count its tokens.
 
 If you installed with Homebrew and coffee-bar opens at login, switch **Open at login**
 in Settings off and on once. Earlier versions wrote down a path that `brew upgrade`

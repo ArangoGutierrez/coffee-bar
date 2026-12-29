@@ -302,8 +302,7 @@ all of them except `Interrupt` before it reports the install as complete.
 Versions before 0.4.0 asked for five of these. The panel says when your file lacks
 some, and **Show** beside it opens the page that names them. `Interrupt` is named only
 there, because Claude Code does not know it before 2.1.335. Copy the snippet again and
-add the missing entries. These six are for Claude Code. Cursor needs two more,
-`beforeSubmitPrompt` and `stop`, and Codex none:
+add the missing entries. For Claude Code these are six:
 
 | Entry | What it adds |
 |---|---|
@@ -313,6 +312,9 @@ add the missing entries. These six are for Claude Code. Cursor needs two more,
 | `StopFailure` | An API error ends the hold on the turn at once |
 | `Interrupt` | So does stopping the agent yourself |
 | `SessionEnd` | A finished session leaves the list at once |
+
+Cursor needs two more, `beforeSubmitPrompt` and `stop`. Codex needs one,
+`PostModelRequest`, and only to count its tokens.
 
 Without `SessionEnd`, a finished session stays under **Done** for **4 hours**. Its
 last event is `Stop`, which leaves the session waiting for your next message, and
