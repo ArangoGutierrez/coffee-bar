@@ -329,6 +329,7 @@ private func cursorSessionID() throws -> String {
     let longest = String(repeating: "s", count: HookEvent.longestSessionID)
     #expect(try event(session: longest).sessionID == longest)
     #expect(throws: DecodingError.self) { try event(session: longest + "s") }
+    #expect(throws: DecodingError.self) { try event(session: "") }
 
     let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)
     #expect(try event(folder: deep).workingDirectory == deep)

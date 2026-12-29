@@ -282,6 +282,8 @@ private func runningTasks(_ json: String) throws -> Int {
     let longest = String(repeating: "s", count: HookEvent.longestSessionID)
     #expect(try event(session: longest, folder: "/src").sessionID == longest)
     #expect(throws: DecodingError.self) { try event(session: longest + "s", folder: "/src") }
+    // All sessions without a name would be one, and the end of one would end the others.
+    #expect(throws: DecodingError.self) { try event(session: "", folder: "/src") }
 
     // The folder is only shown, so a turn still ends without it.
     let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)

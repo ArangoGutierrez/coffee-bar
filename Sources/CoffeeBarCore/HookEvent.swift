@@ -108,6 +108,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// longer one is refused: cut short, it could be the name of another session.
     static let longestSessionID = 256
 
+    /// An empty one is refused too: every session without a name would be the same one, and
+    /// the end of one would end the hold of the others.
+    static func isPossibleSessionID(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= longestSessionID }
+
     public let sessionID: String
     /// `nil` too for a path longer than macOS allows.
     public let cwd: String?
@@ -203,9 +207,9 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
-        guard sessionID.utf8.count <= Self.longestSessionID else {
+        guard Self.isPossibleSessionID(sessionID) else {
             throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
-                                                   debugDescription: "The session id is too long.")
+                                                   debugDescription: "The session id is empty or too long.")
         }
 
         // `try?` on the rest. An agent release that changes one of them must cost
@@ -378,9 +382,9 @@ public struct CursorHookEvent: Codable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
-        guard sessionID.utf8.count <= HookEvent.longestSessionID else {
+        guard HookEvent.isPossibleSessionID(sessionID) else {
             throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
-                                                   debugDescription: "The session id is too long.")
+                                                   debugDescription: "The session id is empty or too long.")
         }
         cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
         // All or none: with one of two left out, the other would look like the only one.
