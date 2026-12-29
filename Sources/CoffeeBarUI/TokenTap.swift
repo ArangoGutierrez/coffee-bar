@@ -257,11 +257,11 @@ public final class TokenTap {
     private func isReported(_ tool: AgentTool) -> Bool {
         reporters.contains(tool) || heard.contains(tool) || (tool == .claudeCode && claudeSendsHere)
     }
-    func state(of tool: AgentTool, now: Date, zone: TimeZone) -> AgentState.Count {
+    func state(of tool: AgentTool, now: Date, zone: TimeZone, locale: Locale = .current) -> AgentState.Count {
         guard isOn else { return .off }
         guard isReported(tool) else { return .notReported }
         if missed.contains(tool) { return .missedATurn }
-        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone)) }
+        return lastCounted[tool].map { .last(TokenText.time(of: $0, now: now, zone: zone, locale: locale)) }
             ?? .none(since: changed.contains(tool) ? .setUp : .launch)
     }
     /// Whether anything of this tool is in the ledger.

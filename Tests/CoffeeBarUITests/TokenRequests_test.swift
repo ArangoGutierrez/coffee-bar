@@ -261,7 +261,8 @@ private func event(_ name: String, session: String = recordedSession) -> HookEve
 
 @MainActor
 private func count(_ bench: TokenBench, _ tool: AgentTool) -> AgentState.Count {
-    bench.tap.state(of: tool, now: bench.now, zone: TimeZone(identifier: "GMT")!)
+    // Without the locale the clock is that of whoever runs the test, with "PM" on many a Mac.
+    bench.tap.state(of: tool, now: bench.now, zone: TimeZone(identifier: "GMT")!, locale: Locale(identifier: "en_GB"))
 }
 
 @MainActor
