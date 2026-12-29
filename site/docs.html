@@ -160,10 +160,11 @@ policy.</p>
 <h3>Off</h3>
 <p>Off never holds. It is absolute, and neither an active session nor a request from an agent overrides it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
 <p>One thing goes on under Off: an armed <a href="#lid">lid-closed mode</a>. The helper
-holds that and not the app, so it lasts until its time is up or you remove the helper.</p>
+holds that and not the app, so it lasts until its time is up, until you choose
+<strong>End</strong> or remove the helper, or until the battery floor or heat ends it.</p>
 
 <h3>Auto</h3>
-<p>Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs.</p>
+<p>Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs. Only Claude Code reports such work, so with Codex and Cursor the hold ends with the turn.</p>
 <p>This is what the product is for. The panel lists the sessions that work, and each of
 them holds the Mac. A session at a permission prompt holds it too, for a while, and is
 listed under Waiting on you instead. A session that only opened holds nothing until
@@ -244,7 +245,8 @@ decision reads it.</p>
 there. After 5 minutes without a key press or a pointer move it shows a 60-second
 countdown, and then it asks macOS to sleep, even if another app keeps the Mac awake.
 A key press or a pointer move cancels that. The window then stays for 10 seconds, and
-its button puts the sleep off for 15 minutes. Off leaves the Mac alone, and <strong>Sleep
+its button puts the sleep off for 15 minutes. Off leaves the Mac alone, unless the floor has just
+ended an On or a 30-minute hold that you started from Off. <strong>Sleep
 at the floor</strong> in Settings, under Power, turns that sleep off in every position. macOS can refuse, and then the panel says so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
 helper is installed.</p>
 
@@ -446,9 +448,9 @@ that is done holds nothing.</p>
 
 <p>The 15 minutes are there because you may be close, and because nothing reports that
 you approved a prompt. If somebody used the keyboard or the pointer of this Mac after
-the prompt opened, coffee-bar takes the call as running and lists it under Working. An
-approval from your phone leaves no such trace, so that call holds for the 15 minutes
-only.</p>
+the prompt opened, coffee-bar takes the call as running. The hold goes on, and the panel says
+&ldquo;asked for permission, maybe answered&rdquo;. An approval from your phone leaves no such
+trace, so that call holds for the 15 minutes only.</p>
 
 <h2 class="eyebrow" id="agents">What an agent can ask for</h2>
 

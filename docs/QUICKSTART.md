@@ -89,9 +89,9 @@ and does not find the app.
   every event once, and start two programs for each. If you ran `claude mcp add`,
   run `claude mcp remove coffee-bar`, or Claude has every tool twice.
 - Install it for yourself and not for one project. With `--scope project` the hooks
-  work, but coffee-bar reads only `~/.claude/settings.json`. So the panel goes on
-  asking for them, and a command that prints nothing holds the Mac for 1 hour and
-  not for 4.
+  work, but coffee-bar reads only `~/.claude/settings.json`. So after each start of
+  coffee-bar the panel asks for them until the first event arrives, and a command that
+  prints nothing holds the Mac for 1 hour and not for 4.
 - After an update of the app, run `claude plugin update coffee-bar@coffee-bar`. To
   take the plugin out, run `claude plugin uninstall coffee-bar@coffee-bar`.
 
@@ -301,7 +301,9 @@ all of them except `Interrupt` before it reports the install as complete.
 
 Versions before 0.4.0 asked for five of these. The panel says when your file lacks
 some, and **Show** beside it opens the page that names them. `Interrupt` is named only
-there, because Claude Code does not know it before 2.1.335. Copy the snippet again and add the missing entries:
+there, because Claude Code does not know it before 2.1.335. Copy the snippet again and
+add the missing entries. These six are for Claude Code. Cursor needs two more,
+`beforeSubmitPrompt` and `stop`, and Codex none:
 
 | Entry | What it adds |
 |---|---|
@@ -443,6 +445,7 @@ reported:
   treated in the same way until you answer it.
 - Codex reports no interrupts, so its tool calls have the 1-hour limit. For
   Cursor, coffee-bar does not follow single calls, so 15 minutes is the limit.
+  Neither of them says what a turn left running, so there the hold ends with the turn.
   The [activity bridge](#generic-activity-bridge) has the 1-hour limit when each
   call carries a `tool_use_id`, and 15 minutes when it does not.
 

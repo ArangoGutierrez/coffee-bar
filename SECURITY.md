@@ -315,7 +315,8 @@ ends, whether an assertion is held right now and why, how many sessions are
 working, how many wait on you, how many are done, the last two in one number as
 before 0.4.0, the power source, the charge and the
 battery floor, how short macOS says memory is, how busy the processors are and how
-hot the Mac is, whether closing the lid would put it to sleep, the requests to stay
+hot the Mac is, whether closing the lid would put it to sleep, whether sleep is
+switched off for the whole Mac, the requests to stay
 awake with the time each has left, one word for the hook health of each tool, and whether
 this process is answering on the socket, whether a new request would be
 refused, and how many apps the panel offers you to quit, as a number without

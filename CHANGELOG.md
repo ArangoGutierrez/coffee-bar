@@ -89,8 +89,9 @@ want that.
   holds at once, in every mode, and asks its helper to end a lid-closed hold. In Auto
   and On, if nobody has used the Mac for 5 minutes, it shows a 60-second countdown and
   then asks macOS to sleep, even if another app keeps the Mac awake. A key press or a
-  pointer move cancels it. Off never does this, and **Sleep at the floor** in
-  Settings turns it off.
+  pointer move cancels it. Off does this only when the floor has just ended an On or a
+  30-minute hold that you started from Off. **Sleep at the floor** in Settings turns
+  it off.
 - Battery data that is missing or makes no sense for a minute ends the holds as well.
 - **Off and Auto survive a restart.**
 - **Quiet everything else** uses the list under **Make room**, so it no longer needs a
@@ -135,7 +136,12 @@ If you pasted the hooks by hand, add six entries. **Copy hook snippet** in Setti
 under **Agents**, **Set up by hand**, has all of them. The panel says so when one of
 five is missing. `Interrupt` needs Claude Code 2.1.335, so leave it out before that,
 and only Settings mentions it. Or take the pasted hooks out and install the plugin,
-which also counts the tokens. The pasted hooks of Claude Code do not.
+which also counts the tokens. The pasted hooks of Claude Code do not. These six are for
+Claude Code. Cursor needs two more, `beforeSubmitPrompt` and `stop`, and Codex none.
+
+If you installed with Homebrew and coffee-bar opens at login, switch **Open at login**
+in Settings off and on once. Earlier versions wrote down a path that `brew upgrade`
+removes.
 
 If you use CoffeeBarCore as a library, rebuild: public cases and signatures
 changed. The release notes list them.
