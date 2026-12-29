@@ -244,19 +244,24 @@ private let panel: [Wiring] = [
         ("Link(PanelView.legalLine(), destination: PanelView.legalURL())", []),
         (".onAppear { model.refresh() }", []),
         ("PanelBattery(model.reading)", []),
-        ("Label(battery.text, systemImage: battery.symbol) .fixedSize()", []),
+        ("Label(battery.text, systemImage: battery.symbol) .foregroundStyle(.secondary) .fixedSize()", []),
+        // Not on the whole foot: the two symbols in it have the colour of the headline.
+        (".accessibilityLabel(\"Quit coffee-bar\") } .buttonStyle(.plain) .font(.caption) }", []),
         (".accessibilityLabel(battery.spoken)", []),
         // "not counting" is at its end, so the line may break and nothing is cut off.
         ("Button { showSettings(on: .tokens) } label: { Text(tokens).lineLimit(2)"
-            + ".fixedSize(horizontal: false, vertical: true)", ["if let tokens = model.tokens?.foot"]),
-        ("Button { showSettings() } label: { Image(systemName: \"gearshape\") } .keyboardShortcut(\",\") "
+            + ".fixedSize(horizontal: false, vertical: true) .foregroundStyle(.secondary)", ["if let tokens = model.tokens?.foot"]),
+        ("Button { showSettings() } label: { FootSymbol(name: \"gearshape\") } .keyboardShortcut(\",\") "
             + ".help(\"Settings\") .accessibilityLabel(\"Settings\")", []),
-        ("Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: \"power\") } "
+        ("Button { NSApplication.shared.terminate(nil) } label: { FootSymbol(name: \"power\") } "
             + ".keyboardShortcut(\"q\") .help(\"Quit coffee-bar\") .accessibilityLabel(\"Quit coffee-bar\")", []),
         // In this order. macOS lets an accessory app take the front only once it is a regular
         // one, and the panel would lie over the window it has opened.
         ("if let page { model.settingsPage = page } dismiss() NSApp.setActivationPolicy(.regular) "
             + "openSettings() NSApp.activate(ignoringOtherApps: true)", []),
+    ]),
+    Wiring("FootSymbol: View", "PanelView.swift", [
+        ("Image(systemName: name).font(.system(size: Self.size)) .contentShape(Rectangle())", []),
     ]),
     Wiring("PanelNoticeRow: View", "PanelNoticeRow.swift", [
         ("AdvisoryRow(line: notice.line).textSelection(.enabled)", []),
@@ -272,7 +277,7 @@ private let panel: [Wiring] = [
     ]),
     Wiring("PanelSessionRow: View", "SessionListView.swift", [
         // A folder has the name that somebody else gave it, and `Text` reads Markdown.
-        ("Text(verbatim: row.name)", []),
+        ("Text(verbatim: row.drawnName)", []),
         ("Caption(below)", ["if let below = row.below"]),
         ("Caption(hold)", ["if let hold = row.hold"]),
         ("Text(verbatim: row.right)", []),

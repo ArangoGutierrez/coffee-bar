@@ -54,7 +54,9 @@ private struct PanelSessionRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: row.group.symbol).font(.caption).frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: row.name).lineLimit(1).truncationMode(.middle).help(Text(verbatim: row.name))
+                // "claude · coffee-bar [release-v040] (87ed91c1)" is too long for one line, and
+                // its middle is what tells the sessions apart.
+                Text(verbatim: row.drawnName).lineLimit(2).truncationMode(.middle).help(Text(verbatim: row.name))
                 if let below = row.below { Caption(below) }
                 if let hold = row.hold { Caption(hold) }
             }

@@ -223,8 +223,10 @@ version, the first run (Agents). The window that is already open changes its pag
 8. **Keep awake for 30 minutes** or **End (22 min)**, when the model offers it.
 9. **Foot:** the battery with its symbol, "1.2 M tokens today" (opens the Tokens page; with
    ", not counting" while the switch is off; absent when nothing was ever counted), the gear
-   (Settings), the power symbol (Quit coffee-bar). The two symbols have a tooltip and a
-   name for a screen reader; Command-comma and Command-Q work as today.
+   (Settings), the power symbol (Quit coffee-bar). The two symbols are as bright as the
+   headline and 15 % larger than the words beside them: Eduardo could hardly see them in
+   candidate 9. They have a tooltip and a name for a screen reader; Command-comma and
+   Command-Q work as today.
 10. **Last line:** "Version 0.4.0 · Apache-2.0 · no warranty". It keeps two decisions of
     Eduardo that the drawing left out: the running version is on every surface (D5 of
     2026-08-06), and the licence line links to the terms.
@@ -278,7 +280,9 @@ A hold through more than 15 minutes of silence keeps the line that says why and 
 below the row of its session. `longHolds` therefore becomes a line for each session instead
 of at most three sentences and "and N more".
 
-Names come from `SessionLabel.rowNames` over all rows together. The list is as high as
+Names come from `SessionLabel.rowNames` over all rows together. A name that is too long for
+one line, as with two agents in one worktree, takes a second one and breaks only at a space.
+The list is as high as
 its content up to about six rows, then it scrolls; the panel never grows past that. With no
 row at all: "No agent session is open."
 

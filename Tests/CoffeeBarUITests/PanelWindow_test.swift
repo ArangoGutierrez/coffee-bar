@@ -53,12 +53,17 @@ import Testing
     #expect(WindowBench(settings: settings).model.newerVersionLine == "coffee-bar 0.5.0 is published.")
 }
 
+@Test func theSymbolsOfTheFootAreLargerThanTheWordsBesideThem() {
+    let words = NSFont.preferredFont(forTextStyle: .caption1).pointSize
+    #expect((1.10...1.15).contains(FootSymbol.size / words))
+}
+
 // MARK: - The size
 
 @MainActor
 @Suite(.serialized) struct PanelDrawingTests {
     /// What a day looks like, and what a bad one does.
-    enum Day: String, CaseIterable { case atWork, quiet, problems, crowded }
+    enum Day: String, CaseIterable { case atWork, quiet, problems, crowded, worktrees }
 
     private func bench(_ day: Day) async -> WindowBench {
         let bench = await (day == .atWork ? Situation.signedWithAHold : .allConnected).bench()
@@ -87,6 +92,15 @@ import Testing
             // The longest foot there is: "Battery unknown" and "not counting".
             bench.mac.power = PowerReading(source: .unknown, percent: nil)
             bench.model.tokens?.setOn(false)
+        case .worktrees:
+            // Three agents in one worktree, so each name ends with a part of its session id.
+            let folder = "/Users/x/src/coffee-bar/.worktrees/release-v040"
+            for id in ["87ed91c1", "c58f8e54", "186e0561"] {
+                bench.hear("UserPromptSubmit", id, in: folder + "/" + id)
+            }
+            bench.ask("87ed91c1", in: folder + "/87ed91c1")
+            bench.hear("Stop", "186e0561", in: folder + "/186e0561")
+            bench.mac.idle = 0
         case .crowded:
             for index in 0..<14 {
                 bench.hear("UserPromptSubmit", "s\(index)", in: "/Users/x/src/project-\(index)")
@@ -112,6 +126,24 @@ import Testing
             #expect(list.visible > 180, "about six rows are in sight")
         }
         try drawing.close(savingAs: "panel-\(day)")
+    }
+
+    @Test func aNameTooLongForItsLineGetsASecondOne() async throws {
+        // Named bug this catches: three agents in one worktree, each drawn as
+        // "claude · coffee…40] (87ed91c1)", with the project and the worktree cut out.
+        func height(_ name: String) async throws -> CGFloat {
+            let row = PanelSession(id: name, group: .working, name: name, below: nil, right: "<1 min",
+                                   spoken: name, hold: nil)
+            let width = PanelView.width - 28
+            let drawing = try await Drawing(SessionListView(sessions: [row]).frame(width: width), width: width)
+            defer { drawing.window.close() }
+            return drawing.height
+        }
+        let short = try await height("claude · coffee-bar")
+        #expect(try await height("claude · coffee-bar [release-v040] (87ed91c1)") >= short + 12)
+        // And a name that somebody made endless does not push the others out.
+        let two = try await height("claude · coffee-bar [release-v040] (87ed91c1)")
+        #expect(try await height("claude · " + String(repeating: "worktree ", count: 40)) == two)
     }
 
     @Test(arguments: Situation.allCases)

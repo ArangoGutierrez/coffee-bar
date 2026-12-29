@@ -150,3 +150,10 @@ func aLengthOfTimeIsShortToReadAndWholeToHear(seconds: Int, short: String, spoke
     #expect(LengthOfTime.short(seconds) == short)
     #expect(LengthOfTime.spoken(seconds) == spoken)
 }
+
+@Test func aNameBreaksAtItsSpacesAndNotInsideAFolder() {
+    // Named bug this catches: "claude · coffee-bar [release-" on one line and "v040]" on the next.
+    let row = PanelSession(id: "a", group: .working, name: "claude · coffee-bar [release-v040] (87ed91c1)",
+                           below: nil, right: "", spoken: "", hold: nil)
+    #expect(row.drawnName == "claude · coffee\u{2011}bar [release\u{2011}v040] (87ed91c1)")
+}

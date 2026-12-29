@@ -236,6 +236,7 @@ public struct PanelView: View {
         let battery = PanelBattery(model.reading)
         return HStack(spacing: 12) {
             Label(battery.text, systemImage: battery.symbol)
+                .foregroundStyle(.secondary)
                 // The tokens beside it can break, and this cannot.
                 .fixedSize()
                 .help(battery.spoken)
@@ -245,23 +246,22 @@ public struct PanelView: View {
                 Button { showSettings(on: .tokens) } label: {
                     // Next to "Battery unknown" it is too long for one line, and its end is news.
                     Text(tokens).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(.secondary)
                 }
-                    .buttonStyle(.plain)
                     .help("Show the counts in Settings")
             }
             Spacer(minLength: 0)
-            Button { showSettings() } label: { Image(systemName: "gearshape") }
+            Button { showSettings() } label: { FootSymbol(name: "gearshape") }
                 .keyboardShortcut(",")
                 .help("Settings")
                 .accessibilityLabel("Settings")
-            Button { NSApplication.shared.terminate(nil) } label: { Image(systemName: "power") }
+            Button { NSApplication.shared.terminate(nil) } label: { FootSymbol(name: "power") }
                 .keyboardShortcut("q")
                 .help("Quit coffee-bar")
                 .accessibilityLabel("Quit coffee-bar")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .font(.caption)
-        .foregroundStyle(.secondary)
     }
 
     /// Opens the settings window, or brings it to the front, on a page or where it was.
@@ -275,5 +275,20 @@ public struct PanelView: View {
         NSApp.setActivationPolicy(.regular)
         openSettings()
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// The gear and the power symbol. Each stands alone, without a word that says what it is, so
+/// it is as bright as the headline and larger than the grey words in the same line.
+struct FootSymbol: View {
+    let name: String
+
+    /// 15 % over the 10 points of the caption beside it.
+    nonisolated static let size: CGFloat = 11.5
+
+    var body: some View {
+        Image(systemName: name).font(.system(size: Self.size))
+            // A plain button takes a click only where something is drawn, and a gear has a hole.
+            .contentShape(Rectangle())
     }
 }

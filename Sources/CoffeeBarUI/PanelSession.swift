@@ -21,6 +21,10 @@ struct PanelSession: Equatable, Identifiable {
     /// died looks the same as a long build, and only a person can tell them apart.
     let hold: String?
 
+    /// The name for a row that is too narrow for it. A line may end after a hyphen, and then
+    /// half of the worktree is on the next one.
+    var drawnName: String { name.replacingOccurrences(of: "-", with: "\u{2011}") }
+
     /// When a turn ended. The app runs for days, so the time alone could be anybody's.
     static func end(_ date: Date, now: Date, zone: TimeZone = .current, locale: Locale = .current) -> String {
         guard Day(date, in: zone) != Day(now, in: zone) else {
