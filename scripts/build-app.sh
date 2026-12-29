@@ -308,6 +308,17 @@ icon_px="$(sips -g pixelWidth "${CONTENTS}/Resources/AppIcon.icns" 2>/dev/null \
     || die "AppIcon.icns reports pixelWidth '${icon_px}', expected 1024"
 echo "    app icon: 1024x1024"
 
+# --- accent colour ------------------------------------------------------------
+#
+# macOS draws the selected page of a sidebar, the switches, the sliders and the
+# focus rings in the accent colour of the app, and in its own blue when the app
+# brings none. Compiled beforehand: see assets/art/accent/make-car.sh.
+
+command cp -f "${REPO_ROOT}/assets/art/accent/Assets.car" "${CONTENTS}/Resources/Assets.car" \
+    || die "no compiled accent colour; run assets/art/accent/make-car.sh"
+[ -s "${CONTENTS}/Resources/Assets.car" ] || die "Assets.car is empty in the bundle"
+echo "    accent colour copied"
+
 # --- Info.plist --------------------------------------------------------------
 #
 # CFBundleVersion stays at 1: it is the build number, not the marketing version.
@@ -328,6 +339,8 @@ cat >"${CONTENTS}/Info.plist" <<PLIST
     <string>${PRODUCT}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>NSAccentColorName</key>
+    <string>AccentColor</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -360,6 +373,10 @@ echo "    LSUIElement=true (no Dock icon)"
 icon_file="$(plutil -extract CFBundleIconFile raw -o - "${CONTENTS}/Info.plist")"
 [ "${icon_file}" = "AppIcon" ] || die "CFBundleIconFile is '${icon_file}', expected AppIcon"
 echo "    CFBundleIconFile=AppIcon"
+
+accent="$(plutil -extract NSAccentColorName raw -o - "${CONTENTS}/Info.plist")"
+[ "${accent}" = "AccentColor" ] || die "NSAccentColorName is '${accent}', expected AccentColor"
+echo "    NSAccentColorName=AccentColor"
 
 # --- the registered helper's launchd job (#71) --------------------------------
 #

@@ -27,7 +27,7 @@ struct GeneralPage: View {
                     Text("\(model.updateStatusLine) \(model.lastUpdateCheckLine)\n\(SettingText.updatesNote)")
                 }
                 SettingRow(name: PanelView.versionLine(from: Bundle.main.infoDictionary), note: SettingText.licence) {
-                    Link("Terms", destination: PanelView.legalURL())
+                    Link("Terms", destination: PanelView.legalURL()).buttonStyle(.bordered)
                 }
             }
         }

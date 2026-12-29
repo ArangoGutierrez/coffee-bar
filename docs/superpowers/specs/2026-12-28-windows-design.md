@@ -329,6 +329,10 @@ The two questions, their sentences and their tests go.
 ## 7. What must still be true
 
 - No colour carries a meaning alone. The advisory treatment stays in `AdvisoryRow`.
+- The window has the colour of coffee and not the blue of the system, as the panel has. It is
+  the accent colour in the bundle (`assets/art/accent`), because no view can colour the
+  selection of a sidebar. Added after candidate 10, where Eduardo asked why the pages were
+  blue. "Terms" is a button for the same reason: a bare link stays blue.
 - `prefers contrast`, dark and light, VoiceOver names on every symbol without words, all
   controls by keyboard.
 - The window becomes a regular app while it is open and an accessory after, as today.

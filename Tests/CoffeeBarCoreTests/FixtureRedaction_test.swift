@@ -142,8 +142,9 @@ func trackedTextFiles() throws -> [String] {
     }
 
     // `.bin` is a captured metrics message. Its own check is
-    // `noCapturedMessageCarriesAPersonOrASession`.
-    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip", ".bin"]
+    // `noCapturedMessageCarriesAPersonOrASession`. `.car` is the compiled accent colour, and
+    // `theCompiledAccentNamesNobody` is its own.
+    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip", ".bin", ".car"]
     return String(decoding: data, as: UTF8.self)
         .split(separator: "\n")
         .map(String.init)

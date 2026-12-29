@@ -106,7 +106,8 @@ private let settings: [Wiring] = [
         // A period that nobody can see is a hidden duration.
         ("SettingText.updatesNote", []),
         ("PanelView.versionLine(from: Bundle.main.infoDictionary)", []),
-        ("Link(\"Terms\", destination: PanelView.legalURL())", []),
+        // A bare link is blue, and nothing else in this app is.
+        ("Link(\"Terms\", destination: PanelView.legalURL()).buttonStyle(.bordered)", []),
         ("SettingsForm(more: [ServingModel.launchAtLoginNote, UpdateCheck.intervalNote])", []),
     ]),
     Wiring("AgentsPage: View", "AgentsPage.swift", [
