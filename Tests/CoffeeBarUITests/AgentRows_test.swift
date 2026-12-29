@@ -408,6 +408,21 @@ func aSetUpThatGoesAwayTakesItsTickAlong(next: AgentSetUp) {
     #expect(rows(model, bench).map(\.mark) == [.connected, .waiting, .off])
 }
 
+/// Named bug this catches: the hooks for Cursor were pasted while coffee-bar ran, and its row
+/// waited for a session until the app was restarted. Cursor spells its events in another way.
+@MainActor
+@Test func aNewSessionOfCursorConnectsTheHooksThatWereJustPasted() throws {
+    let bench = TokenBench(wiring: .notWired), health = Health(setUp: [.cursor: AgentSetUp()])
+    let model = model(health, tokens: bench.tap)
+    model.refresh()
+    health.setUp[.cursor] = AgentSetUp(ownHooks: .all)
+    model.refresh()
+    model.ingest(from: .cursor, HookEvent(hookEventName: "beforeShellExecution", sessionID: "c1"))
+    #expect(rows(model, bench)[2].mark == .waiting, "that one may have started with the hooks of before")
+    model.ingest(from: .cursor, HookEvent(hookEventName: "sessionStart", sessionID: "c2"))
+    #expect(rows(model, bench)[2].mark == .connected)
+}
+
 @MainActor
 @Test func aHalfWrittenFileForgetsNothing() {
     let bench = TokenBench(wiring: .notWired), health = Health(setUp: [.claudeCode: plugin])

@@ -181,7 +181,12 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     /// Whether a session begins here, with the hooks that are there now. `/clear` and a
     /// compaction say the same word of a session that goes on.
-    public var startsASession: Bool { kind == .sessionStart && source != "clear" && source != "compact" }
+    ///
+    /// Cursor has its own spelling, which `kind` does not know.
+    public var startsASession: Bool {
+        (kind == .sessionStart && source != "clear" && source != "compact")
+            || hookEventName == CursorEventKind.sessionStart.rawValue
+    }
 
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
