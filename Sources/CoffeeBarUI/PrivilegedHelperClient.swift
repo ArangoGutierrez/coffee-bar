@@ -833,9 +833,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
         return await Self.arm(over: PrivilegedHelperChannel(), seconds: seconds)
     }
 
-    static func arm(over channel: PrivilegedHelperChannel, seconds: Int) async -> HelperArmOutcome {
+    static func arm(over channel: PrivilegedHelperChannel, seconds: Int,
+                    within limit: Duration = answerLimit) async -> HelperArmOutcome {
         defer { channel.invalidate() }
-        return await arm(seconds: seconds) { channel.control(onFailure: $0) }
+        return await arm(seconds: seconds, within: limit) { channel.control(onFailure: $0) }
     }
 
     /// Two questions, because a helper does what it is asked before macOS looks at who
@@ -942,9 +943,10 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
         return await Self.revert(over: PrivilegedHelperChannel())
     }
 
-    static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
+    static func revert(over channel: PrivilegedHelperChannel,
+                       within limit: Duration = answerLimit) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
-        return await revert { channel.control(onFailure: $0) }
+        return await revert(within: limit) { channel.control(onFailure: $0) }
     }
 
     static func revert(within limit: Duration = answerLimit, over open: Opening) async -> HelperRevertOutcome {

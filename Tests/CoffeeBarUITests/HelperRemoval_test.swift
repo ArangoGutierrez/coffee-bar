@@ -419,6 +419,10 @@ private final class HelperOfAnotherBuild: NSObject, LidClosedControl, LidClosedC
     }
 }
 
+/// For a helper that does answer. On the busy Mac of GitHub the question had not even
+/// arrived after `answerLimit`, and nothing here is about that limit.
+private let patience: Duration = .seconds(300)
+
 /// macOS checks who ANSWERS. The question has arrived by then, and the helper has done
 /// what it says. The process that runs this test is not signed as the helper is.
 ///
@@ -427,7 +431,7 @@ private final class HelperOfAnotherBuild: NSObject, LidClosedControl, LidClosedC
 @Test(arguments: [(true, []), (false, ["hello"])])
 func aHelperThatThisBuildDoesNotTrustIsNotAskedToArm(of03: Bool, heard: [String]) async {
     let helper = HelperOfAnotherBuild(of03: of03)
-    let armed = await PrivilegedHelperClient.arm(over: helper.channel(), seconds: 60)
+    let armed = await PrivilegedHelperClient.arm(over: helper.channel(), seconds: 60, within: patience)
     guard case .unanswered(let reason) = armed else { Issue.record("arming came to \(armed)"); return }
     #expect(reason.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
     #expect(helper.did == heard)
@@ -437,7 +441,7 @@ func aHelperThatThisBuildDoesNotTrustIsNotAskedToArm(of03: Bool, heard: [String]
 @Test(arguments: [true, false])
 func aHelperThatThisBuildDoesNotTrustEndsItsHoldAndIsNotHeard(of03: Bool) async {
     let helper = HelperOfAnotherBuild(of03: of03)
-    let reverted = await PrivilegedHelperClient.revert(over: helper.channel())
+    let reverted = await PrivilegedHelperClient.revert(over: helper.channel(), within: patience)
     guard case .unanswered(let why) = reverted else { Issue.record("reverting came to \(reverted)"); return }
     #expect(why.hasPrefix("The helper did not answer, or is not the one this build trusts: "))
     #expect(helper.did == ["revert"])
@@ -472,13 +476,18 @@ private final class HelperThatNeverStarts: NSObject, LidClosedControl, @unchecke
 }
 
 /// What `work` comes to, or `nil` when it takes longer than it may. It does not wait for
-/// work that never ends, so a defect here fails a test and does not stop the suite. The
-/// time is below `answerLimit`, or a limit that is not heeded would pass, and well above
-/// what a busy Mac needs.
+/// work that never ends, so a defect here fails a test and does not stop the suite.
+///
+/// The 10 seconds are below `answerLimit`, or a limit that is not heeded would pass. They
+/// come in small steps, because a Mac that is too busy to do the work in time then takes
+/// longer for each step as well. One sleep of 10 seconds is over however busy it is.
 private func soon<Value: Sendable>(_ work: @escaping @Sendable () async -> Value) async -> Value? {
     let (values, sink) = AsyncStream.makeStream(of: Value?.self)
     Task { sink.yield(await work()) }
-    Task { try? await Task.sleep(for: .seconds(10)); sink.yield(nil) }
+    Task {
+        for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(100)) }
+        sink.yield(nil)
+    }
     for await value in values { return value }
     return nil
 }
