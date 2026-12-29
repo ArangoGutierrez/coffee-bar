@@ -218,7 +218,7 @@ public struct PanelView: View {
     /// The cup changes its shape with its colour, and the words beside it say the same.
     private var status: some View {
         let status = model.panelStatus
-        let cup = ServingModel.indicator(isServing: status.isAwake)
+        let cup = ServingModel.indicator(isServing: model.isAwake)
         return HStack(spacing: 10) {
             Image(systemName: cup.symbolName)
                 .font(.title2)

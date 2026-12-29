@@ -62,6 +62,8 @@ struct AgentsByHandPage: View {
                             guard let snippet = HookSnippet.json(for: tool) else { return }
                             CopyLines.copy(snippet, to: .general)
                         }
+                        // A list of buttons, read aloud, has no rows.
+                        .accessibilityLabel("Copy the hook snippet for \(TokenText.name(of: tool))")
 
                         // In Finder and not in an editor. What the user merges goes
                         // into a file that has their own settings.
@@ -70,6 +72,7 @@ struct AgentsByHandPage: View {
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
                             }
                         }
+                        .accessibilityLabel("Reveal the hooks file of \(TokenText.name(of: tool))")
                     }
                 }
             }

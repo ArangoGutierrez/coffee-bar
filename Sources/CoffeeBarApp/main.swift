@@ -194,7 +194,7 @@ struct CoffeeBarMenuBarApp: App {
         MenuBarExtra {
             PanelView(model: model)
         } label: {
-            MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)
+            MenuBarLabel(isServing: model.isAwake, hasOffer: model.hasOffer)
         }
         .menuBarExtraStyle(.window)
 

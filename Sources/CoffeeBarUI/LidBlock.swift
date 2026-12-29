@@ -36,8 +36,8 @@ extension ServingModel {
             primary = .arm
         case .copyCommand(let arm):
             primary = .copyCommand(arm)
-            // The program that the command runs is not there yet.
-            if helperState == .notInstalled {
+            // The program that the command runs is not there yet, or is that of an older version.
+            if helperState == .notInstalled || helperState == .stale {
                 let install = Self.lidClosedInstallCommand(probeAt: path)
                 primary = .copyCommand("\(install) && \(arm)")
                 explanation = """
@@ -51,6 +51,7 @@ extension ServingModel {
             }
         }
         let headline = sleepIsOff == nil ? "coffee-bar cannot read whether sleep is switched off on this Mac."
+            : lidCausesSleep == nil ? "Off. coffee-bar finds no lid on this Mac."
             : lidCausesSleep == false ? "Off. With this display and power, closing the lid does not put the Mac to sleep."
             : "Off. The Mac sleeps when you close the lid."
         return LidBlock(

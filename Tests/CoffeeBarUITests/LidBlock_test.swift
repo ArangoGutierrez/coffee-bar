@@ -100,10 +100,23 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
         primary: .copyCommand("\(install) && \(arm)"), canEnd: false))
     // A signed build installs its own.
     #expect(bench.model.lidBlock(.registrable, probeAt: probe).explanation == approval)
-    // An old copy is there, and the advice below the block replaces it.
+    // Named bug this catches: beside the advice to replace an older copy, the button copied a
+    // command that ran that copy as root.
     bench.mac.helper = .stale
     bench.model.refresh()
+    #expect(bench.model.lidBlock(.unavailable, probeAt: probe).primary == .copyCommand("\(install) && \(arm)"))
+    bench.mac.helper = .current
+    bench.model.refresh()
     #expect(bench.model.lidBlock(.unavailable, probeAt: probe).explanation == command)
+}
+
+/// Named bug this catches: a Mac mini was told that it sleeps when you close the lid.
+@MainActor
+@Test func aMacWithoutALidIsNotToldThatItsLidPutsItToSleep() {
+    let bench = WindowBench()
+    bench.mac.lidSleeps = nil
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == "Off. coffee-bar finds no lid on this Mac.")
 }
 
 /// Named bug this catches: "On. The Mac stays awake", from a clock that runs, while macOS says

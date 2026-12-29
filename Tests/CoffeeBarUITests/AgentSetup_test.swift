@@ -1,8 +1,10 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import Foundation
 import Testing
 import CoffeeBarCore
+import CoffeeBarTestSupport
 @testable import CoffeeBarUI
 
 @MainActor
@@ -37,4 +39,16 @@ func theLinesByHandAreForTheToolsAlone(_ folder: String) {
 @MainActor
 @Test func theSectionSaysHowLongARequestMayLast() {
     #expect(AgentSetup.what.contains("for up to 4 hours at a time"))
+}
+
+/// A list of buttons, read aloud, has no rows, so each names its agent.
+@MainActor
+@Test func everyButtonForSettingUpByHandNamesItsAgent() throws {
+    #expect(AgentSetup.rows(folder: "/Applications/CoffeeBar.app/Contents/MacOS").map(\.button)
+            == ["Copy lines for Claude Code", "Copy lines for Codex", "Copy lines for Cursor"])
+    let page = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Sources/CoffeeBarUI/AgentsPage.swift")
+    let code = swiftCodeWithoutComments(try String(contentsOf: page, encoding: .utf8))
+    #expect(code.contains(#".accessibilityLabel("Copy the hook snippet for \(TokenText.name(of: tool))")"#))
+    #expect(code.contains(#".accessibilityLabel("Reveal the hooks file of \(TokenText.name(of: tool))")"#))
 }

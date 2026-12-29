@@ -220,7 +220,7 @@ private let settings: [Wiring] = [
 private let panel: [Wiring] = [
     Wiring("PanelView: View", "PanelView.swift", [
         ("VStack(alignment: .leading, spacing: 12) { status Picker(", []),
-        ("ServingModel.indicator(isServing: status.isAwake)", []),
+        ("ServingModel.indicator(isServing: model.isAwake)", []),
         ("Text(status.headline)", []),
         ("Caption(status.why)", []),
         ("Picker(\"Keep the Mac awake\", selection: $model.intent)", []),

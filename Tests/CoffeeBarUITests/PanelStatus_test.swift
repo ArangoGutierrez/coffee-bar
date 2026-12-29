@@ -180,3 +180,19 @@ private func says(_ bench: WindowBench, _ headline: String, _ why: String,
     bench.model.intent = .stop
     says(bench, free, "Switched off")
 }
+
+/// Named bug this catches: in lid-closed mode with no agent at work, the panel had the full cup
+/// and the menu bar above it the empty one.
+@MainActor
+@Test func theCupInTheMenuBarIsFullWheneverTheMacStaysAwake() {
+    let bench = WindowBench()
+    bench.model.refresh()
+    #expect(!bench.model.isAwake)
+    bench.mac.sleepIsOff = true
+    bench.model.refresh()
+    #expect(bench.model.isAwake && !bench.model.isServing)
+    bench.mac.sleepIsOff = false
+    bench.hear("UserPromptSubmit")
+    bench.model.refresh()
+    #expect(bench.model.isAwake && bench.model.isServing)
+}

@@ -24,8 +24,8 @@ private func lines(_ bench: WindowBench) -> [String] {
 @Test(arguments: [
     (HookHealthStatus.missing(["Stop"]), AgentSetUp(ownHooks: .some),
      "Some hooks for Claude Code are missing.", SettingsPage.byHand),
-    (.missing(["Stop"]), AgentSetUp(), "Claude Code is not connected.", .agents),
-    (.unreadable, AgentSetUp(), "Claude Code is not connected.", .agents),
+    (.missing(["Stop"]), AgentSetUp(), "coffee-bar found no hooks for Claude Code.", .agents),
+    (.unreadable, AgentSetUp(), "coffee-bar found no hooks for Claude Code.", .agents),
     (.missing(["Stop"]), AgentSetUp(plugin: .off), "The plugin in Claude Code is switched off.", .agents),
     (.unreadable, AgentSetUp(plugin: .off), "The plugin in Claude Code is switched off.", .agents),
     (.missing(["Stop"]), AgentSetUp(plugin: .off, ownHooks: .some), "Some hooks for Claude Code are missing.", .byHand),
@@ -51,7 +51,7 @@ func aWarningAboutAnAgentIsShortAndShowsThePageThatHelps(
     bench.mac.hooks = [.claudeCode: .missing(["Stop"])]
     bench.mac.agents = [.claudeCode: AgentSetUp()]
     bench.model.refresh()
-    #expect(bench.model.notices.map(\.line) == ["Claude Code is not connected."])
+    #expect(bench.model.notices.map(\.line) == ["coffee-bar found no hooks for Claude Code."])
     bench.hear("SessionStart")
     bench.model.refresh()
     #expect(bench.model.notices == [])

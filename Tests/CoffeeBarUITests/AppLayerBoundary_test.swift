@@ -2112,7 +2112,7 @@ private func httpsAddresses(in code: String) -> [String] {
     let main = try #require(try appLayerSources().first { $0.lastPathComponent == "main.swift" })
     let code = swiftCodeWithoutComments(try String(contentsOf: main, encoding: .utf8))
     #expect(code.contains("room: MakeRoom()"))
-    #expect(code.contains("MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)"))
+    #expect(code.contains("MenuBarLabel(isServing: model.isAwake, hasOffer: model.hasOffer)"))
 }
 
 @Test func nothingInTheAppForcesAnotherAppToQuit() throws {

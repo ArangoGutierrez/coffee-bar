@@ -49,8 +49,9 @@ extension ServingModel {
             // It has them somewhere else, in the settings of a project for example, and the
             // page says that it is connected.
             if isHeard(tool) { return nil }
+            // "Not connected" would be too much: they may be in a project that sends nothing yet.
             // One command on that page is the way, and not the hooks.
-            return (setUp.plugin == .off ? "The plugin in \(name) is switched off." : "\(name) is not connected.",
+            return (setUp.plugin == .off ? "The plugin in \(name) is switched off." : "coffee-bar found no hooks for \(name).",
                     .agents)
         }
     }

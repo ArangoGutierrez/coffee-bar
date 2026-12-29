@@ -7,13 +7,12 @@ import CoffeeBarCore
 struct PanelStatus: Equatable {
     let headline: String
     let why: String
-    /// Whether the Mac stays awake, whoever sees to it.
-    var isAwake: Bool { headline != Self.asleep }
-
-    static let asleep = "The Mac may sleep"
 }
 
 extension ServingModel {
+    /// Whether the Mac stays awake, whoever sees to it. Both cups show this one.
+    public var isAwake: Bool { isServing || sleepIsOff == true }
+
     /// The reason is the one that `coffeebar status` gives.
     var panelStatus: PanelStatus {
         if isServing {
@@ -26,7 +25,7 @@ extension ServingModel {
                 ? PanelStatus(headline: "The Mac stays awake", why: "Sleep is switched off on this Mac")
                 : PanelStatus(headline: "Keeping the Mac awake", why: "Lid-closed mode is on")
         }
-        return PanelStatus(headline: PanelStatus.asleep, why: reason)
+        return PanelStatus(headline: "The Mac may sleep", why: reason)
     }
 
     /// A timed hold is On inside, and its end says more.

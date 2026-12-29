@@ -10,6 +10,7 @@ struct AgentSetup: View {
     struct Row: Equatable {
         let place: String
         let lines: String
+        let button: String
     }
 
     static let what = """
@@ -32,7 +33,7 @@ struct AgentSetup: View {
         return AgentTool.hookTools.compactMap { tool in
             guard let place = ControlSnippet.place(for: tool),
                   let lines = ControlSnippet.lines(for: tool, command: path) else { return nil }
-            return Row(place: place, lines: lines)
+            return Row(place: place, lines: lines, button: "Copy lines for \(TokenText.name(of: tool))")
         }
     }
 
@@ -42,7 +43,7 @@ struct AgentSetup: View {
             Caption(Self.what)
             ForEach(rows, id: \.place) { row in
                 Caption(row.place)
-                CopyLines(text: row.lines, label: "Copy lines")
+                CopyLines(text: row.lines, label: row.button)
             }
             if rows.isEmpty { AdvisoryRow(line: Self.moveFirst) }
         }
