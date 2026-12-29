@@ -82,7 +82,9 @@ and does not find the app.
 - It runs two files of its own: a short shell script that finds the app and starts
   `coffeebar`, and `hooks/register.js`, fewer than 40 lines that run inside Claude Code
   itself, in no sandbox, and hand over what each request to the model cost. They can be
-  read in a minute.
+  read in a minute. Because of that second file Claude Code says, when it installs the
+  plugin, that a hook may approve or rewrite tool calls and that it could not check what
+  the hook does. This one does neither.
 - If you pasted the hooks by hand before, take them out. Both together still count
   every event once, and start two programs for each. If you ran `claude mcp add`,
   run `claude mcp remove coffee-bar`, or Claude has every tool twice.
