@@ -46,9 +46,13 @@ func theLinesByHandAreForTheToolsAlone(_ folder: String) {
 @Test func everyButtonForSettingUpByHandNamesItsAgent() throws {
     #expect(AgentSetup.rows(folder: "/Applications/CoffeeBar.app/Contents/MacOS").map(\.button)
             == ["Copy lines for Claude Code", "Copy lines for Codex", "Copy lines for Cursor"])
-    let page = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appending(path: "Sources/CoffeeBarUI/AgentsPage.swift")
-    let code = swiftCodeWithoutComments(try String(contentsOf: page, encoding: .utf8))
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Sources/CoffeeBarUI")
+    func source(_ file: String) throws -> String {
+        swiftCodeWithoutComments(try String(contentsOf: folder.appending(path: file), encoding: .utf8))
+    }
+    #expect(try source("AgentSetup.swift").contains("CopyLines(text: row.lines, label: row.button)"))
+    let code = try source("AgentsPage.swift")
     #expect(code.contains(#".accessibilityLabel("Copy the hook snippet for \(TokenText.name(of: tool))")"#))
     #expect(code.contains(#".accessibilityLabel("Reveal the hooks file of \(TokenText.name(of: tool))")"#))
 }

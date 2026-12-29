@@ -253,7 +253,7 @@ public final class ServingModel {
     ///
     /// `.unreadable` until the first `refresh()`, which is what "not read yet"
     /// looks like here. Nothing renders it before then: `PanelView.onAppear`
-    /// calls `refresh()`, and the menu-bar label reads `isServing` only.
+    /// calls `refresh()`, and the menu-bar label reads `isAwake` only.
     ///
     /// **This is a statement about the settings FILE, not about ingest.** PE
     /// finding B2 measured a second app instance stealing the socket path,
@@ -296,7 +296,7 @@ public final class ServingModel {
     ///
     /// Empty until the first `refresh()`. Nothing renders it before then —
     /// `PanelView.onAppear` calls `refresh()`, and the menu-bar label reads
-    /// `isServing` only.
+    /// `isAwake` only.
     public private(set) var hookHealths: [AgentTool: HookHealthStatus] = [:]
 
     /// The agent tools the user chose in Settings, or `nil` when they have
@@ -454,7 +454,7 @@ public final class ServingModel {
     /// `refresh()` for the same reason.
     ///
     /// Nothing renders it before then: `PanelView.onAppear` calls `refresh()`,
-    /// and the menu-bar label reads `isServing` only.
+    /// and the menu-bar label reads `isAwake` only.
     public private(set) var helperState: PrivilegedHelperState?
 
     /// Whether macOS is running the helper THIS build registers (issue #71c).

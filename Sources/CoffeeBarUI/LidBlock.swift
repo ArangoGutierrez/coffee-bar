@@ -19,14 +19,17 @@ extension ServingModel {
     func lidBlock(_ availability: HelperAvailability, probeAt path: String) -> LidBlock {
         if lidHoldLeft != nil {
             // The time left is a clock of this app. Whether the Mac stays awake is what macOS says.
-            return LidBlock(headline: sleepIsOff == true ? "On. The Mac stays awake when you close the lid."
+            let on = lidCausesSleep == nil ? "On. Sleep is switched off on this Mac."
+                : "On. The Mac stays awake when you close the lid."
+            return LidBlock(headline: sleepIsOff == true ? on
                                 : "Lid-closed mode was started, and macOS does not confirm that it is on.",
                             explanation: nil, primary: .restart, canEnd: true)
         }
         let hasHelper = registeredHelperIsActive
         if sleepIsOff == true {
             // Whoever switched it off, the helper puts it back or says why it cannot.
-            return LidBlock(headline: "Sleep is switched off on this Mac. It stays awake with the lid closed.",
+            let lid = lidCausesSleep == nil ? "" : " It stays awake with the lid closed."
+            return LidBlock(headline: "Sleep is switched off on this Mac.\(lid)",
                             explanation: hasHelper ? nil : Self.turnSleepOn, primary: nil, canEnd: hasHelper)
         }
         var explanation = hasHelper ? nil : availability.explanation(holdingFor: holdInForce)

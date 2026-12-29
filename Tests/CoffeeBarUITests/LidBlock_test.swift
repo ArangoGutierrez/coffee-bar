@@ -117,6 +117,9 @@ func theLidPageSaysHowItStandsAndOffersWhatWorks(isOff: Bool?, hasHelper: Bool, 
     bench.mac.lidSleeps = nil
     bench.model.refresh()
     #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == "Off. coffee-bar finds no lid on this Mac.")
+    bench.mac.sleepIsOff = true
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == "Sleep is switched off on this Mac.")
 }
 
 /// Named bug this catches: "On. The Mac stays awake", from a clock that runs, while macOS says
@@ -141,6 +144,9 @@ func aHoldThatMacOSDoesNotConfirmPromisesNothing(isOff: Bool?) async {
     await bench.arm(for: 10_080)
     #expect(bench.model.lidBlock(.registrable, probeAt: probe)
             == LidBlock(headline: "On. The Mac stays awake when you close the lid.", explanation: nil, primary: .restart, canEnd: true))
+    bench.mac.lidSleeps = nil
+    bench.model.refresh()
+    #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == "On. Sleep is switched off on this Mac.")
     // Beside "Lid closed" in the sidebar.
     #expect(bench.model.lidHoldLeft?.short == "2 h 48 min")
 }
