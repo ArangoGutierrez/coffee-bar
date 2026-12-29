@@ -709,7 +709,8 @@ same.
 - The panel shows today at its foot. A click on it opens the **Tokens** page of
   Settings, which shows up to 90 days, writes a CSV file, and deletes everything.
 - A count goes to the folder its session started in, wherever the agent changes
-  to. Work in your home folder has no repository.
+  to. Work in your home folder has no repository, and neither has a worktree that an
+  agent keeps right below it, as in `~/.claude/worktrees`.
 - The battery is what the whole Mac lost while an agent worked, screen included.
   It is not what the agent used. On a charger nothing is recorded.
 - Counts sent while coffee-bar does not run are lost. The agent does not report an

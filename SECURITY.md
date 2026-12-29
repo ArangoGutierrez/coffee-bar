@@ -106,7 +106,7 @@ attached to a number, it reads `type`, `model`, `query_source` and
 the rest can hold a cloud account or a folder of yours. The session ID is used to
 find the repository and is never written. The repository is the name of the
 folder the session started in. Your home folder is named after you, so work in it
-is counted without a repository.
+is counted without a repository, and so is work in `~/.claude/worktrees`.
 
 What it writes is `~/Library/Application Support/coffee-bar/tokens.json`, mode
 `0600`: a count per day, tool, model, repository, kind of token and part of the
