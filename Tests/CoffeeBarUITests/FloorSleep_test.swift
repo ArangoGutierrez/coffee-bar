@@ -224,6 +224,7 @@ private final class FloorRig {
             now: { Date(timeIntervalSince1970: 1_800_000_000 + clock.read()) },
             monotonicNow: { clock.read() }, awakeNow: { clock.read() },
             safetyTimeout: safetyTimeout, machine: mac, bootSession: { boot })
+        model.helperFinish = {}
     }
 
     /// Time passes the way the app sees it: the 30 s refresh always, and the

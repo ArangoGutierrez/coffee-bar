@@ -133,10 +133,12 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
     private let revertRefusal: String?
     private let noAnswer: String?
     private let unregisterFails: Bool
+    private let wasArmed: Bool
     private var active: Bool
 
     init(log: RemovalLog,
          active: Bool,
+         wasArmed: Bool = true,
          revertRefusal: String? = nil,
          noAnswer: String? = nil,
          unregisterFails: Bool = false) {
@@ -145,6 +147,7 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
         self.revertRefusal = revertRefusal
         self.noAnswer = noAnswer
         self.unregisterFails = unregisterFails
+        self.wasArmed = wasArmed
     }
 
     /// Deliberately UNLOGGED. The model is entitled to ask this as often as it
@@ -159,7 +162,7 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
         log.record("revert")
         if let revertRefusal { return .refused(revertRefusal) }
         if let noAnswer { return .unanswered(noAnswer) }
-        return .reverted(wasArmed: true)
+        return .reverted(wasArmed: wasArmed)
     }
 
     func unregisterHelper() throws {
@@ -269,13 +272,15 @@ private func fixtureHealth() -> HookHealthReader {
 private func modelForRemoval(log: RemovalLog,
                              helper: FakeHelper,
                              sleepDisabled: Bool?) -> ServingModel {
-    ServingModel(holder: LoggingHolder(log: log),
-                 reader: FakeReader(),
-                 health: fixtureHealth(),
-                 registration: helper,
-                 removal: helper,
-                 sleepHold: LoggingSleepHold(log: log, disabled: sleepDisabled),
-                 settings: FakeSettings())
+    let model = ServingModel(holder: LoggingHolder(log: log),
+                             reader: FakeReader(),
+                             health: fixtureHealth(),
+                             registration: helper,
+                             removal: helper,
+                             sleepHold: LoggingSleepHold(log: log, disabled: sleepDisabled),
+                             settings: FakeSettings())
+    model.helperFinish = {}
+    return model
 }
 
 // MARK: - The order, which is the safety property
@@ -304,6 +309,19 @@ private func modelForRemoval(log: RemovalLog,
         """)
     #expect(outcome == .removed,
             "a removal that completed every step reported \(outcome) instead of .removed")
+}
+
+/// The helper asks a closed Mac to sleep a moment after its answer. Named bug: macOS stops the
+/// helper before that, and the Mac whose lid is shut stays awake without a hold.
+@MainActor
+@Test(arguments: [true, false])
+func aHelperThatEndedAHoldRunsOnForAMoment(wasArmed: Bool) async {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, wasArmed: wasArmed)
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: false)
+    model.helperFinish = { log.record("wait") }
+    #expect(await model.removeRegisteredHelper() == .removed)
+    #expect(log.recorded == ["revert", "read SleepDisabled"] + (wasArmed ? ["wait"] : []) + ["unregister"])
 }
 
 @MainActor

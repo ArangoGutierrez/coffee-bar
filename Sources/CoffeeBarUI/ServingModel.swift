@@ -103,6 +103,11 @@ public final class ServingModel {
     @ObservationIgnored var onSafetyCompletion: (@MainActor () -> Void)?
     /// Tests can hold the deadline pending; nil uses the real timeout.
     @ObservationIgnored var safetyTimeoutWait: (@Sendable () async -> Void)?
+    /// The helper asks a closed Mac to sleep a moment after it ended a hold. This is how long
+    /// a removal lets it run on for that.
+    @ObservationIgnored var helperFinish: @Sendable () async -> Void = {
+        try? await Task.sleep(for: .seconds(LidClosedHelperService.restartGrace + 1))
+    }
 
     /// The composition root for process demotion, or `nil` to govern nothing.
     ///
@@ -2724,10 +2729,11 @@ public final class ServingModel {
         }
 
         var noAnswer: String?
+        var hasEndedHold = false
         switch await endingLidHold({ await removal.revert() }) {
         case .refused(let reason): return .refused(Self.revertRefusedRefusal(reason))
         case .unanswered(let reason): noAnswer = reason
-        case .reverted: break
+        case .reverted(let wasArmed): hasEndedHold = wasArmed
         }
 
         do {
@@ -2745,6 +2751,7 @@ public final class ServingModel {
         }
         // The hold is over, also when the helper did not answer.
         forgetLidHold()
+        if hasEndedHold { await helperFinish() }
 
         do {
             try await removal.unregisterHelper()

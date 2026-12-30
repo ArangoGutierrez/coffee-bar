@@ -55,13 +55,21 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
     private let armService: ArmService
     private let watchdog: WatchdogService
     private let notifier: any Notifying
+    private let pause: TimeInterval
+
+    /// How long a hold that the app ended is over before a closed Mac is asked to sleep.
+    /// "Start again" ends one hold and then arms the next, and whoever clicks it with the
+    /// lid shut looks at an external display. By then the new hold keeps the Mac awake.
+    public static let restartGrace: TimeInterval = 3
 
     public init(armService: ArmService,
                 watchdog: WatchdogService,
-                notifier: any Notifying) {
+                notifier: any Notifying,
+                pause: TimeInterval = LidClosedHelperService.restartGrace) {
         self.armService = armService
         self.watchdog = watchdog
         self.notifier = notifier
+        self.pause = pause
     }
 
     public func hello(reply: @escaping @Sendable () -> Void) { reply() }
@@ -93,7 +101,10 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
 
     public func revert(reply: @escaping @Sendable (Bool, String?) -> Void) {
         do {
-            reply(try watchdog.revertNow(), nil)
+            try watchdog.revertNow {
+                reply($0, nil)
+                Thread.sleep(forTimeInterval: pause)
+            }
         } catch {
             reply(false, "\(error)")
         }

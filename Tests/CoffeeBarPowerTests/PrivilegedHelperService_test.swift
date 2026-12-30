@@ -79,6 +79,11 @@ private struct SleepingDisplay: DisplaySleepForcing {
     func isDisplayAwake() -> Bool? { false }
 }
 
+/// An open lid, so the end of a hold asks nobody to sleep.
+private struct OpenLid: ShutLidSleeping {
+    func sleepIfShut() throws -> Bool { false }
+}
+
 private final class CapturingNotifier: Notifying, @unchecked Sendable {
     private(set) var messages: [String] = []
     func notify(_ message: String) { messages.append(message) }
@@ -100,6 +105,7 @@ private func makeService(writeFailure: (any Error)? = nil,
                          supervisor: any WatchdogSupervising,
                          power: any SleepDisabledControlling = ScratchPower(),
                          display: any DisplaySleepForcing = SleepingDisplay(),
+                         lid: any ShutLidSleeping = OpenLid(), pause: TimeInterval = 0,
                          notifier: CapturingNotifier) throws -> LidClosedHelperService {
     let url = try scratchJournalURL()
     let journal = ScratchJournal(url: url, writeFailure: writeFailure)
@@ -120,8 +126,9 @@ private func makeService(writeFailure: (any Error)? = nil,
                                   power: power,
                                   supervisor: supervisor,
                                   notifier: notifier,
-                                  environment: SystemWatchdogEnvironment()),
-        notifier: notifier)
+                                  environment: SystemWatchdogEnvironment(),
+                                  lid: lid),
+        notifier: notifier, pause: pause)
 }
 
 /// Drives an `@objc` reply block to completion. The helper replies inline, so
@@ -169,6 +176,71 @@ private func armAndWait(_ service: LidClosedHelperService,
     #expect(try power.isEnabled())
     service.revert { ended.record($0 ? 1 : 0, $1) }
     #expect(ended.value == (1, nil), "the greeting ended the hold, or hid it")
+}
+
+/// A shut lid that writes down when it was asked, and whether the app had its answer by then.
+private final class ShutLid: ShutLidSleeping, @unchecked Sendable {
+    let box = ReplyBox()
+    private(set) var answered: [Bool] = []
+    private(set) var askedAt: Date?
+
+    func sleepIfShut() throws -> Bool {
+        answered.append(box.value.granted != -1)
+        askedAt = Date()
+        return true
+    }
+}
+
+@Test func theAppHasItsAnswerBeforeAClosedMacSleeps() throws {
+    // Named bug this catches: the helper asked for sleep first, and the window that ended the
+    // mode said after the wake that the helper did not answer.
+    let lid = ShutLid()
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), lid: lid, notifier: CapturingNotifier())
+    #expect(armAndWait(service, seconds: 60) == (60, nil))
+    service.revert { lid.box.record($0 ? 1 : 0, $1) }
+    #expect(lid.box.value == (1, nil))
+    #expect(lid.answered == [true])
+}
+
+/// "Start again" ends the old hold and arms the new one in two calls, and a lid can be shut then:
+/// the window is on an external display, and the Mac runs on its battery.
+@Test(arguments: [true, false])
+func aHoldThatStartsAgainKeepsAClosedMacAwake(startsAgain: Bool) throws {
+    let power = ScratchPower()
+    let requests = CallCount()
+    let lid = ShutLidSleeper(registry: { $0 == "SleepDisabled" ? try? power.isEnabled() : true },
+                             source: { .battery }, request: { requests.add() }, pause: 0)
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), power: power, lid: lid,
+                                  notifier: CapturingNotifier())
+    #expect(armAndWait(service, seconds: 60) == (60, nil))
+    service.revert { ended, _ in
+        #expect(ended)
+        if startsAgain { #expect(armAndWait(service, seconds: 120) == (120, nil)) }
+    }
+    #expect(requests.value == (startsAgain ? 0 : 1))
+}
+
+@Test func theAppHasAMomentToStartAgain() throws {
+    let lid = ShutLid()
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), lid: lid, pause: 0.2,
+                                  notifier: CapturingNotifier())
+    let answered = Box<Date?>(nil)
+    #expect(armAndWait(service, seconds: 60) == (60, nil))
+    service.revert { _, _ in answered.value = Date() }
+    let wait = try #require(lid.askedAt).timeIntervalSince(try #require(answered.value))
+    #expect(wait >= 0.19, "\(wait) s")
+}
+
+private final class Box<Value>: @unchecked Sendable {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+private final class CallCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
 }
 
 @Test func theHelperAnswersWithTheHoldItRecordedAndNotTheOneAskedFor() throws {

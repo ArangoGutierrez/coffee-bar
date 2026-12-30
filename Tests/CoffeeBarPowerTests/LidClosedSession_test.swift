@@ -276,6 +276,23 @@ private struct FakeEnvironment: WatchdogEnvironmentSensing {
     func power() -> PowerReading { reading }
 }
 
+/// An open lid, so the end of a hold asks nobody to sleep.
+private struct OpenLid: ShutLidSleeping {
+    func sleepIfShut() throws -> Bool { false }
+}
+
+/// A Mac whose lid is shut. It writes down that it was asked, and sleeps nobody.
+private struct ShutLid: ShutLidSleeping {
+    let log: CallLog
+    var refuses = false
+
+    func sleepIfShut() throws -> Bool {
+        log.record("lid.sleep")
+        if refuses { throw PowerControlError.notApplied("modelled refusal") }
+        return true
+    }
+}
+
 private func makeScratchRoot() throws -> URL {
     let root = URL(fileURLWithPath: NSTemporaryDirectory())
         .appending(path: "coffee-bar-lid-\(UUID().uuidString)")
@@ -329,7 +346,7 @@ private let laterBootSession = "5C0FFEE0-0000-4000-8000-00000000B008"
     #expect(throws: (any Error).self) { try arm.arm(ttlSeconds: 120) }
     #expect(try store.load()?.priorValue == false)
     let watchdog = WatchdogService(reader: reader, power: power, supervisor: supervisor,
-                                   notifier: RecordingNotifier(), environment: FakeEnvironment())
+                                   notifier: RecordingNotifier(), environment: FakeEnvironment(), lid: OpenLid())
     #expect(try watchdog.revertNow())
     #expect(!power.state.current)
 }
@@ -390,7 +407,7 @@ private let laterBootSession = "5C0FFEE0-0000-4000-8000-00000000B008"
     let power = RecordingPower(log: CallLog(), state: .init(true))
     let service = WatchdogService(reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
                                   power: power, supervisor: RecordingSupervisor(log: CallLog()),
-                                  notifier: RecordingNotifier(), environment: FakeEnvironment())
+                                  notifier: RecordingNotifier(), environment: FakeEnvironment(), lid: OpenLid())
     _ = try service.evaluate(now: fixedNow, monotonicNow: fixedUptime, lastHeartbeat: nil)
     #expect(!power.state.current)
 }
@@ -467,7 +484,7 @@ private final class PausedPower: SleepDisabledControlling, @unchecked Sendable {
                  "first arm did not reach the locked power read; calls: \(log.calls)")
     #expect(throws: (any Error).self) { try second.arm(ttlSeconds: 120) }
     let watchdog = WatchdogService(reader: reader, power: power, supervisor: supervisor,
-                                   notifier: RecordingNotifier(), environment: FakeEnvironment())
+                                   notifier: RecordingNotifier(), environment: FakeEnvironment(), lid: OpenLid())
     #expect(throws: (any Error).self) { try watchdog.revertNow() }
     #expect(throws: (any Error).self) {
         try watchdog.evaluate(now: fixedNow, monotonicNow: fixedUptime, lastHeartbeat: nil)
@@ -535,7 +552,7 @@ private func receivedLockReadyByte(_ handle: FileHandle) -> Bool {
     let arm = ArmService(journal: store, reader: reader, power: power, supervisor: supervisor,
                          display: RecordingDisplay(log: log, awakeAfterForcing: false), displayVerifyDelay: 0)
     let watchdog = WatchdogService(reader: reader, power: power, supervisor: supervisor,
-                                   notifier: RecordingNotifier(), environment: FakeEnvironment())
+                                   notifier: RecordingNotifier(), environment: FakeEnvironment(), lid: OpenLid())
     #expect(throws: JournalTransactionError.self) { try arm.arm(ttlSeconds: 60) }
     #expect(throws: JournalTransactionError.self) { try watchdog.revertNow() }
     #expect(throws: JournalTransactionError.self) {
@@ -1080,7 +1097,7 @@ private struct FailedRollback {
         watchdog = WatchdogService(
             reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
             power: power, supervisor: supervisor, notifier: notifier,
-            environment: FakeEnvironment(), bootSession: { fixedBootSession })
+            environment: FakeEnvironment(), lid: OpenLid(), bootSession: { fixedBootSession })
     }
 
     func tick(after seconds: TimeInterval) throws -> WatchdogDecision {
@@ -1219,7 +1236,7 @@ private struct PmsetRig {
         watchdog = WatchdogService(
             reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
             power: power, supervisor: supervisor, notifier: notifier,
-            environment: FakeEnvironment(), bootSession: { fixedBootSession })
+            environment: FakeEnvironment(), lid: OpenLid(), bootSession: { fixedBootSession })
     }
 
     func tick(after seconds: TimeInterval) throws -> WatchdogDecision {
@@ -1475,7 +1492,7 @@ private struct PmsetRig {
         power: power,
         supervisor: supervisor,
         notifier: RecordingNotifier(),
-        environment: FakeEnvironment(),
+        environment: FakeEnvironment(), lid: OpenLid(),
         bootSession: { fixedBootSession })
 
     // Exactly what launchd runs at load: the `watchdog` verb, one tick.
@@ -1608,7 +1625,7 @@ private struct PmsetRig {
     let watchdog = WatchdogService(
         reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
         power: power, supervisor: supervisor, notifier: RecordingNotifier(),
-        environment: FakeEnvironment(),
+        environment: FakeEnvironment(), lid: OpenLid(),
         bootSession: { fixedBootSession })
     supervisor.runAtLoad = {
         _ = try? watchdog.evaluate(now: fixedNow, monotonicNow: fixedUptime)
@@ -1658,7 +1675,7 @@ private struct PmsetRig {
     let watchdog = WatchdogService(
         reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
         power: power, supervisor: supervisor, notifier: RecordingNotifier(),
-        environment: FakeEnvironment(), bootSession: { nil })
+        environment: FakeEnvironment(), lid: OpenLid(), bootSession: { nil })
     supervisor.runAtLoad = {
         do {
             _ = try watchdog.evaluate(now: fixedNow, monotonicNow: fixedUptime)
@@ -1700,7 +1717,8 @@ private func makeArmedWatchdog(root: URL, record: JournalRecord,
                                bootSession: String? = fixedBootSession,
                                environment: FakeEnvironment = FakeEnvironment(),
                                policy: WatchdogPolicy = .default,
-                               supervisor: (any WatchdogSupervising)? = nil)
+                               supervisor: (any WatchdogSupervising)? = nil,
+                               lid: ((CallLog) -> ShutLid)? = nil)
     throws -> (service: WatchdogService, power: RecordingPower,
                store: FileJournalStore, log: CallLog, notifier: RecordingNotifier) {
     let log = CallLog()
@@ -1715,7 +1733,7 @@ private func makeArmedWatchdog(root: URL, record: JournalRecord,
         power: power,
         supervisor: supervisor ?? RecordingSupervisor(log: log),
         notifier: notifier,
-        environment: environment,
+        environment: environment, lid: lid?(log) ?? OpenLid(),
         policy: policy,
         bootSession: { bootSession })
     return (service, power, store, log, notifier)
@@ -2226,7 +2244,7 @@ private func recordFromTheEarlierBoot() -> JournalRecord {
         power: power,
         supervisor: RecordingSupervisor(log: log),
         notifier: notifier,
-        environment: FakeEnvironment(),
+        environment: FakeEnvironment(), lid: OpenLid(),
         bootSession: { fixedBootSession })
 
     let decision = try service.evaluate(now: fixedNow.addingTimeInterval(5),
@@ -2396,7 +2414,7 @@ private struct UnsafePathHold {
 
     var lock: URL { url.deletingLastPathComponent().appending(path: ".journal.lock") }
 
-    init(armed: Bool = true, priorValue: Bool = true) throws {
+    init(armed: Bool = true, priorValue: Bool = true, lidIsShut: Bool = false) throws {
         root = try makeScratchRoot()
         url = root.appending(path: "state/probe-journal.json")
         store = FileJournalStore(url: url)
@@ -2406,7 +2424,8 @@ private struct UnsafePathHold {
         service = WatchdogService(
             reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
             power: power, supervisor: RecordingSupervisor(log: log),
-            notifier: notifier, environment: FakeEnvironment(), bootSession: { fixedBootSession })
+            notifier: notifier, environment: FakeEnvironment(), lid: lidIsShut ? ShutLid(log: log) : OpenLid(),
+            bootSession: { fixedBootSession })
     }
 
     // The gap SECURITY.md "One gap stays open on purpose" names: a directory the
@@ -2617,7 +2636,7 @@ func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
     let service = WatchdogService(
         reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
         power: power, supervisor: RecordingSupervisor(log: log),
-        notifier: notifier, environment: FakeEnvironment())
+        notifier: notifier, environment: FakeEnvironment(), lid: OpenLid())
 
     #expect(throws: PowerControlError.self) { try service.revertNow() }
     #expect(notifier.posted.isEmpty, "announced a restore that did not happen: \(notifier.posted)")
@@ -2645,7 +2664,7 @@ func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
     let service = WatchdogService(
         reader: GuardedJournalReader(url: url, store: store, requiredOwner: getuid()),
         power: power, supervisor: RecordingSupervisor(log: log),
-        notifier: notifier, environment: FakeEnvironment())
+        notifier: notifier, environment: FakeEnvironment(), lid: OpenLid())
     func tick(_ seconds: TimeInterval) throws -> WatchdogDecision {
         try service.evaluate(now: fixedNow.addingTimeInterval(seconds),
                              monotonicNow: uptime(after: seconds), lastHeartbeat: nil)
@@ -2700,7 +2719,7 @@ func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
         power: RecordingPower(log: CallLog(), state: .init(true)),
         supervisor: supervisor,
         notifier: notifier,
-        environment: FakeEnvironment())
+        environment: FakeEnvironment(), lid: OpenLid())
 
     let thread = Thread {
         _ = try? service.evaluate(now: fixedNow.addingTimeInterval(5),
@@ -2752,7 +2771,7 @@ func aHoldWhoseRecordIsDeletedGoesBackToWhatItWas(priorValue: Bool) throws {
         power: RecordingPower(log: log, state: .init(false)),
         supervisor: RecordingSupervisor(log: log),
         notifier: RecordingNotifier(),
-        environment: FakeEnvironment())
+        environment: FakeEnvironment(), lid: OpenLid())
 
     #expect(try service.revertNow() == false)
 }
@@ -2975,12 +2994,180 @@ func theWatchdogRevertsWhenItCannotReadThePower(reading: PowerReading) throws {
         power: power,
         supervisor: RecordingSupervisor(log: log),
         notifier: notifier,
-        environment: FakeEnvironment())
+        environment: FakeEnvironment(), lid: OpenLid())
 
     #expect(try service.evaluate(now: fixedNow, monotonicNow: fixedUptime,
                                  lastHeartbeat: nil) == .hold)
     #expect(log.calls.contains("power.set(false)") == false, "\(log.calls)")
     #expect(notifier.posted.isEmpty)
+}
+
+// MARK: - The end of a hold under a shut lid
+
+// Named bug these catch: the time was up at 07:12 under a shut lid, another app asked for a Mac
+// that stays awake, and the closed Mac ran on until somebody opened it.
+
+@Test(arguments: [
+    (3601, .nominal, PowerReading(source: .ac, percent: nil), fixedBootSession, .ttlExpired),
+    (5, .serious, PowerReading(source: .ac, percent: nil), fixedBootSession, .thermalAbort),
+    (5, .nominal, PowerReading(source: .battery, percent: 1), fixedBootSession, .batteryFloor),
+    (5, .nominal, PowerReading(source: .unknown, percent: nil), fixedBootSession, .unknownPower),
+    (5, .nominal, PowerReading(source: .ac, percent: nil), laterBootSession, .dirtyJournalAtBoot),
+] as [(TimeInterval, ThermalLevel, PowerReading, String, RevertReason)])
+func whateverEndsAHoldSendsAClosedMacToSleep(after seconds: TimeInterval, heat: ThermalLevel, reading: PowerReading,
+                                              boot: String, reason: RevertReason) throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), bootSession: boot,
+                                      environment: FakeEnvironment(thermal: heat, reading: reading),
+                                      lid: { ShutLid(log: $0) })
+    func tick(_ later: TimeInterval) throws -> WatchdogDecision {
+        try armed.service.evaluate(now: fixedNow.addingTimeInterval(later), monotonicNow: uptime(after: later))
+    }
+    #expect(try tick(seconds) == .revert(reason))
+
+    let calls = armed.log.calls
+    #expect(calls.filter { $0 == "lid.sleep" }.count == 1, "\(calls)")
+    // After sleep is allowed again, and before the uninstall that ends this process.
+    let asked = try #require(calls.firstIndex(of: "lid.sleep"))
+    #expect(try #require(calls.firstIndex(of: "power.set(false)")) < asked)
+    #expect(asked < (try #require(calls.firstIndex(of: "watchdog.uninstall"))))
+    #expect(armed.notifier.posted.contains("sleep is on again and the lid is shut, so asked macOS to sleep"))
+
+    // Once. Whoever opens the lid does not find a Mac that goes to sleep again.
+    #expect(try tick(seconds + 5) == .hold)
+    #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+}
+
+@Test func aHoldThatGoesOnAsksNobodyToSleep() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    #expect(try armed.service.evaluate(now: fixedNow.addingTimeInterval(5), monotonicNow: uptime(after: 5)) == .hold)
+    #expect(!armed.log.calls.contains("lid.sleep"))
+}
+
+/// Sleep that was off before the hold is off again after it, and sleep that somebody switched on
+/// by hand was allowed before the end. Neither end changed what a shut lid does.
+@Test(arguments: [(true, true), (false, false)])
+func anEndThatDoesNotAllowSleepAgainAsksForNone(priorValue: Bool, isOff: Bool) throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(priorValue: priorValue, ttlSeconds: 3600),
+                                      initiallyEnabled: isOff, lid: { ShutLid(log: $0) })
+    #expect(try armed.service.evaluate(now: fixedNow.addingTimeInterval(3601), monotonicNow: uptime(after: 3601))
+            == .revert(.ttlExpired))
+    #expect(!armed.log.calls.contains("lid.sleep"))
+}
+
+@Test func aRestoreThatMacOSRefusesAsksForSleepOnlyOnceItWorks() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    armed.power.refusesRestore.current = true
+    #expect(throws: PowerControlError.self) {
+        try armed.service.evaluate(now: fixedNow.addingTimeInterval(3601), monotonicNow: uptime(after: 3601))
+    }
+    #expect(!armed.log.calls.contains("lid.sleep"))
+    armed.power.refusesRestore.current = false
+    _ = try armed.service.evaluate(now: fixedNow.addingTimeInterval(3606), monotonicNow: uptime(after: 3606))
+    #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+}
+
+@Test func aSleepThatMacOSRefusesLeavesTheHoldEnded() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600),
+                                      lid: { ShutLid(log: $0, refuses: true) })
+    #expect(try armed.service.evaluate(now: fixedNow.addingTimeInterval(3601), monotonicNow: uptime(after: 3601))
+            == .revert(.ttlExpired))
+    #expect(try armed.store.load() == nil)
+    #expect(!armed.power.state.current)
+    #expect(armed.log.calls.contains("watchdog.uninstall"))
+    #expect(armed.notifier.posted.contains {
+        $0.hasPrefix("sleep is on again and the lid is shut, but macOS refused to sleep: ")
+    })
+}
+
+/// The hold is over as soon as sleep is on again, also when its record cannot be removed.
+@Test func aRecordThatStaysOnDiskSendsAClosedMacToSleepOnce() throws {
+    let root = try makeScratchRoot()
+    let journal = root.appending(path: "state/probe-journal.json").path
+    defer {
+        try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: journal)
+        try? FileManager.default.removeItem(at: root)
+    }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: journal)
+    for later in [3601, 3606] as [TimeInterval] {
+        #expect(throws: (any Error).self) {
+            try armed.service.evaluate(now: fixedNow.addingTimeInterval(later), monotonicNow: uptime(after: later))
+        }
+    }
+    #expect(try armed.store.load() != nil)
+    #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+}
+
+/// The three ends without a record that can be trusted: it cannot be read, its folder is open to
+/// others, and it is gone.
+@Test func anEndWithoutARecordSendsAClosedMacToSleepToo() throws {
+    let refused = try UnsafePathHold(lidIsShut: true)
+    defer { try? FileManager.default.removeItem(at: refused.root) }
+    try Data("{".utf8).write(to: refused.url)
+    #expect(try refused.tick() == .revert(.journalRefused))
+    #expect(refused.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+
+    let unsafe = try UnsafePathHold(lidIsShut: true)
+    defer { try? FileManager.default.removeItem(at: unsafe.root) }
+    try unsafe.openDirectory()
+    #expect(try unsafe.tick() == .revert(.journalRefused))
+    #expect(throws: JournalRefusal.self) { try unsafe.tick(10) }
+    #expect(unsafe.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+
+    let lost = try UnsafePathHold(priorValue: false, lidIsShut: true)
+    defer { try? FileManager.default.removeItem(at: lost.root) }
+    #expect(try lost.tick() == .hold)
+    try lost.store.clear()
+    #expect(try lost.tick(10) == .revert(.journalLost))
+    #expect(lost.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+}
+
+/// A file that nobody can read is no hold where the Mac sleeps normally.
+@Test func aRefusedRecordOverAMacThatSleepsNormallyAsksForNoSleep() throws {
+    let hold = try UnsafePathHold(lidIsShut: true)
+    defer { try? FileManager.default.removeItem(at: hold.root) }
+    try Data("{".utf8).write(to: hold.url)
+    hold.power.state.current = false
+    #expect(try hold.tick() == .revert(.journalRefused))
+    #expect(!hold.log.calls.contains("lid.sleep"))
+}
+
+@Test func whoeverEndsAHoldHearsTheAnswerBeforeTheMacSleeps() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    #expect(try armed.service.revertNow { armed.log.record("answer(\($0))") })
+    #expect(armed.log.calls.suffix(2) == ["answer(true)", "lid.sleep"])
+
+    #expect(try !armed.service.revertNow { armed.log.record("answer(\($0))") })
+    #expect(armed.log.calls.last == "answer(false)")
+    #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+
+    // The same without the lock.
+    let unsafe = try UnsafePathHold(lidIsShut: true)
+    defer { try? FileManager.default.removeItem(at: unsafe.root) }
+    try unsafe.openDirectory()
+    #expect(try unsafe.service.revertNow { unsafe.log.record("answer(\($0))") })
+    #expect(unsafe.log.calls.suffix(2) == ["answer(true)", "lid.sleep"])
+}
+
+/// The tests stop at the seam, so this reads what stands behind it in the program.
+@Test func theProgramAsksTheRealLidAndPrintsItsAnswerFirst() throws {
+    let source = try probeMainSource()
+    // Both watchdogs: the one of the terminal, and the one of the registered helper.
+    #expect(source.components(separatedBy: "environment: SystemWatchdogEnvironment(),").count == 3)
+    #expect(source.components(separatedBy: "lid: ShutLidSleeper())").count == 3)
+    #expect(source.contains(#"revertNow { print($0 ? "reverted" : "nothing was armed") }"#))
 }
 
 // MARK: - §8.2 acceptance: the armer is SIGKILLed
@@ -3138,7 +3325,7 @@ private func buildArmer() throws -> String {
         power: power,
         supervisor: RecordingSupervisor(log: log),
         notifier: notifier,
-        environment: FakeEnvironment(),
+        environment: FakeEnvironment(), lid: OpenLid(),
         // The staged record names `fixedBootSession`, so the daemon has to be
         // running in it. Left at the production default this would read the
         // host's real `kern.bootsessionuuid`, judge the staged journal a

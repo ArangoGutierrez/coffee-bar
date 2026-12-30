@@ -57,7 +57,8 @@ public struct SystemMachine: MachineReading {
 
     public func sleepDisabled() -> Bool? { Self.powerSetting("SleepDisabled") }
 
-    private static func powerSetting(_ name: String) -> Bool? {
+    @Sendable
+    static func powerSetting(_ name: String) -> Bool? {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return nil }
         defer { IOObjectRelease(root) }
