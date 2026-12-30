@@ -621,6 +621,16 @@ policy:
   a privileged process is a bound this document could not state, so the hold
   stays bounded and the bound became yours to choose: Settings, under Lid closed,
   offers lengths up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
+- **At the end of a hold this process may ask macOS to sleep, and that is all it does
+  beside the setting.** Once it has switched sleep on again, and only if the lid is
+  shut and macOS would sleep the Mac if it closed now, it calls `IOPMSleepSystem`
+  once. macOS looks at the lid only when it closes, so without this a closed Mac that
+  another app keeps awake runs on until its battery is empty. The app makes the same
+  call without root. No verb, message or argument asks for sleep itself: whoever may
+  send `revert` can send a closed Mac to sleep by ending its hold, and in no other way.
+  When sleep was switched off before the hold, when macOS refuses the restore, and when
+  an `arm` fails, nothing is asked. `whateverEndsAHoldSendsAClosedMacToSleep` pins the
+  request and `anEndThatDoesNotAllowSleepAgainAsksForNone` its limit.
 - **On the command route, the length you choose never reaches this process.** With
   the button it does, over the XPC channel and clamped there, as said above. Without
   a signed build, coffee-bar renders it

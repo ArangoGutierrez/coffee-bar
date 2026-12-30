@@ -613,6 +613,11 @@ up, at the battery floor, and when the Mac gets too hot. The panel says for a da
 that it ended, unless coffee-bar was closed at that time or since. It gives the
 cause only when coffee-bar ended the hold itself: the helper reports none.
 
+**If the lid is shut when it ends, the Mac goes to sleep at once**, whatever ended it.
+That is so while an agent works, while another app keeps the Mac awake, and after
+coffee-bar has quit. With an external display and the charger the Mac stays awake, as it
+does when you close the lid there.
+
 ### On an unsigned build
 
 **Also with the disk images of v0.3.0 and v0.3.1.** They have the button, and their app
@@ -860,6 +865,8 @@ nothing about what it was, so macOS asks you for no permission.
 **Sleep at the floor** in Settings, under **Power**, turns this off.
 The floor then only releases what coffee-bar holds. In 0.3.1 it did no more than
 that, so look at your number when you update: an idle Mac now goes to sleep there.
+A closed Mac whose lid-closed mode ends at the floor sleeps at once, whatever this
+switch says.
 
 macOS can refuse sleep; the panel reports the failure and Coffee Bar tries
 again. When the battery cannot be read, the last good reading counts for up to a

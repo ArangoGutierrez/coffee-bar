@@ -120,6 +120,11 @@ want that.
   window now asks the Mac when it hears no answer, no button waits for ever for a
   helper that does not start, and the build of an image stops when that identifier is
   wrong.
+- **A closed Mac stayed awake after lid-closed mode had ended.** macOS looks at the lid
+  only when it closes, so a Mac that another app kept awake ran on until somebody
+  opened it. Now the Mac goes to sleep at once when the mode ends and the lid is shut,
+  also while an agent works, and also when coffee-bar has quit. With an external
+  display on power it stays awake.
 - A second copy of coffee-bar can no longer take the socket from one that is only
   busy. A socket that stops while the app runs is opened again.
 - When coffee-bar cannot trust its record of a lid-closed hold, it keeps the record

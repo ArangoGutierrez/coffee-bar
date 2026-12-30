@@ -146,7 +146,9 @@ much time is left. **Start again** ends the hold and starts a new one for the ti
 is set in Settings.
 `coffeebar status` says whether closing the lid puts the Mac to sleep, however the
 mode was armed. Off does not end the mode:
-**End** beside the time does, or the probe's `revert`.
+**End** beside the time does, or the probe's `revert`. If the lid is shut when the mode
+ends, the Mac goes to sleep at once, unless an external display is on and the charger is
+connected.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
 

@@ -248,7 +248,8 @@ A key press or a pointer move cancels that. The window then stays for 10 seconds
 its button puts the sleep off for 15 minutes. Off leaves the Mac alone, unless the floor has just
 ended an On or a 30-minute hold that you started from Off. <strong>Sleep
 at the floor</strong> in Settings, under Power, turns that sleep off in every position. macOS can refuse, and then the panel says so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
-helper is installed.</p>
+helper is installed. If the lid is shut then, the Mac sleeps at once, without the 5 minutes and the
+countdown.</p>
 
 <p>At or below is exact. The decision suppresses the hold when the charge is
 less than or equal to the floor, so at the floor itself coffee-bar does not
@@ -383,6 +384,13 @@ rather than by the number above. If you set a higher battery floor, coffee-bar a
 its helper to end the hold there. The command route has no such helper, so there it
 is 15% whatever you set. On mains power there is no charge to protect, and a short
 hold there only ended the long unattended run this mode exists for.</p>
+
+<p><strong>If the lid is shut when a hold ends, the Mac goes to sleep at once.</strong> macOS
+looks at the lid only when it closes. So a closed Mac whose hold was over ran on for as
+long as another app kept it awake. Now whatever ended the hold also asks macOS to sleep: the
+helper, or the watchdog of the command route. It does so while an agent works, and also when coffee-bar
+has quit. With an external display and the charger the Mac stays awake, as it does when
+you close the lid there.</p>
 
 <p>The display is forced off rather than left to sleep on its own. A closed lid
 over a lit panel is heat with nowhere to go, and it burns the battery this whole
