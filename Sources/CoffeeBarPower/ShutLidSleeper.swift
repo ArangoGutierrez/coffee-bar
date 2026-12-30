@@ -41,8 +41,10 @@ public struct ShutLidSleeper: ShutLidSleeping {
             guard registry("SleepDisabled") == true else { break }
             Thread.sleep(forTimeInterval: pause)
         }
-        // With the power unknown, a display in use counts as it does on external power.
-        guard SystemMachine.lidCausesSleep(onExternalPower: source() != .battery, registry) == true
+        // Read again: somebody may have opened the lid meanwhile. With the power unknown, a
+        // display in use counts as it does on external power.
+        guard registry("AppleClamshellState") == true,
+              SystemMachine.lidCausesSleep(onExternalPower: source() != .battery, registry) == true
         else { return false }
         try request()
         return true

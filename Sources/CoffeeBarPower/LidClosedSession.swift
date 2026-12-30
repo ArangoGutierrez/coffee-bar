@@ -417,9 +417,15 @@ public struct WatchdogService: Sendable {
     private final class SeenHold: @unchecked Sendable {
         private let lock = NSLock()
         private var held: JournalRecord?
+        private var restoring = false
         var record: JournalRecord? {
             get { lock.withLock { held } }
-            set { lock.withLock { held = newValue } }
+            set { lock.withLock { held = newValue; if newValue == nil { restoring = false } } }
+        }
+        /// Whether a restore of this hold failed. It can have worked all the same.
+        var isRestoring: Bool {
+            get { lock.withLock { restoring } }
+            set { lock.withLock { restoring = newValue } }
         }
     }
 
@@ -617,17 +623,19 @@ public struct WatchdogService: Sendable {
     /// Returns whether anything was armed. `answer` hears it before a closed Mac is asked
     /// to sleep, so that the caller is not left without one until the lid is open again.
     @discardableResult
-    public func revertNow(answer: (Bool) -> Void = { _ in }) throws -> Bool {
+    public func revertNow(answer: (Result<Bool, any Error>) -> Void = { _ in }) throws -> Bool {
         var hasEnded = false
-        defer { if hasEnded { sleepUnderAShutLid() } }
-        let undone = try locked { try revertLocked { hasEnded = true } } orUnsafe: { refusal in
-            // Nothing is left to end, whatever became of the path.
-            if (try? power.isEnabled()) == false { return false }
-            try restoreWithoutLock(after: refusal) { hasEnded = true }
-            return true
+        let undone = Result {
+            try locked { try revertLocked { hasEnded = true } } orUnsafe: { refusal in
+                // Nothing is left to end, whatever became of the path.
+                if (try? power.isEnabled()) == false { return false }
+                try restoreWithoutLock(after: refusal) { hasEnded = true }
+                return true
+            }
         }
         answer(undone)
-        return undone
+        if hasEnded { sleepUnderAShutLid() }
+        return try undone.get()
     }
 
     /// The only way in which a hold that is over puts the setting back. `onEnd` runs when
@@ -635,9 +643,10 @@ public struct WatchdogService: Sendable {
     /// ended, one over a setting that was off before it, and a restore that macOS refused
     /// have not let this Mac sleep.
     private func restore(to value: Bool, onEnd: () -> Void) throws {
-        let wasOff = (try? power.isEnabled()) == true
+        let endsHold = !value && ((try? power.isEnabled()) == true || seen.isRestoring)
+        seen.isRestoring = endsHold
         try power.set(value)
-        if wasOff && !value { onEnd() }
+        if endsHold { onEnd() }
     }
 
     /// Asks once for each hold that ends. A refusal changes nothing about the end of it.

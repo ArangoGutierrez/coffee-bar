@@ -3074,6 +3074,24 @@ func anEndThatDoesNotAllowSleepAgainAsksForNone(priorValue: Bool, isOff: Bool) t
     #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
 }
 
+/// Named bug this catches: `pmset` switched sleep on and answered too late. The next look found
+/// it on, took the hold for one that somebody else had ended, and the closed Mac stayed awake.
+@Test func aRestoreThatWorkedWithoutAnAnswerSendsAClosedMacToSleepToo() throws {
+    let root = try makeScratchRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    armed.power.refusesRestore.current = true
+    #expect(throws: PowerControlError.self) {
+        try armed.service.evaluate(now: fixedNow.addingTimeInterval(3601), monotonicNow: uptime(after: 3601))
+    }
+    armed.power.refusesRestore.current = false
+    armed.power.state.current = false
+    for later in [3606, 3611] as [TimeInterval] {
+        _ = try armed.service.evaluate(now: fixedNow.addingTimeInterval(later), monotonicNow: uptime(after: later))
+    }
+    #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
+}
+
 @Test func aSleepThatMacOSRefusesLeavesTheHoldEnded() throws {
     let root = try makeScratchRoot()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -3146,10 +3164,13 @@ func anEndThatDoesNotAllowSleepAgainAsksForNone(priorValue: Bool, isOff: Bool) t
     let root = try makeScratchRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let armed = try makeArmedWatchdog(root: root, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
-    #expect(try armed.service.revertNow { armed.log.record("answer(\($0))") })
+    func answer(_ log: CallLog) -> (Result<Bool, any Error>) -> Void {
+        { result in log.record("answer(\((try? result.get()).map(String.init) ?? "error"))") }
+    }
+    #expect(try armed.service.revertNow(answer: answer(armed.log)))
     #expect(armed.log.calls.suffix(2) == ["answer(true)", "lid.sleep"])
 
-    #expect(try !armed.service.revertNow { armed.log.record("answer(\($0))") })
+    #expect(try !armed.service.revertNow(answer: answer(armed.log)))
     #expect(armed.log.calls.last == "answer(false)")
     #expect(armed.log.calls.filter { $0 == "lid.sleep" }.count == 1)
 
@@ -3157,8 +3178,20 @@ func anEndThatDoesNotAllowSleepAgainAsksForNone(priorValue: Bool, isOff: Bool) t
     let unsafe = try UnsafePathHold(lidIsShut: true)
     defer { try? FileManager.default.removeItem(at: unsafe.root) }
     try unsafe.openDirectory()
-    #expect(try unsafe.service.revertNow { unsafe.log.record("answer(\($0))") })
+    #expect(try unsafe.service.revertNow(answer: answer(unsafe.log)))
     #expect(unsafe.log.calls.suffix(2) == ["answer(true)", "lid.sleep"])
+
+    // And when the hold is over but its record stays.
+    let stuck = try makeScratchRoot()
+    let journal = stuck.appending(path: "state/probe-journal.json").path
+    defer {
+        try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: journal)
+        try? FileManager.default.removeItem(at: stuck)
+    }
+    let kept = try makeArmedWatchdog(root: stuck, record: armedRecord(ttlSeconds: 3600), lid: { ShutLid(log: $0) })
+    try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: journal)
+    #expect(throws: (any Error).self) { try kept.service.revertNow(answer: answer(kept.log)) }
+    #expect(kept.log.calls.suffix(2) == ["answer(error)", "lid.sleep"])
 }
 
 /// The tests stop at the seam, so this reads what stands behind it in the program.
@@ -3167,7 +3200,7 @@ func anEndThatDoesNotAllowSleepAgainAsksForNone(priorValue: Bool, isOff: Bool) t
     // Both watchdogs: the one of the terminal, and the one of the registered helper.
     #expect(source.components(separatedBy: "environment: SystemWatchdogEnvironment(),").count == 3)
     #expect(source.components(separatedBy: "lid: ShutLidSleeper())").count == 3)
-    #expect(source.contains(#"revertNow { print($0 ? "reverted" : "nothing was armed") }"#))
+    #expect(source.contains(#"if case .success(let undone) = $0 { print(undone ? "reverted" : "nothing was armed") }"#))
 }
 
 // MARK: - §8.2 acceptance: the armer is SIGKILLed

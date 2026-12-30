@@ -242,7 +242,9 @@ case .report:
 
 case .revert:
     do {
-        try makeWatchdogService().revertNow { print($0 ? "reverted" : "nothing was armed") }
+        try makeWatchdogService().revertNow {
+            if case .success(let undone) = $0 { print(undone ? "reverted" : "nothing was armed") }
+        }
     } catch {
         fail("could not revert: \(error)", code: 70)
     }

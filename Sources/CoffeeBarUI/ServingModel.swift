@@ -2556,6 +2556,9 @@ public final class ServingModel {
         }
     }
 
+    /// When the helper last said that it ended a hold for the user.
+    private var userEndedLidHoldAt: TimeInterval?
+
     /// `revert`, asked by the user. What they end is no news to them, also while the
     /// answer is on its way.
     private func endingLidHold(_ revert: () async -> HelperRevertOutcome) async -> HelperRevertOutcome {
@@ -2564,7 +2567,10 @@ public final class ServingModel {
         let outcome = await revert()
         // A line that came meanwhile is news all the same.
         if lidHoldEnded == line { lidHoldDeadline = deadline }
-        if case .reverted = outcome { forgetLidHold() }
+        if case .reverted(let wasArmed) = outcome {
+            if wasArmed { userEndedLidHoldAt = monotonicNow() }
+            forgetLidHold()
+        }
         return outcome
     }
 
@@ -2729,11 +2735,10 @@ public final class ServingModel {
         }
 
         var noAnswer: String?
-        var hasEndedHold = false
         switch await endingLidHold({ await removal.revert() }) {
         case .refused(let reason): return .refused(Self.revertRefusedRefusal(reason))
         case .unanswered(let reason): noAnswer = reason
-        case .reverted(let wasArmed): hasEndedHold = wasArmed
+        case .reverted: break
         }
 
         do {
@@ -2751,7 +2756,9 @@ public final class ServingModel {
         }
         // The hold is over, also when the helper did not answer.
         forgetLidHold()
-        if hasEndedHold { await helperFinish() }
+        if let end = userEndedLidHoldAt, monotonicNow() - end < LidClosedHelperService.restartGrace + 1 {
+            await helperFinish()
+        }
 
         do {
             try await removal.unregisterHelper()

@@ -613,10 +613,11 @@ up, at the battery floor, and when the Mac gets too hot. The panel says for a da
 that it ended, unless coffee-bar was closed at that time or since. It gives the
 cause only when coffee-bar ended the hold itself: the helper reports none.
 
-**If the lid is shut when it ends, the Mac goes to sleep at once**, whatever ended it.
+**If the lid is shut when it ends, the Mac goes to sleep at once**, also after **End**.
 That is so while an agent works, while another app keeps the Mac awake, and after
 coffee-bar has quit. With an external display and the charger the Mac stays awake, as it
-does when you close the lid there.
+does when you close the lid there. A closed Mac also stays awake if you end the mode
+yourself with `sudo pmset -a disablesleep 0` while another app keeps it awake.
 
 ### On an unsigned build
 

@@ -133,12 +133,14 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
     private let revertRefusal: String?
     private let noAnswer: String?
     private let unregisterFails: Bool
-    private let wasArmed: Bool
+    private var wasArmed: Bool
+    private let armedOnce: Bool
     private var active: Bool
 
     init(log: RemovalLog,
          active: Bool,
          wasArmed: Bool = true,
+         armedOnce: Bool = false,
          revertRefusal: String? = nil,
          noAnswer: String? = nil,
          unregisterFails: Bool = false) {
@@ -148,6 +150,7 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
         self.noAnswer = noAnswer
         self.unregisterFails = unregisterFails
         self.wasArmed = wasArmed
+        self.armedOnce = armedOnce
     }
 
     /// Deliberately UNLOGGED. The model is entitled to ask this as often as it
@@ -162,7 +165,10 @@ private final class FakeHelper: RegisteredHelperReporting, HelperRemovalControll
         log.record("revert")
         if let revertRefusal { return .refused(revertRefusal) }
         if let noAnswer { return .unanswered(noAnswer) }
-        return .reverted(wasArmed: wasArmed)
+        return lock.withLock {
+            defer { if armedOnce { wasArmed = false } }
+            return .reverted(wasArmed: wasArmed)
+        }
     }
 
     func unregisterHelper() throws {
@@ -322,6 +328,29 @@ func aHelperThatEndedAHoldRunsOnForAMoment(wasArmed: Bool) async {
     model.helperFinish = { log.record("wait") }
     #expect(await model.removeRegisteredHelper() == .removed)
     #expect(log.recorded == ["revert", "read SleepDisabled"] + (wasArmed ? ["wait"] : []) + ["unregister"])
+}
+
+/// Named bug this catches: **End**, and **Remove the helper** right after it. The second one had
+/// nothing left to end, so it did not wait, and the request of the first was lost.
+@MainActor
+@Test func aRemovalRightAfterTheEndWaitsToo() async {
+    let log = RemovalLog()
+    let helper = FakeHelper(log: log, active: true, armedOnce: true)
+    let model = modelForRemoval(log: log, helper: helper, sleepDisabled: false)
+    model.helperFinish = { log.record("wait") }
+    _ = await model.endLidHold()
+    #expect(await model.removeRegisteredHelper() == .removed)
+    #expect(log.recorded.suffix(2) == ["wait", "unregister"], "\(log.recorded)")
+}
+
+/// The helper waits for `restartGrace` before it asks, and it has to be there until then.
+@MainActor
+@Test func theWaitForTheHelperIsLongerThanItsOwn() async {
+    let log = RemovalLog()
+    let model = ServingModel(holder: LoggingHolder(log: log), reader: FakeReader(), health: fixtureHealth(),
+                             settings: FakeSettings())
+    let waited = await ContinuousClock().measure { await model.helperFinish() }
+    #expect(waited > .seconds(LidClosedHelperService.restartGrace + 0.5), "\(waited)")
 }
 
 @MainActor

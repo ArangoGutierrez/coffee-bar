@@ -628,8 +628,9 @@ policy:
   another app keeps awake runs on until its battery is empty. The app makes the same
   call without root. No verb, message or argument asks for sleep itself: whoever may
   send `revert` can send a closed Mac to sleep by ending its hold, and in no other way.
-  When sleep was switched off before the hold, when macOS refuses the restore, and when
-  an `arm` fails, nothing is asked. `whateverEndsAHoldSendsAClosedMacToSleep` pins the
+  Nothing is asked when a record that can be trusted says that sleep was switched off
+  before the hold, while macOS refuses the restore, when somebody else had switched
+  sleep on already, and when an `arm` that failed put sleep back itself. `whateverEndsAHoldSendsAClosedMacToSleep` pins the
   request and `anEndThatDoesNotAllowSleepAgainAsksForNone` its limit.
 - **On the command route, the length you choose never reaches this process.** With
   the button it does, over the XPC channel and clamped there, as said above. Without

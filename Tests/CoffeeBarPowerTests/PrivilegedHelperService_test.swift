@@ -202,6 +202,18 @@ private final class ShutLid: ShutLidSleeping, @unchecked Sendable {
     #expect(lid.answered == [true])
 }
 
+/// Named bug this catches: the helper kept a failed end to itself, and the window waited for an
+/// answer that never came.
+@Test func anEndThatFailsIsAnsweredToo() throws {
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), power: OneWayPower(),
+                                  notifier: CapturingNotifier())
+    #expect(armAndWait(service, seconds: 60) == (60, nil))
+    let box = ReplyBox()
+    service.revert { box.record($0 ? 1 : 0, $1) }
+    #expect(box.value.granted == 0)
+    #expect(box.value.error?.contains("modelled") == true, "\(box.value)")
+}
+
 /// "Start again" ends the old hold and arms the new one in two calls, and a lid can be shut then:
 /// the window is on an external display, and the Mac runs on its battery.
 @Test(arguments: [true, false])
@@ -222,13 +234,14 @@ func aHoldThatStartsAgainKeepsAClosedMacAwake(startsAgain: Bool) throws {
 
 @Test func theAppHasAMomentToStartAgain() throws {
     let lid = ShutLid()
-    let service = try makeService(supervisor: RegisteredJobSupervisor(), lid: lid, pause: 0.2,
-                                  notifier: CapturingNotifier())
+    let service = try makeService(supervisor: RegisteredJobSupervisor(), lid: lid,
+                                  pause: LidClosedHelperService.restartGrace, notifier: CapturingNotifier())
     let answered = Box<Date?>(nil)
     #expect(armAndWait(service, seconds: 60) == (60, nil))
     service.revert { _, _ in answered.value = Date() }
     let wait = try #require(lid.askedAt).timeIntervalSince(try #require(answered.value))
-    #expect(wait >= 0.19, "\(wait) s")
+    // Two calls over XPC, each with a read of the setting that forks `pmset`.
+    #expect(wait >= 2, "\(wait) s")
 }
 
 private final class Box<Value>: @unchecked Sendable {

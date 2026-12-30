@@ -100,13 +100,12 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
     }
 
     public func revert(reply: @escaping @Sendable (Bool, String?) -> Void) {
-        do {
-            try watchdog.revertNow {
-                reply($0, nil)
-                Thread.sleep(forTimeInterval: pause)
+        _ = try? watchdog.revertNow {
+            switch $0 {
+            case .success(let ended): reply(ended, nil)
+            case .failure(let error): reply(false, "\(error)")
             }
-        } catch {
-            reply(false, "\(error)")
+            Thread.sleep(forTimeInterval: pause)
         }
     }
 

@@ -12,20 +12,23 @@ private final class Kernel: @unchecked Sendable {
     private var settings: [String: Bool]
     /// How many more times the kernel says that sleep is off, before it has heard of the change.
     private var late: Int
+    private let opensMeanwhile: Bool
     private var asked = 0
     var requests: Int { lock.withLock { asked } }
 
-    init(shut: Bool?, causes: Bool? = true, desktop: Bool = false, late: Int = 0) {
+    init(shut: Bool?, causes: Bool? = true, desktop: Bool = false, late: Int = 0, opensMeanwhile: Bool = false) {
         settings = ["DesktopMode": desktop]
         settings["AppleClamshellState"] = shut
         settings["AppleClamshellCausesSleep"] = causes
         self.late = late
+        self.opensMeanwhile = opensMeanwhile
     }
 
     func read(_ name: String) -> Bool? {
         lock.withLock {
             guard name == "SleepDisabled" else { return settings[name] }
             late -= 1
+            if opensMeanwhile { settings["AppleClamshellState"] = false }
             return late >= 0
         }
     }
@@ -69,6 +72,14 @@ func onlyAShutLidThatPutsTheMacToSleepAsksForSleep(shut: Bool?, causes: Bool?, d
     let never = Kernel(shut: true, late: .max)
     #expect(try !never.sleeper(.battery).sleepIfShut())
     #expect(never.requests == 0)
+}
+
+/// Named bug this catches: somebody opened the lid in that moment, and the Mac went to sleep
+/// before their eyes.
+@Test func aLidThatOpensMeanwhileAsksForNoSleep() throws {
+    let kernel = Kernel(shut: true, late: 3, opensMeanwhile: true)
+    #expect(try !kernel.sleeper(.battery).sleepIfShut())
+    #expect(kernel.requests == 0)
 }
 
 @Test func aRefusalOfMacOSReachesTheCaller() {
