@@ -85,8 +85,7 @@ private let settings: [Wiring] = [
         ("case .general: GeneralPage(model: model)", ["switch model.settingsPage"]),
         ("case .agents: AgentsPage(model: model)", ["switch model.settingsPage"]),
         ("case .byHand: AgentsByHandPage(model: model)", ["switch model.settingsPage"]),
-        ("case .power: PowerPage(model: model)", ["switch model.settingsPage"]),
-        ("case .lidClosed: LidClosedPage(model: model, availability: availability)", ["switch model.settingsPage"]),
+        ("case .power: PowerPage(model: model, availability: availability)", ["switch model.settingsPage"]),
         ("case .makeRoom: MakeRoomPage(model: model)", ["switch model.settingsPage"]),
         ("TokensPage(tap: tokens)", ["switch model.settingsPage", "if let tokens = model.tokens"]),
     ]),
@@ -152,10 +151,14 @@ private let settings: [Wiring] = [
             + "Text(ServingModel.displayLabel(for: true)).tag(true)", []),
         ("FloorSlider(model: model)", []),
         ("Toggle(isOn: $model.sleepsAtFloor) { Text(SettingText.floorSleep) Text(SettingText.floorSleepNote) }", []),
-        ("SettingsForm(more: [ServingModel.floorSleepNote, ServingModel.powerScopeNote])", []),
+        // The floor ends lid-closed mode, so both are here, each under its name.
+        ("Section(SettingText.lidClosed) { LidClosedRows(model: model, availability: availability, probe: probe) }", []),
+        ("Section(SettingText.batteryAndScreen) { ", []),
+        ("probe = ServingModel.probePath(besideExecutable: Bundle.main.executableURL)", []),
+        ("SettingsForm(more: [model.lidClosedSummary(probeAt: probe, holdingFor: model.holdInForce, "
+            + "availability: availability), ServingModel.floorSleepNote, ServingModel.powerScopeNote]", []),
     ]),
-    Wiring("LidClosedPage: View", "LidClosedPage.swift", [
-        ("Section { status }", []),
+    Wiring("LidClosedRows: View", "LidClosedRows.swift", [
         ("model.lidBlock(availability, probeAt: probe)", []),
         ("Text(block.headline)", []),
         ("ProgressView().controlSize(.small)", ["if model.helperIsBusy"]),
@@ -183,9 +186,6 @@ private let settings: [Wiring] = [
         ("Button(ServingModel.removeHelperLabel) { Task { await model.askHelper { "
             + "await model.removeRegisteredHelper().statusLine } } } .disabled(model.helperIsBusy)",
          ["if model.registeredHelperIsActive"]),
-        ("probe = ServingModel.probePath(besideExecutable: Bundle.main.executableURL)", []),
-        ("model.lidClosedSummary(probeAt: probe, holdingFor: model.holdInForce, availability: availability)", []),
-        ("ServingModel.powerScopeNote", []),
     ]),
     Wiring("MakeRoomPage: View", "MakeRoomPage.swift", [
         ("Toggle(isOn: $model.quietEverythingElse) { "
@@ -329,15 +329,15 @@ private func everyPartIsDrawnAndDoesWhatItSays(wiring: Wiring) throws {
         "$model.holdDisplayAwake": ["PowerPage.swift"],
         "$model.sleepsAtFloor": ["PowerPage.swift"],
         "FloorSlider(model: model)": ["PowerPage.swift"],
-        "model.lidClosedHoldSeconds = ": ["LidClosedPage.swift"],
+        "model.lidClosedHoldSeconds = ": ["LidClosedRows.swift"],
         "$model.quietEverythingElse": ["MakeRoomPage.swift"],
         "$model.launchAtLogin": ["GeneralPage.swift"],
         "tap.setOn(": ["TokensPage.swift"],
         // Arming asks for root, so it is where the explanation is. The panel can only go on
         // with what somebody armed there, or end it.
-        "await model.startLidHold": ["LidClosedPage.swift"],
-        "await model.removeRegisteredHelper": ["LidClosedPage.swift"],
-        "\(realClient).arm(": ["LidClosedPage.swift", "LidHoldView.swift"],
+        "await model.startLidHold": ["LidClosedRows.swift"],
+        "await model.removeRegisteredHelper": ["LidClosedRows.swift"],
+        "\(realClient).arm(": ["LidClosedRows.swift", "LidHoldView.swift"],
     ]
     for (setting, files) in places {
         #expect(try CoffeeBarUITests.files(naming: setting) == files, "\(setting)")

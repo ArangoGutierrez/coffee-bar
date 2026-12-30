@@ -1120,7 +1120,7 @@ func codeContains(_ phrase: String, inSwiftUnder directory: URL) -> Bool {
 /// `[Pp]anel` ahead of `[Mm]enu bar panel`, a claim would be read by its shorter name.
 ///
 /// The settings window has a noun for each page and none for itself, because "in Settings"
-/// alone leaves a reader to search six pages. A bare `[Ss]ettings` is absent for another
+/// alone leaves a reader to search five pages. A bare `[Ss]ettings` is absent for another
 /// reason too: every page here says "settings file" about `~/.claude/settings.json`, which
 /// is not a surface of this app at all. `everyPageOfSettingsHasItsNoun` holds the titles
 /// against the app.
@@ -1131,7 +1131,6 @@ private let surfaceNouns: [(noun: String, viewType: String)] = [
     (settingsNoun("General"), "GeneralPage"),
     (settingsNoun("Agents"), "AgentsPage"),
     (settingsNoun("Power"), "PowerPage"),
-    (settingsNoun("Lid closed"), "LidClosedPage"),
     (settingsNoun("Make room"), "MakeRoomPage"),
     (settingsNoun("Tokens"), "TokensPage"),
 ]
@@ -1390,7 +1389,7 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
 }
 
 /// The nouns for the settings window are the titles of its pages, and each stands for the
-/// view that the window shows under it. A page with a new title, or a seventh one, is a page
+/// view that the window shows under it. A page with a new title, or a sixth one, is a page
 /// whose claims nothing reads.
 @Test func everyPageOfSettingsHasItsNoun() throws {
     let ui = repoRoot().appending(path: "Sources/CoffeeBarUI")
@@ -1400,7 +1399,7 @@ func everyControlLocatedInADocumentRendersOnThatSurface(_ name: String) throws {
         try String(contentsOf: ui.appending(path: "SettingsView.swift"), encoding: .utf8))
     let titles = try #require(braceBlock(after: "var title: String", in: pages)).block
     let named = try matches("case \\.([a-zA-Z]+): \"([^\"]+)\"", in: titles, options: [])
-    #expect(named.map { $0[2] } == ["General", "Agents", "Power", "Lid closed", "Make room", "Tokens"])
+    #expect(named.map { $0[2] } == ["General", "Agents", "Power", "Make room", "Tokens"])
 
     for page in named {
         let shown = try #require(try matches("case \\.\(page[1]):[^\\n]*?\\b([A-Z][A-Za-z]*Page)\\(",

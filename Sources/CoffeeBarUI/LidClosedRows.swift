@@ -4,31 +4,27 @@
 import AppKit
 import SwiftUI
 
-struct LidClosedPage: View {
+/// Lid-closed mode, on the page Power: the battery floor ends the mode, so whoever sets
+/// the one needs to see the other.
+struct LidClosedRows: View {
     let model: ServingModel
     let availability: HelperAvailability
-    private let probe = ServingModel.probePath(besideExecutable: Bundle.main.executableURL)
+    let probe: String
 
     var body: some View {
-        SettingsForm(more: [model.lidClosedSummary(probeAt: probe, holdingFor: model.holdInForce,
-                                                   availability: availability),
-                            ServingModel.powerScopeNote].compactMap { $0 }) {
-            Section { status }
-            Section {
-                Picker(selection: Binding(get: { model.holdInForce }, set: { model.lidClosedHoldSeconds = $0 })) {
-                    ForEach(model.holdChoices, id: \.self) { Text(ServingModel.holdLabel(for: $0)).tag($0) }
-                } label: {
-                    Text(SettingText.holdLength)
-                    Text(SettingText.holdLengthNote(availability))
+        status
+        Picker(selection: Binding(get: { model.holdInForce }, set: { model.lidClosedHoldSeconds = $0 })) {
+            ForEach(model.holdChoices, id: \.self) { Text(ServingModel.holdLabel(for: $0)).tag($0) }
+        } label: {
+            Text(SettingText.holdLength)
+            Text(SettingText.holdLengthNote(availability))
+        }
+        if model.registeredHelperIsActive {
+            SettingRow(name: SettingText.helper, note: SettingText.helperNote) {
+                Button(ServingModel.removeHelperLabel) {
+                    Task { await model.askHelper { await model.removeRegisteredHelper().statusLine } }
                 }
-                if model.registeredHelperIsActive {
-                    SettingRow(name: SettingText.helper, note: SettingText.helperNote) {
-                        Button(ServingModel.removeHelperLabel) {
-                            Task { await model.askHelper { await model.removeRegisteredHelper().statusLine } }
-                        }
-                        .disabled(model.helperIsBusy)
-                    }
-                }
+                .disabled(model.helperIsBusy)
             }
         }
     }

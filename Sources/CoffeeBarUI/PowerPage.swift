@@ -5,10 +5,18 @@ import SwiftUI
 
 struct PowerPage: View {
     @Bindable var model: ServingModel
+    let availability: HelperAvailability
+    private let probe = ServingModel.probePath(besideExecutable: Bundle.main.executableURL)
 
     var body: some View {
-        SettingsForm(more: [ServingModel.floorSleepNote, ServingModel.powerScopeNote]) {
-            Section {
+        SettingsForm(more: [model.lidClosedSummary(probeAt: probe, holdingFor: model.holdInForce,
+                                                   availability: availability),
+                            ServingModel.floorSleepNote, ServingModel.powerScopeNote].compactMap { $0 }) {
+            // First, because it is the one with something to do and with a time that runs out.
+            Section(SettingText.lidClosed) {
+                LidClosedRows(model: model, availability: availability, probe: probe)
+            }
+            Section(SettingText.batteryAndScreen) {
                 Picker(selection: $model.holdDisplayAwake) {
                     Text(ServingModel.displayLabel(for: false)).tag(false)
                     Text(ServingModel.displayLabel(for: true)).tag(true)

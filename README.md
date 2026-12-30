@@ -94,7 +94,7 @@ local activity bridge. A timed manual hold is available for other apps.
 It has no Dock icon and no main window. Look for the cup at the right end of the
 menu bar. Two windows open by themselves: Settings with the first steps at the first
 launch, and the countdown at the battery floor. The gear at the foot of the panel opens
-Settings, with six pages: General, Agents, Power, Lid closed, Make room and Tokens.
+Settings, with five pages: General, Agents, Power, Make room and Tokens.
 
 coffee-bar makes exactly one outbound request. At most once a day when it
 starts, and whenever you press Check now, it asks this project's site which
@@ -116,7 +116,7 @@ everywhere else. A Homebrew install has only the second, and that one asks for
 your password because `sudo` does.
 
 - **One button on a signed build.** The notarised DMG carries an
-  **Arm lid-closed mode** button in Settings, under Lid closed. coffee-bar
+  **Arm lid-closed mode** button in Settings, under Power. coffee-bar
   asks macOS to install a small privileged helper, and **macOS runs that helper,
   not coffee-bar.** The app process never elevates: it takes no credentials and
   runs no interpreter as root. In v0.3.0 and v0.3.1 the button says that it failed

@@ -3,10 +3,10 @@
 
 /// A page of the settings window.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, agents, byHand, power, lidClosed, makeRoom, tokens
+    case general, agents, byHand, power, makeRoom, tokens
 
     /// The groups of the sidebar, from the top.
-    static let sidebar: [[SettingsPage]] = [[.general, .agents], [.power, .lidClosed, .makeRoom], [.tokens]]
+    static let sidebar: [[SettingsPage]] = [[.general, .agents], [.power, .makeRoom], [.tokens]]
 
     /// The page itself, because the sidebar selects by it.
     public var id: Self { self }
@@ -20,7 +20,6 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .agents: "Agents"
         case .byHand: AgentText.byHand
         case .power: "Power"
-        case .lidClosed: "Lid closed"
         case .makeRoom: "Make room"
         case .tokens: "Tokens"
         }
@@ -32,7 +31,6 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .agents: "terminal"
         case .byHand: "doc.on.clipboard"
         case .power: "bolt"
-        case .lidClosed: "laptopcomputer"
         case .makeRoom: "square.stack.3d.up"
         case .tokens: "chart.bar"
         }
@@ -51,7 +49,7 @@ struct SidebarMark: Equatable {
 extension ServingModel {
     /// From the list that the panel shows, so the two cannot disagree.
     func mark(of page: SettingsPage) -> SidebarMark {
-        SidebarMark(left: page == .lidClosed ? lidHoldLeft?.short : nil,
+        SidebarMark(left: page == .power ? lidHoldLeft?.short : nil,
                     needsAttention: pagesWithNotice.contains { $0.inSidebar == page }
                         || (page == .general && newerVersion != nil))
     }

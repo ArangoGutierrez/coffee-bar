@@ -22,7 +22,7 @@ extension ServingModel {
         if cancelledServe != nil { add("refused", suppressionAdvisory) }
         add("lid", lidHoldEnded)
         add("sleep", sleepRequestError.map { "Sleep safety: \($0)" })
-        add("helper", staleHelperPanelAdvisory, .lidClosed)
+        add("helper", staleHelperPanelAdvisory, .power)
         add("listening", ingestAdvisory)
         for tool in AgentTool.hookTools where advises(tool) {
             guard let (line, page) = hookHealths[tool].flatMap({ agentNotice(tool, $0) }) else { continue }

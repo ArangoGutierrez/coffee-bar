@@ -19,6 +19,8 @@ enum SettingText {
 
     static let byHandNote = "Hook files, requests from agents, and a full token count."
 
+    static let lidClosed = "Lid closed"
+    static let batteryAndScreen = "Battery and screen"
     static let screen = "Screen while the Mac is kept awake"
     static let screenNote = "The Mac stays awake either way."
     static let floor = "Battery floor"

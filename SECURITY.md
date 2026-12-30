@@ -619,7 +619,7 @@ policy:
   This section used to say the model was *scheduled* to change, toward a hold
   that continued indefinitely on AC. It does not do that. An unbounded hold on
   a privileged process is a bound this document could not state, so the hold
-  stays bounded and the bound became yours to choose: Settings, under Lid closed,
+  stays bounded and the bound became yours to choose: Settings, under Power,
   offers lengths up to `JournalRecord.maxTTLSeconds`, which is 24 hours.
 - **At the end of a hold this process may ask macOS to sleep, and that is all it does
   beside the setting.** Once it has switched sleep on again, and only if the lid is

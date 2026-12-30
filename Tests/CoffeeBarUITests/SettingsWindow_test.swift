@@ -37,12 +37,12 @@ import Testing
 }
 
 @MainActor
-@Test func theTimeLeftStandsBesideLidClosed() async {
+@Test func theTimeLeftOfTheLidStandsBesidePower() async {
     let bench = WindowBench()
     await bench.arm(for: 14_400)
     bench.pass(3_600)
-    #expect(bench.model.mark(of: .lidClosed) == SidebarMark(left: "3 h", needsAttention: false))
-    #expect(bench.model.mark(of: .power).left == nil)
+    #expect(bench.model.mark(of: .power) == SidebarMark(left: "3 h", needsAttention: false))
+    #expect(SettingsPage.sidebar.joined().filter { bench.model.mark(of: $0).left != nil } == [.power])
 }
 
 // MARK: - The size of the window
@@ -162,14 +162,14 @@ enum Situation: String, CaseIterable {
 
     @Test func theWindowHasTheSidebarAndThePage() async throws {
         let bench = await Situation.signedWithAHold.bench()
-        bench.model.settingsPage = .lidClosed
+        bench.model.settingsPage = .power
         let size = SettingsView.defaultSize
         let drawing = try await Drawing(SettingsView(model: bench.model, availability: .registrable),
                                         width: size.width, height: size.height)
         // Named bug this catches: rows that are known by another value than the one that is
         // selected. Nothing is marked then, and a click opens nothing.
         let list = try #require(drawing.first(NSTableView.self))
-        #expect(list.numberOfRows >= 6)
+        #expect(list.numberOfRows >= 5)
         let marked = list.selectedRow
         #expect(marked >= 0, "the page that is open is not marked")
         bench.model.settingsPage = .general
@@ -177,7 +177,7 @@ enum Situation: String, CaseIterable {
         #expect(list.selectedRow < marked, "the mark does not follow the page")
         list.selectRowIndexes([marked], byExtendingSelection: false)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(bench.model.settingsPage == .lidClosed, "a click opens nothing")
+        #expect(bench.model.settingsPage == .power, "a click opens nothing")
         try drawing.close(savingAs: "window")
     }
 }

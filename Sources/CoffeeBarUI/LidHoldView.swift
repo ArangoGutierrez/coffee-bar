@@ -45,7 +45,7 @@ struct LidHoldSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(SettingsPage.lidClosed.title).font(.caption).bold()
+                Text(SettingText.lidClosed).font(.caption).bold()
                 Spacer()
                 if model.helperIsBusy { ProgressView().controlSize(.mini) }
             }

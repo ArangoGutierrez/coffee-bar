@@ -181,7 +181,7 @@ private let expectedAppLayerEntries = [
     "Sources/CoffeeBarUI/LeaseRows.swift",
     "Sources/CoffeeBarUI/LengthOfTime.swift",
     "Sources/CoffeeBarUI/LidBlock.swift",
-    "Sources/CoffeeBarUI/LidClosedPage.swift",
+    "Sources/CoffeeBarUI/LidClosedRows.swift",
     "Sources/CoffeeBarUI/LidHoldView.swift",
     "Sources/CoffeeBarUI/ListedAppsView.swift",
     "Sources/CoffeeBarUI/MakeRoom.swift",

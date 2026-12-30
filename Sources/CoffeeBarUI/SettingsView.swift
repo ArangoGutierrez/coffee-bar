@@ -10,8 +10,9 @@ import SwiftUI
 /// control is bound to `ServingModel` and none keeps a copy, so there is nothing to apply
 /// and nothing that a click on the wrong button could lose.
 public struct SettingsView: View {
-    /// As it opens the first time. macOS keeps what the user makes of it.
-    public static let defaultSize = CGSize(width: 680, height: 500)
+    /// As it opens the first time: every row of the longest page, Power, is in sight. macOS
+    /// keeps what the user makes of it.
+    public static let defaultSize = CGSize(width: 680, height: 700)
     static let leastSize = CGSize(width: 600, height: 400)
     static let sidebarWidth: CGFloat = 170
 
@@ -121,8 +122,7 @@ struct SettingsPageView: View {
         case .general: GeneralPage(model: model)
         case .agents: AgentsPage(model: model)
         case .byHand: AgentsByHandPage(model: model)
-        case .power: PowerPage(model: model)
-        case .lidClosed: LidClosedPage(model: model, availability: availability)
+        case .power: PowerPage(model: model, availability: availability)
         case .makeRoom: MakeRoomPage(model: model)
         case .tokens: if let tokens = model.tokens { TokensPage(tap: tokens) }
         }

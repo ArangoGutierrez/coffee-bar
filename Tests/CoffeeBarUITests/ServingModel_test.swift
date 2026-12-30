@@ -2591,7 +2591,7 @@ private let installedElsewhere = "/Volumes/Spare/CoffeeBar.app/Contents/MacOS/co
                              settings: FakeSettings())
     model.refresh()
     let line = try #require(model.staleHelperPanelAdvisory)
-    #expect(model.notices.contains(PanelNotice(id: "helper", line: line, page: .lidClosed)))
+    #expect(model.notices.contains(PanelNotice(id: "helper", line: line, page: .power)))
     #expect(!line.contains("sudo"))
     #expect(line.count < 120)
 }

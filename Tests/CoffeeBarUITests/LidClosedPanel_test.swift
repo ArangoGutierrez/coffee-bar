@@ -14,7 +14,7 @@ import CoffeeBarTestSupport
 /// carried roughly 80 words of documentation about lid-closed mode, neither live
 /// state nor a control, which is what that panel is for. It now has the time that
 /// is left while a hold is on, and nothing otherwise. The settings window carries
-/// the SHORT version on the page Lid closed, and `site/docs.html` carries the
+/// the SHORT version on the page Power, and `site/docs.html` carries the
 /// explanation for a reader who has never seen the source.
 ///
 /// **What the app can show, and what it measurably cannot.** Issue #13 asked the

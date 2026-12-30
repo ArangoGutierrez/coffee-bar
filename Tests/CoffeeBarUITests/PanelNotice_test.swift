@@ -83,7 +83,7 @@ func aWarningAboutAnAgentIsShortAndShowsThePageThatHelps(
                           (.unverifiable, "The installed probe cannot be verified.")] {
         bench.mac.helper = state
         bench.model.refresh()
-        #expect(bench.model.notices == [PanelNotice(id: "helper", line: line, page: .lidClosed)])
+        #expect(bench.model.notices == [PanelNotice(id: "helper", line: line, page: .power)])
     }
 }
 

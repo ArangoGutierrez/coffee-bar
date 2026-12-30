@@ -76,9 +76,9 @@ want that.
 
 ### Changed
 
-- **Settings has six pages** instead of one long list: General, Agents, Power, Lid
-  closed, Make room and Tokens. Each choice has one line, and the whole explanation is
-  folded below. The window used to be called Preferences.
+- **Settings has five pages** instead of one long list: General, Agents, Power, Make
+  room and Tokens. Each choice has one line, and the whole explanation is folded below.
+  The window used to be called Preferences.
 - **The panel starts with the answer**: whether the Mac is kept awake, and why. Below
   that are the sessions under Waiting on you, Working and Done, each once. A session
   whose turn is over used to stand under Waiting on you. The line about updates is

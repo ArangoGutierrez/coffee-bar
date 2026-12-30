@@ -147,7 +147,7 @@ func aHoldThatMacOSDoesNotConfirmPromisesNothing(isOff: Bool?) async {
     bench.mac.lidSleeps = nil
     bench.model.refresh()
     #expect(bench.model.lidBlock(.registrable, probeAt: probe).headline == "On. Sleep is switched off on this Mac.")
-    // Beside "Lid closed" in the sidebar.
+    // Beside "Power" in the sidebar.
     #expect(bench.model.lidHoldLeft?.short == "2 h 48 min")
 }
 

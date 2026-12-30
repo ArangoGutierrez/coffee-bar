@@ -8,10 +8,10 @@ import Foundation
 import Testing
 @testable import CoffeeBarUI
 
-@Test func theSidebarHasSixPagesInThreeGroups() {
+@Test func theSidebarHasFivePagesInThreeGroups() {
     #expect(SettingsPage.sidebar.map { $0.map(\.title) }
-            == [["General", "Agents"], ["Power", "Lid closed", "Make room"], ["Tokens"]])
-    // The seventh is behind Agents, and the sidebar shows it there.
+            == [["General", "Agents"], ["Power", "Make room"], ["Tokens"]])
+    // The sixth is behind Agents, and the sidebar shows it there.
     #expect(Set(SettingsPage.allCases).subtracting(SettingsPage.sidebar.joined()) == [.byHand])
     #expect(SettingsPage.byHand.inSidebar == .agents)
     #expect(SettingsPage.byHand.title == "Set up by hand")

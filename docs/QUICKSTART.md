@@ -577,7 +577,7 @@ means changing a system setting. That is the one part of coffee-bar that needs
 root, and it is opt-in. Everything above needs none.
 
 **On a signed build, the notarised DMG, it is one button.** Open Settings with the
-gear at the foot of the panel and, under **Lid closed**, click
+gear at the foot of the panel and, under **Power**, click
 **Arm lid-closed mode**. coffee-bar asks macOS to install a small privileged
 helper, and the app itself never elevates: **macOS runs that helper, not
 coffee-bar**, and it takes no credentials from you to do it.
@@ -653,7 +653,7 @@ With `report` in place of `arm`, the same command says what is held and for how
 long, and `revert` ends it.
 
 A Homebrew install does not land in `/Applications`, so take the source path
-from Settings, under **Lid closed**, rather than from this page: it asks the running
+from Settings, under **Power**, rather than from this page: it asks the running
 app where it actually is, and this page cannot.
 [How coffee-bar works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 explains both routes in full.
@@ -831,7 +831,7 @@ At the foot are the battery, the tokens of today, a gear that opens Settings, an
 power symbol that quits coffee-bar. A dot on the cup means that the panel also holds an
 [offer to make room](#optional-make-room-for-the-agents).
 
-Everything that you decide once is in Settings, on six pages. Open it with the gear, or
+Everything that you decide once is in Settings, on five pages. Open it with the gear, or
 with ⌘, while the panel is open. A dot beside a page means that something there needs
 you.
 
@@ -844,7 +844,7 @@ you.
 | Screen while the Mac is kept awake | Settings, under Power | Whether a hold covers the screen as well as the machine. |
 | Battery floor | Settings, under Power | How much battery a hold may spend. |
 | Sleep at the floor | Settings, under Power | Whether coffee-bar sleeps the Mac at the floor when nobody is there. On until you turn it off. |
-| Arm lid-closed mode | Settings, under Lid closed | Whether the Mac may stay awake with the lid shut. Signed builds only. |
+| Arm lid-closed mode | Settings, under Power | Whether the Mac may stay awake with the lid shut. Signed builds only. |
 | Add an app | Settings, under Make room | Which apps coffee-bar may offer to quit or slow down. None until you add one. |
 | Quiet everything else | Settings, under Make room | Whether the listed apps are slowed down on battery while an agent works or has asked for the Mac. |
 | Count tokens | Settings, under Tokens | Whether the tokens of your agents are counted. |
