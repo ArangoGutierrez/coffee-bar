@@ -142,8 +142,9 @@ func trackedTextFiles() throws -> [String] {
     }
 
     // `.bin` is a captured metrics message. Its own check is
-    // `noCapturedMessageCarriesAPersonOrASession`.
-    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip", ".bin"]
+    // `noCapturedMessageCarriesAPersonOrASession`. `.car` is the compiled accent colour, and
+    // `theCompiledAccentNamesNobody` is its own.
+    let skip = [".png", ".jpg", ".jpeg", ".gif", ".icns", ".pdf", ".zip", ".bin", ".car"]
     return String(decoding: data, as: UTF8.self)
         .split(separator: "\n")
         .map(String.init)
@@ -159,7 +160,7 @@ func trackedTextFiles() throws -> [String] {
         .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Fixtures/otlp")
     let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         .filter { $0.hasSuffix(".bin") }
-    #expect(names.count >= 3, "read \(names.count) messages at \(folder.path)")
+    #expect(names.count >= 2, "read \(names.count) messages at \(folder.path)")
 
     func found(_ pattern: String, in text: String) throws -> Set<String> {
         let matches = try NSRegularExpression(pattern: pattern)

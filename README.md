@@ -19,14 +19,10 @@ The screen still sleeps on its normal schedule.
   docs/QUICKSTART.md. Before adding a second status claim anywhere, change this
   one instead.
 -->
-**Status: v0.3.1 is released as a signed, notarised DMG, and the Homebrew tap
-builds v0.3.1 from source. That source build is ad-hoc signed, so the app
+**Status: v0.4.0 is released as a signed, notarised DMG, and the Homebrew tap
+builds v0.4.0 from source. That source build is ad-hoc signed, so the app
 cannot register the privileged helper: lid-closed mode is armed by the command
 route below instead.** See [Building](docs/BUILDING.md).
-
-**This page describes `main`, which is on its way to v0.4.0.** v0.3.1 does less:
-read [its own page](https://github.com/ArangoGutierrez/coffee-bar/blob/v0.3.1/README.md)
-if that is the version you have.
 
 ## Quick start
 
@@ -44,38 +40,39 @@ local activity bridge. A timed manual hold is available for other apps.
   this exists to prevent.** It is a request and not a promise: macOS may decline
   it on battery or under thermal pressure.
 - **Holds no display assertion by default.** Your screen sleeps normally while
-  the work continues. A Display control in the Preferences window opts in when
-  you do want the screen kept on.
+  the work continues. **Screen while the Mac is kept awake** in Settings, under Power,
+  keeps the screen on when you want that.
 - Under `Auto`, releases as soon as every agent waits for your next message and
   none has [asked for more](docs/QUICKSTART.md#let-an-agent-ask). A permission prompt
   holds for 15 minutes, in case you are close.
-- Shows how many sessions are working, which ones are waiting on you, and which
-  ones have been silent for a while and still hold.
+- Says first whether the Mac is kept awake, and why. Below that are your sessions:
+  which wait on you, which work and for how long, and which are done. A session that
+  has been silent for a while and still holds the Mac says why and until when.
 - Under `Auto`, every hold has an end: a session
   [a limit on silence](docs/QUICKSTART.md#what-auto-holds-for), and a request the
   time it asked for. An agent that crashed cannot pin the machine awake forever.
-- A Serving switch with Off, Auto and On. Off prevents a wake hold. Off and Auto
+- A switch with Off, Auto and On. Off prevents a wake hold. Off and Auto
   survive a restart.
 - A 30-minute manual hold for apps without task hooks.
 - A battery floor: at or below 15% on battery, it releases its holds and asks
-  the installed helper to restore its lid setting, in every Serving position. In
+  the installed helper to restore its lid setting, in Off, Auto and On. In
   Auto and On, if nobody has used the Mac for 5 minutes, it then shows a window
   with a 60-second countdown and asks macOS to sleep, even if other apps hold
-  wake assertions. A key press or a pointer move cancels it, and a switch in
-  Preferences turns it off. macOS can refuse the request; the panel reports
+  wake assertions. A key press or a pointer move cancels it, and
+  **Sleep at the floor** in Settings, under Power, turns it off. macOS can refuse the request; the panel reports
   failures.
 - When the battery cannot be read for longer than a minute, it releases its holds.
-- [A plugin for Claude Code](docs/QUICKSTART.md#2-wire-the-claude-code-hooks) that
-  one command installs, and hook setup for Codex CLI and Cursor. ChatGPT, Claude
+- [A plugin for Claude Code and Codex](docs/QUICKSTART.md#2-connect-your-agents) that
+  one command installs, and hook setup for Cursor. ChatGPT, Claude
   desktop, and cmux need a launcher that sends activity events or a manual hold;
   opening an app alone does not show that an agent is working.
-- Asks what it needs to know the first time it runs: whether to hold the
-  display, where to put the battery floor, and which agent tools to listen for.
-- Counts the tokens that Claude Code reports, by day and repository, and those
-  that Codex reports, by day, beside the battery the Mac lost while an agent
-  worked. It counts nothing until you
-  [set it up](docs/QUICKSTART.md#optional-count-tokens). Cursor does not report
-  its tokens on this Mac.
+- Shows the command for each agent the first time it runs, and asks nothing else.
+  Everything has a default that you can change later.
+- [Counts the tokens](docs/QUICKSTART.md#count-tokens) that Claude Code and Codex use,
+  by day and repository, beside the battery the Mac lost while an agent worked. The
+  plugin reports them. What Claude Code asks for itself, such as the title of a session,
+  is not in these counts: that was a third of the tokens in one short session we
+  measured, and half in another. Cursor does not report its tokens on this Mac.
 - Opens at login once you ask it to, and installs nothing until you do.
 - Says when a newer version is published. It downloads no update and never
   replaces itself.
@@ -95,8 +92,9 @@ local activity bridge. A timed manual hold is available for other apps.
   empty until you fill it, and no request to coffee-bar can read it.
 
 It has no Dock icon and no main window. Look for the cup at the right end of the
-menu bar. Two windows open by themselves: a quick start at the first launch, and
-the countdown at the battery floor.
+menu bar. Two windows open by themselves: Settings with the first steps at the first
+launch, and the countdown at the battery floor. The gear at the foot of the panel opens
+Settings, with five pages: General, Agents, Power, Make room and Tokens.
 
 coffee-bar makes exactly one outbound request. At most once a day when it
 starts, and whenever you press Check now, it asks this project's site which
@@ -118,7 +116,7 @@ everywhere else. A Homebrew install has only the second, and that one asks for
 your password because `sudo` does.
 
 - **One button on a signed build.** The notarised DMG carries an
-  **Arm lid-closed mode** button in the Preferences window, under Power. coffee-bar
+  **Arm lid-closed mode** button in Settings, under Power. coffee-bar
   asks macOS to install a small privileged helper, and **macOS runs that helper,
   not coffee-bar.** The app process never elevates: it takes no credentials and
   runs no interpreter as root. In v0.3.0 and v0.3.1 the button says that it failed
@@ -130,11 +128,11 @@ your password because `sudo` does.
   password, at any point.** If you are waiting for something to pop up, nothing
   will: the first click reports that the helper is waiting on you, and you press
   the button again once you have approved it.
-- **It is removable from the same window**, and removal ends the hold before it
+- **It is removable from the same page**, and removal ends the hold before it
   unregisters, so the sleep setting is never left changed with nothing to put it
   back.
-- **The hold has a length, and it is yours to set.** You choose it in
-  Preferences, the `sudo` command the window prints carries the same number, and
+- **The hold has a length, and it is yours to set.** You choose it on that
+  page, the `sudo` command it prints carries the same number, and
   24 hours is the ceiling either way. A root process still holding the setting
   after whatever armed it has gone is the failure that ceiling exists to bound.
 - **On an unsigned build the button copies the command.** A Homebrew install is
@@ -143,10 +141,14 @@ your password because `sudo` does.
   Those builds arm the mode with `sudo coffee-bar-probe arm`, the route it has
   always had. That route is **not deprecated**.
 
-coffee-bar tells you the mode is armed at the moment you arm it from the
-Preferences window. Later, `coffeebar status` says whether closing the lid puts
-the Mac to sleep. Off does not end the mode:
-**End lid-closed mode** in the same window does, or the probe's `revert`.
+While a hold that you armed with the button is on, the panel and Settings show how
+much time is left. **Start again** ends the hold and starts a new one for the time that
+is set in Settings.
+`coffeebar status` says whether closing the lid puts the Mac to sleep, however the
+mode was armed. Off does not end the mode:
+**End** beside the time does, or the probe's `revert`. If the lid is shut when the mode
+ends, the Mac goes to sleep at once, unless an external display is on and the charger is
+connected.
 [How lid-closed mode works](https://arangogutierrez.github.io/coffee-bar/docs.html)
 has the whole flow, both routes, and the reasoning.
 

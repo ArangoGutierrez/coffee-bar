@@ -15,7 +15,7 @@ private let shell = RunningApp(id: "com.apple.Terminal", name: "Terminal", pid: 
 private let helper = RunningApp(id: "com.example.updater", name: "Updater", pid: 4_500, isInDock: false)
 
 /// A desk with apps, on which nothing happens but what a test does.
-private final class FakeDesk: RunningApplicationsProviding, AppControlling, QuitAppsStoring, ProcessInspecting,
+final class MakeRoomDesk: RunningApplicationsProviding, AppControlling, QuitAppsStoring, ProcessInspecting,
                               @unchecked Sendable {
     var apps = [music, browser, mail, shell, helper]
     var front: pid_t? = mail.pid
@@ -54,19 +54,32 @@ private final class FakeDesk: RunningApplicationsProviding, AppControlling, Quit
 }
 
 @MainActor
-private final class Bench {
-    let desk = FakeDesk(), settings = TokenMemorySettings()
-    var time: TimeInterval = 10_000
-    var awake: Set<pid_t> = []
+final class MakeRoomBench {
+    /// What the room reads, apart from the bench: a view that a test has closed can hold the
+    /// room for a moment longer than the test holds its bench.
+    @MainActor private final class Around {
+        var time: TimeInterval = 10_000
+        var awake: Set<pid_t> = []
+    }
+    private let around = Around()
+    let desk = MakeRoomDesk(), settings = TokenMemorySettings()
+    var time: TimeInterval {
+        get { around.time }
+        set { around.time = newValue }
+    }
+    var awake: Set<pid_t> {
+        get { around.awake }
+        set { around.awake = newValue }
+    }
     private(set) var room: MakeRoom!
 
     init(listed: [String] = [music.id, browser.id], closed: [QuitApp] = []) {
         settings.setStringArray(listed, forKey: SettingsKey.listedApplications)
         desk.file = closed
         room = MakeRoom(applications: desk, control: desk, processes: desk, store: desk, settings: settings,
-                        wakeful: { [unowned self] in awake }, now: { [unowned self] in time },
+                        wakeful: { [around] in around.awake }, now: { [around] in around.time },
                         date: { Date(timeIntervalSince1970: 1_000_000) },
-                        pause: { [unowned self] in time += 1 })
+                        pause: { [around] in around.time += 1 })
     }
 
     func tick(after seconds: TimeInterval = 0, isNeeded: Bool = true, pressure: MemoryPressure = .warning,
@@ -76,8 +89,8 @@ private final class Bench {
     }
 
     /// With both apps unused for long enough.
-    static func offering(listed: [String] = [music.id, browser.id]) -> Bench {
-        let bench = Bench(listed: listed)
+    static func offering(listed: [String] = [music.id, browser.id]) -> MakeRoomBench {
+        let bench = MakeRoomBench(listed: listed)
         bench.tick()
         bench.tick(after: 600)
         return bench
@@ -88,7 +101,7 @@ private final class Bench {
 
     @Test(arguments: [(MemoryPressure.normal, nil), (.unknown, nil), (.warning, 2), (.critical, 2)])
     func anOfferComesWithTheWarningOfMacOS(pressure: MemoryPressure, count: Int?) {
-        let bench = Bench()
+        let bench = MakeRoomBench()
         bench.tick()
         bench.tick(after: 600, pressure: pressure)
         #expect(bench.room.appsToQuit == count)
@@ -96,7 +109,7 @@ private final class Bench {
     }
 
     @Test func anAppOfAnAgentOrOneThatKeepsTheMacAwakeIsNotOffered() {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         #expect(bench.room.offer == .quit([music, browser]))
         bench.tick(agents: [4_201])
         #expect(bench.room.offer == .quit([music]), "the agent runs under the browser")
@@ -109,7 +122,7 @@ private final class Bench {
     }
 
     @Test func aClickWritesThemDownAndThenAsksEachOne() async {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         await bench.room.quit()?.value
         #expect(bench.desk.log == [#"save ["Music", "Browser"]"#, "quit Music", "quit Browser"])
         #expect(bench.room.hasOffer == false, "nothing waits for a click")
@@ -119,7 +132,7 @@ private final class Bench {
     }
 
     @Test func anAppThatStaysOpenIsNamedAndNeverForced() async {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         bench.desk.stubborn = [browser.pid]
         await bench.room.quit()?.value
         #expect(bench.time == 10_630)
@@ -131,7 +144,7 @@ private final class Bench {
     /// An agent runs under Mail and tests a page in a browser of its own. Mail is what the
     /// agent runs in and not what it started.
     @Test func whatAnAgentStartsIsNotTheAppOfTheUser() async {
-        let bench = Bench.offering(listed: [browser.id])
+        let bench = MakeRoomBench.offering(listed: [browser.id])
         bench.desk.table = [.init(pid: 4_301, parent: mail.pid, path: "/x/claude"),
                             .init(pid: 4_202, parent: 4_301, path: "/x/Browser")]
         await bench.room.quit()?.value
@@ -146,7 +159,7 @@ private final class Bench {
 
     /// The user opens the browser again and lets an agent work in it.
     @Test func anAppInWhichAnAgentRunsIsTheAppOfTheUser() async {
-        let bench = Bench.offering(listed: [browser.id])
+        let bench = MakeRoomBench.offering(listed: [browser.id])
         await bench.room.quit()?.value
         #expect(bench.desk.file.map(\.id) == [browser.id])
         bench.desk.table = [.init(pid: 4_203, parent: 1, path: "/x/Browser"),
@@ -158,7 +171,7 @@ private final class Bench {
 
     /// Which app is in front is nobody's business until an app is listed.
     @Test func withoutAListNothingIsRememberedAboutWhatIsInFront() {
-        let bench = Bench(listed: [])
+        let bench = MakeRoomBench(listed: [])
         bench.room.applicationCameToFront(music.pid)
         bench.room.applicationCameToFront(mail.pid)
         bench.time += 1_200
@@ -172,7 +185,7 @@ private final class Bench {
     /// What was used while nothing was listed is not known, so the time before that must
     /// not count as unused.
     @Test func anEmptiedListForgetsWhenTheAppsWereUsed() {
-        let bench = Bench(listed: [music.id])
+        let bench = MakeRoomBench(listed: [music.id])
         bench.tick()
         bench.settings.setStringArray([], forKey: SettingsKey.listedApplications)
         bench.time += 1_200
@@ -184,7 +197,7 @@ private final class Bench {
     }
 
     @Test func aClickQuitsNothingThatTheUserWentBackToMeanwhile() async {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         bench.room.applicationCameToFront(music.pid)
         bench.desk.front = music.pid
         await bench.room.quit()?.value
@@ -192,14 +205,14 @@ private final class Bench {
     }
 
     @Test func aClickQuitsNoAppThatTheOfferDidNotName() async {
-        let bench = Bench.offering(listed: [music.id])
+        let bench = MakeRoomBench.offering(listed: [music.id])
         bench.settings.setStringArray([music.id, browser.id], forKey: SettingsKey.listedApplications)
         await bench.room.quit()?.value
         #expect(bench.desk.log.contains("quit Music") && !bench.desk.log.contains("quit Browser"))
     }
 
     @Test func whatCannotBeWrittenDownIsNotQuit() async {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         bench.desk.refusesToSave = true
         #expect(bench.room.quit() == nil)
         #expect(bench.desk.log.isEmpty)
@@ -211,7 +224,7 @@ private final class Bench {
     }
 
     @Test func thatNothingWasWrittenDownIsSaidOnlyWithTheOffer() {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         bench.desk.refusesToSave = true
         bench.room.quit()
         bench.tick()
@@ -226,7 +239,7 @@ private final class Bench {
     }
 
     @Test func notNowIsSilentForAnHour() {
-        let bench = Bench.offering()
+        let bench = MakeRoomBench.offering()
         bench.room.notNow()
         #expect(bench.room.offer == nil && bench.room.appsToQuit == nil)
         bench.tick(after: 3_599)
@@ -238,7 +251,7 @@ private final class Bench {
     @Test func theAppsAreOpenedAgainWithOneClick() {
         let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1),
                              path: "/x/Game.app", pids: [8])
-        let bench = Bench(listed: [], closed: [closed])
+        let bench = MakeRoomBench(listed: [], closed: [closed])
         bench.tick(isNeeded: false)
         #expect(bench.room.offer == nil && !bench.room.hasOffer && bench.desk.log.isEmpty, "a start opens nothing")
         bench.tick(after: 300, isNeeded: false)
@@ -254,7 +267,7 @@ private final class Bench {
     @Test func leaveClosedForgetsThem() {
         let closed = QuitApp(id: "com.example.game", name: "Game", quitAt: Date(timeIntervalSince1970: 1),
                              path: "/x/Game.app", pids: [8])
-        let bench = Bench(listed: [], closed: [closed])
+        let bench = MakeRoomBench(listed: [], closed: [closed])
         bench.tick(isNeeded: false)
         bench.tick(after: 300, isNeeded: false)
         bench.room.leaveClosed()
@@ -263,11 +276,11 @@ private final class Bench {
     }
 
     @Test func aMacWithoutAListAsksNothing() {
-        let bench = Bench(listed: [])
+        let bench = MakeRoomBench(listed: [])
         bench.tick()
         bench.tick(after: 600)
         #expect(bench.desk.readings == 0 && bench.desk.tables == 0)
-        let offering = Bench(listed: [mail.id])
+        let offering = MakeRoomBench(listed: [mail.id])
         offering.tick()
         offering.tick(after: 600)
         #expect(offering.desk.tables == 0, "the only listed app is in front")
@@ -276,7 +289,7 @@ private final class Bench {
     // MARK: - The list
 
     @Test func theUserAddsAnAppThatRunsAndTakesItOff() {
-        let bench = Bench(listed: [music.id])
+        let bench = MakeRoomBench(listed: [music.id])
         #expect(bench.room.listed == [ListedApp(id: music.id, name: "Music")])
         #expect(bench.room.choices() == [browser, mail], "no terminal, nothing outside of the Dock, by name")
         bench.room.add(browser)
@@ -289,12 +302,12 @@ private final class Bench {
     }
 
     @Test func aNameFromOutsideIsCutInTheList() {
-        let bench = Bench(listed: ["com.example.gone\n\u{202E}x"])
+        let bench = MakeRoomBench(listed: ["com.example.gone\n\u{202E}x"])
         #expect(bench.room.listed.map(\.name) == ["com.example.gone x"])
     }
 
     @Test func anAppThatWasDeletedKeepsItsIdentifierInTheList() {
-        let bench = Bench(listed: ["com.example.gone"])
+        let bench = MakeRoomBench(listed: ["com.example.gone"])
         #expect(bench.room.listed == [ListedApp(id: "com.example.gone", name: "com.example.gone")])
     }
 }

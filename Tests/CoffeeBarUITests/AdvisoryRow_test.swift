@@ -17,7 +17,7 @@ import CoffeeBarTestSupport
 /// needle in the comments and pass over a body that renders none of them.
 ///
 /// A file-private reader, which is this target's convention rather than an
-/// oversight: `PanelPaletteWiring_test.swift` and `PreferencesView_test.swift`
+/// oversight: `PanelPaletteWiring_test.swift` and `ViewWiring_test.swift`
 /// each declare their own. What is shared is the STRIPPER and the brace reader,
 /// which are the parts with logic to get wrong.
 private func advisoryRowCode() throws -> String {
@@ -180,7 +180,7 @@ func theTreatmentStatesItsOwnFont() throws {
     // rather than inherited. This treatment is now rendered from two different
     // surfaces with different ambient fonts — that is the whole reason it was
     // lifted out of PanelView — so a row that inherits its size renders one way
-    // in the panel and another in the Preferences window from the same source.
+    // in the panel and another in the settings window from the same source.
     #expect(spans.row.contains(".font(.caption)"), """
         AdvisoryRow does not state its own font. It renders on two surfaces \
         with different ambient typography, so an inherited size means the same \

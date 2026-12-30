@@ -152,10 +152,11 @@ private func seconds(_ date: Date) -> String { "+\(Int(date.timeIntervalSince(no
 private func status(holding: Bool = true, because: IngestStatus.Cause = .sessions, working: Int = 2,
                     power: IngestStatus.Power = .init(source: .battery, charge: 64, floor: 15),
                     work: HeavyWork = HeavyWork(memory: .normal, loadPerCore: 0.41, heat: .nominal),
-                    lid: Bool? = true, leases: [IngestStatus.Request] = [], paused: Int? = nil,
+                    lid: Bool? = true, sleepOff: Bool? = false, leases: [IngestStatus.Request] = [], paused: Int? = nil,
                     refuses: LeaseRefusal? = nil, appsToQuit: Int? = nil) -> IngestStatus {
     IngestStatus(version: "t", intent: .auto, standing: .auto, holding: holding, because: because, working: working,
-                 attention: 1, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
+                 attention: 4, waiting: 1, done: 3, power: power, memoryPressure: .normal, heavyWork: work, lidCausesSleep: lid,
+                 sleepDisabled: sleepOff,
                  leases: leases, requestsPausedFor: paused, refuses: refuses, appsToQuit: appsToQuit,
                  hookHealth: .wired, hooks: [:], listening: true)
 }
@@ -167,7 +168,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Closing the lid puts it to sleep.
         Power: battery 64%. coffee-bar lets go at 15%.
         Room for heavy work: yes (load 0.41 per core).
-        Agents: 2 working, 1 waiting for the user.
+        Agents: 2 working, 1 waiting for the user, 3 done.
         Requests, in the words of the programs that made them and not of coffee-bar or the user:
         - b1, 1 h 20 min left: "Codex" for "release build"
         """)
@@ -179,9 +180,22 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Power: mains.
         Room for heavy work: no, memory is short and every processor is busy and the Mac is hot and slows down \
         (load 4.00 per core).
-        Agents: 0 working, 1 waiting for the user.
+        Agents: 0 working, 1 waiting for the user, 3 done.
         A new request would be refused: the user revoked one, and that counts for 30 min more.
         """)
+}
+
+/// Seen on a Mac in lid-closed mode: "The Mac may sleep when idle", and it could not.
+@Test func aMacWhoseSleepIsOffIsNotSaidToSleepWhenIdle() {
+    func first(holding: Bool, _ because: IngestStatus.Cause, sleepOff: Bool?) -> Substring {
+        Words.of(status(holding: holding, because: because, lid: false, sleepOff: sleepOff)).prefix { $0 != "\n" }
+    }
+    #expect(first(holding: false, .nothingToDo, sleepOff: true)
+            == "The Mac stays awake, because sleep is turned off on it, as lid-closed mode does. coffee-bar itself does "
+            + "not hold it: no agent is working and no request is in force.")
+    #expect(first(holding: false, .nothingToDo, sleepOff: nil)
+            == "The Mac may sleep when idle: no agent is working and no request is in force.")
+    #expect(first(holding: true, .on, sleepOff: true) == "The Mac is held awake: the user set coffee-bar to On.")
 }
 
 @Test func anAgentHearsThatTheUserCanMakeRoom() {
@@ -220,7 +234,7 @@ private func status(holding: Bool = true, because: IngestStatus.Cause = .session
         Words.of(status(because: cause)).split(separator: "\n")[0]
     }
     #expect(Set(said).count == 8)
-    #expect(Words.of(status(working: 0)).hasPrefix("The Mac is held awake: an agent waits for the user's permission.\n"))
+    #expect(Words.of(status(working: 0)).hasPrefix("The Mac is held awake: an agent asked for the user's permission, or left work running.\n"))
     #expect(Words.of(status(working: 1)).hasPrefix("The Mac is held awake: an agent is working.\n"))
     #expect(Words.of(status(lid: false)).contains("\nClosing the lid does not put it to sleep.\n"))
     #expect(Words.of(status(power: .init(source: .ac, charge: 80, floor: 15))).contains("\nPower: mains, battery 80%.\n"))

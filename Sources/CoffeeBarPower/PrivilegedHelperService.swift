@@ -55,14 +55,27 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
     private let armService: ArmService
     private let watchdog: WatchdogService
     private let notifier: any Notifying
+    private let pause: TimeInterval
+
+    /// How long a hold that the app ended is over before a closed Mac is asked to sleep.
+    /// "Start again" ends one hold and then arms the next, and whoever clicks it with the
+    /// lid shut looks at an external display. By then the new hold keeps the Mac awake.
+    public static let restartGrace: TimeInterval = 3
 
     public init(armService: ArmService,
                 watchdog: WatchdogService,
-                notifier: any Notifying) {
+                notifier: any Notifying,
+                pause: TimeInterval = LidClosedHelperService.restartGrace) {
         self.armService = armService
         self.watchdog = watchdog
         self.notifier = notifier
+        self.pause = pause
     }
+
+    public func hello(reply: @escaping @Sendable () -> Void) { reply() }
+
+    /// How every refusal to arm begins.
+    public static let didNotStart = "Lid-closed mode did not start: "
 
     /// Answers with the hold the journal RECORDED, never the one asked for.
     ///
@@ -82,15 +95,17 @@ public final class LidClosedHelperService: NSObject, LidClosedControl, @unchecke
             // 0 rather than the requested value: a caller that read the seconds
             // without checking the message must not be handed a number that
             // reads like a granted hold.
-            reply(0, "Lid-closed mode did not start: \(error).")
+            reply(0, Self.didNotStart + "\(error).")
         }
     }
 
     public func revert(reply: @escaping @Sendable (Bool, String?) -> Void) {
-        do {
-            reply(try watchdog.revertNow(), nil)
-        } catch {
-            reply(false, "\(error)")
+        _ = try? watchdog.revertNow {
+            switch $0 {
+            case .success(let ended): reply(ended, nil)
+            case .failure(let error): reply(false, "\(error)")
+            }
+            Thread.sleep(forTimeInterval: pause)
         }
     }
 

@@ -20,9 +20,8 @@ import CoffeeBarTestSupport
 /// through. `theQuickStartWritesNothingWhateverOnTheWayIn` is the guard for
 /// exactly that, and it is mutation-checked in the task report.
 ///
-/// M1 design §5.4 forbids asserting on rendered AppKit text, so the checks that
-/// read the window read its SOURCE. The behaviour checks drive the model, which
-/// is where every sentence and every decision lives.
+/// What the page draws is in the tables of `ViewWiring_test.swift`. The checks here
+/// drive the model, which is where every sentence and every decision lives.
 
 // MARK: - Test doubles
 
@@ -160,7 +159,7 @@ private func configuredUser() -> [String: Any] {
 @Test func theQuickStartIsShownToAnUpgradingUserAndNotOnlyToAnEmptyOne() {
     // Named bug this catches, and it is a DESIGN decision rather than an
     // oversight: gating the wizard on "this user has no settings" so that
-    // everybody who ever opened Preferences is skipped. Carlos closed the
+    // everybody who ever opened Settings is skipped. Carlos closed the
     // issue's open question the other way — the quick start is an UPGRADE
     // experience, shown once to everyone, with existing answers pre-filled.
     //
@@ -216,7 +215,7 @@ private func configuredUser() -> [String: Any] {
     #expect(store.writes.isEmpty, """
         opening the quick start wrote \(store.writes) to the preferences. \
         Pre-filling is READING the user's values and showing them. A wizard \
-        that writes on the way in has answered three questions on behalf of a \
+        that writes on the way in has answered two questions on behalf of a \
         user who has not been asked them yet, and for agentTools that is not \
         recoverable: absent means never asked, and any written value means \
         asked and answered.
@@ -227,83 +226,7 @@ private func configuredUser() -> [String: Any] {
     #expect(store.storedKeys == configuredUser().keys.sorted())
 }
 
-@MainActor
-@Test func theQuickStartShowsTheAnswersTheUserAlreadyHas() {
-    // Named bug this catches: a wizard that opens on the product's defaults
-    // rather than on the user's answers. That is the same defect as writing
-    // them — the user sees 15% beside a question, answers "yes that is fine",
-    // and their 40 is gone the moment any control is touched.
-    //
-    // Every expectation below is against a value that DIFFERS from the default
-    // the wizard would otherwise show, so a defaults-seeded wizard fails each
-    // one rather than passing by coincidence.
-    let model = freshModel(over: RecordingSettings(configuredUser()))
-
-    #expect(model.batteryFloorPercent == 40)
-    #expect(model.batteryFloorPercent != BatteryFloor.default)
-    #expect(model.holdDisplayAwake == true)
-
-    // The tools half, and it needs both directions. `advises(.codex)` alone is
-    // satisfied by a wizard that ticked every box; `advises(.claudeCode)` is
-    // the one that proves it read the user's list rather than
-    // `assumedAgentTools`, which is `[.claudeCode]`.
-    #expect(model.advises(.codex))
-    #expect(model.advises(.claudeCode) == false)
-    #expect(ServingModel.assumedAgentTools.contains(.claudeCode))
-}
-
 // MARK: - What an answer writes
-
-@MainActor
-@Test func everyQuickStartAnswerWritesTheKeyTheSettingsWindowWrites() {
-    // Named bug this catches: a second spelling. A key is a STORED FORMAT —
-    // written on one launch, read on the next — so a wizard that records the
-    // battery floor as `quickstart.batteryFloor` works perfectly until the app
-    // restarts, and then the user's answer quietly reverts with nothing to
-    // report and no error to read. `SettingsKey`'s own doc comment says so.
-    //
-    // THE KEY SET IS ASSERTED WHOLE, against the `SettingsKey` symbols and
-    // never against string literals. A `contains` per key would pass a wizard
-    // that wrote the right four AND a fifth of its own; equality will not.
-    let store = RecordingSettings()
-    let model = freshModel(over: store)
-
-    // Driven exactly as the wizard's controls drive it — through the same
-    // properties the Preferences window binds to. There is no second write path
-    // for the wizard to get wrong, which is the design; this check is what
-    // stops one being added.
-    model.holdDisplayAwake = true
-    model.batteryFloorPercent = 35
-    model.setAdvises(true, for: .cursor)
-    model.completeQuickStart()
-
-    #expect(Set(store.writes) == Set([SettingsKey.holdDisplayAwake,
-                                      SettingsKey.batteryFloorPercent,
-                                      SettingsKey.agentTools,
-                                      SettingsKey.quickStartCompleted]), """
-        the quick start wrote \(Set(store.writes).sorted()). Every answer must \
-        land on the key the Settings window writes and on no other: a divergent \
-        spelling reverts at the next launch, silently.
-        """)
-
-    #expect(store.bool(forKey: SettingsKey.holdDisplayAwake) == true)
-    #expect(store.integer(forKey: SettingsKey.batteryFloorPercent) == 35)
-
-    // BOTH TOOLS, and the one that was NOT ticked here is the interesting half.
-    // `setAdvises` freezes the whole answer rather than the tool it was handed:
-    // until the first call there is no stored selection at all, only the
-    // inference from `hookHealths`, so writing `[cursor]` would silently discard
-    // Claude Code — which the `wired.json` fixture has on disk and which the
-    // page was therefore SHOWING as ticked. A wizard is where that costs most: a
-    // user answering "yes I run Cursor too" would switch off the tool they
-    // actually use.
-    //
-    // This expectation was `[cursor]` when it was written, and the run corrected
-    // it. That is the documented behaviour of `setAdvises(_:for:)`, not an
-    // accident of it.
-    #expect(store.stringArray(forKey: SettingsKey.agentTools)
-                == [AgentTool.claudeCode.rawValue, AgentTool.cursor.rawValue])
-}
 
 @MainActor
 @Test func finishingTheQuickStartRecordsOnlyThatItWasShown() {
@@ -378,263 +301,8 @@ private func configuredUser() -> [String: Any] {
 // MARK: - What the page says
 
 @MainActor
-@Test func theQuickStartAsksThreeDistinctQuestions() {
-    // Named bug this catches: a copy-paste that asks the same question three
-    // times, or a question with no text at all. The sentences live on the model
-    // rather than in the view because design §5.4 rules out asserting on
-    // rendered AppKit text — copy composed in a view is copy no check reads,
-    // which is how this window came to promise a scope nobody had checked
-    // (issue #73).
-    let questions = [ServingModel.quickStartDisplayQuestion,
-                     ServingModel.quickStartFloorQuestion,
-                     ServingModel.quickStartToolsQuestion]
-
-    for question in questions {
-        #expect(question.isEmpty == false)
-    }
-    #expect(Set(questions).count == 3, "the quick start asks \(Set(questions).count) distinct questions, not three")
-
-    // The two exits are named differently, because they do different things.
-    #expect(ServingModel.quickStartFinishLabel != ServingModel.quickStartDeferLabel)
-    #expect(ServingModel.quickStartIntro.isEmpty == false)
-}
-
-// MARK: - The page is wired to the window
-
-/// The CODE of a surface under `Sources/`, comment-stripped.
-///
-/// A fourth resolver in this target, for the reason `PreferencesView_test.swift`
-/// gives for its third: the others are `private`, which Swift scopes to their
-/// own file.
-///
-/// COMMENT-STRIPPED is load-bearing rather than tidy, and this file is a case
-/// that proves it: every paragraph below names the seams it asserts on, so a
-/// raw `contains` would be satisfied by this file's own explanation of the code
-/// it is checking for.
-private func quickStartSurface(named name: String) throws -> String {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests
-        .deletingLastPathComponent()    // …/Tests
-        .deletingLastPathComponent()    // the package root
-    return swiftCodeWithoutComments(
-        try String(contentsOf: root.appending(path: "Sources/CoffeeBarUI/\(name)"),
-                   encoding: .utf8))
-}
-
-@Test func theQuickStartPageAsksAllThreeQuestionsThroughTheModel() throws {
-    // Named bug this catches: a page that draws two of the three questions, or
-    // one that holds its own `@State` copy of an answer. The copy is the
-    // subtler of the two — it works for the length of one window and disagrees
-    // with the Settings window the moment either changes, which is the defect
-    // `eachMovedControlLivesInExactlyOneSurface` exists to prevent for the
-    // controls that moved out of the panel.
-    //
-    // Scoped to the TYPE and then to its `body`, the mechanism
-    // `everyTopLevelSurfaceShowsTheRunningVersion` uses: a `contains` over the
-    // whole file proves the seam is NAMED somewhere in it, and a helper that
-    // names it while `body` renders nothing is exactly the hole that scoping
-    // closes.
-    let code = try quickStartSurface(named: "QuickStartView.swift")
-    let declared = try #require(braceBlock(after: "struct QuickStartView: View", in: code), """
-        QuickStartView.swift declares no `struct QuickStartView: View`, so the \
-        guard names a page this package does not have.
-        """)
-    let body = try #require(braceBlock(after: "var body: some View", in: declared.block)?.block, """
-        QuickStartView declares no body, so nothing in it asks the user anything.
-        """)
-
-    // The three questions, each named by the SEAM it is bound to rather than by
-    // its wording. A label is a string this check cannot read; a binding is the
-    // thing that makes the answer land on the right key.
-    for seam in ["$model.holdDisplayAwake", "FloorSlider(model: model)", "model.setAdvises("] {
-        #expect(body.contains(seam), """
-            QuickStartView.body never names \(seam), so one of the three \
-            questions is not asked — or is asked through a path that does not \
-            write the key the Settings window writes.
-            """)
-    }
-
-    // BOTH EXITS. A page with no way out of it is a first-run experience the
-    // user cannot leave.
-    #expect(body.contains("model.completeQuickStart()"))
-    #expect(body.contains("model.deferQuickStart()"))
-
-    // NO PRIVATE COPY of any answer. `@State` here is the mirror that goes
-    // stale: the wizard and the Settings window bind to the same model
-    // properties precisely so that they cannot disagree.
-    #expect(code.contains("@State") == false, """
-        QuickStartView.swift declares @State. Every answer this page shows is \
-        owned by ServingModel, and a copy held here disagrees with the Settings \
-        window the moment either changes.
-        """)
-
-    // NO SECOND BOUNDING SITE, the rule `PreferencesView.swift` is already held
-    // to: the floor is bounded at `PowerInputs.init` and nowhere else, so this
-    // page builds its control OVER the permitted range rather than correcting a
-    // value after the fact.
-    // `FloorSlider` is that control, and
-    // `theFloorSliderIsBuiltOverThePolicyAndAddsNoSecondBoundingSite` reads it.
-    #expect(code.contains("BatteryFloor.bounded") == false)
-}
-
-@Test func theQuickStartPageIsRenderedUnconditionallyByThePreferencesWindow() throws {
-    // Named bug this catches: the page present in the file and unreachable —
-    // `if false { QuickStartView(model: model) }` keeps every `contains` in
-    // this package green while no user is ever asked anything. That is not a
-    // hypothetical mutation: `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt`
-    // records a build where wrapping three controls that way left the suite at
-    // rc=0 with 856 tests passing and the window shipped with nothing to click.
-    //
-    // BRACE DEPTH against an unconditional neighbour, which is that guard's
-    // mechanism. `Text("Power")` is the anchor for the same reason it is there:
-    // a build where a section heading is conditional is not a build where this
-    // check is the problem.
-    let prefs = try quickStartSurface(named: "PreferencesView.swift")
-
-    let anchorDepth = try #require(braceDepth(atFirst: "Text(\"Power\")", in: prefs), """
-        PreferencesView.swift no longer contains Text("Power"), so this guard \
-        has no unconditional neighbour and measured nothing.
-        """)
-
-    // ONE BRACE SHALLOWER than the page's own children, and that is structural
-    // rather than a magic number: the quick start is presented as a modifier on
-    // the `ScrollView`, so its content closure opens inside `body` while
-    // `Text("Power")` sits inside the `ScrollView`'s `VStack`.
-    //
-    // THIS RELATIONSHIP IS A DESIGNED UPDATE POINT, the shape
-    // `everyMovedControlIsRenderedAsUnconditionallyAsTheHeadingsAboveIt` uses.
-    // A legitimate container around the presentation turns this red, and the
-    // fix is to say which brace was added — not to widen the comparison to an
-    // inequality, which is what `if false { … }` passes straight through.
-    let pageDepth = try #require(braceDepth(atFirst: "QuickStartView(model:", in: prefs), """
-        PreferencesView.swift never builds a QuickStartView, so the one window \
-        this product has does not present the quick start and no user is ever \
-        asked.
-        """)
-    #expect(pageDepth == anchorDepth - 1, """
-        PreferencesView.swift builds the quick start at brace depth \
-        \(pageDepth) while the page's own children sit at \(anchorDepth). It is \
-        inside something they are not — an `if`, a `switch`, a closure — so the \
-        page exists in the file and no user may ever reach it.
-        """)
-
-    // The GATE is the model's, and it is the only one. A second condition here
-    // is a second place the wizard can be switched off, and the model's is the
-    // one every behaviour check above reads.
-    #expect(prefs.contains("model.quickStartPending"), """
-        PreferencesView.swift never reads quickStartPending, so whatever \
-        decides to show the quick start is not the record every check in this \
-        file drives.
-        """)
-}
-
-// MARK: - Who opens the window the page lives in
-
-/// The app layer's entry point, comment-stripped.
-///
-/// A SEPARATE reader from `quickStartSurface(named:)`, which resolves under
-/// `Sources/CoffeeBarUI/`. This file is in another target, and it cannot be
-/// found by name either: FOUR targets in this package compile a `main.swift`,
-/// so a by-name walk over `Sources/` resolves four files and the
-/// `PreferencesView_test.swift` reader would throw rather than answer. The path
-/// is therefore explicit.
-///
-/// COMMENT-STRIPPED for the reason every other source reader here is:
-/// `main.swift` explains the scene, the recovery and now the first-run
-/// presentation in prose several paragraphs long, so a raw `contains` is
-/// satisfied by the explanation of the line it deleted.
-private func appEntryPointSource() throws -> String {
-    let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests
-        .deletingLastPathComponent()    // …/Tests
-        .deletingLastPathComponent()    // the package root
-    return swiftCodeWithoutComments(
-        try String(contentsOf: root.appending(path: "Sources/CoffeeBarApp/main.swift"),
-                   encoding: .utf8))
-}
-
-@Test func theAppAsksTheThreeQuestionsWithoutTheUserOpeningPreferences() throws {
-    // ACCEPTANCE BULLET 1 of issue #52 — "a first-run user is asked all three
-    // questions before the app claims to be working" — and it is the bullet the
-    // feature shipped without.
-    //
-    // Named bug this catches, and it was LIVE at 004e23a: every other guard in
-    // this file passed. The page is built, the three questions are bound, the
-    // gate is correct, `PreferencesView` presents it unconditionally — and
-    // NOTHING OPENS THAT WINDOW. coffee-bar is `LSUIElement`: no Dock icon, no
-    // menu bar of its own, and a `Settings` scene that stays closed until the
-    // user finds the panel and clicks Preferences. A first-run user who never
-    // does is never asked anything, which is the whole complaint the issue
-    // opens with.
-    //
-    // WHY A SOURCE READ IS THE ONLY ROUTE HERE. SwiftPM treats `main.swift` as
-    // top-level code, so no test target can import it —
-    // `theAppDeclaresTheSettingsSceneThePanelLinksTo` says the same about the
-    // scene this rests on. The behaviour under it is checked properly: the gate
-    // is `quickStartPending`, and every check above this MARK drives it through
-    // the model.
-    let code = try appEntryPointSource()
-
-    // THE TYPED ROUTE, and it is not interchangeable with the AppKit one.
-    // Measured on macOS 26.5 with a probe bundle built for this task:
-    // `NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)`
-    // returns TRUE — some responder accepts it — and the Settings scene's
-    // content never appears. Sent from `App.init`, deferred to the next turn of
-    // the main loop, and again from the notification AppKit posts once launching
-    // has finished: three spellings, `ok=true` each time, no window. The same probe
-    // called `openSettings()` and the scene appeared. `PanelView.swift` says
-    // the selector "compiles on every OS and works on some"; this is the OS it
-    // does not work on, and a guard that accepted either would pass the version
-    // of this feature that silently asks nobody.
-    #expect(code.contains("@Environment(\\.openSettings)"), """
-        main.swift declares no @Environment(\\.openSettings), so it has no way \
-        to open the one window the quick start is presented in. The AppKit \
-        selector is not a substitute: measured on this build it answers true \
-        and opens nothing.
-        """)
-
-    // Scoped to the presentation itself, so the two halves cannot stand in for
-    // one another. `openSettings(` appears in `PanelView.swift` too, and a bare
-    // `contains` over this file would be satisfied by an `openSettings()` in
-    // any other closure — including one that runs on every launch.
-    let presentation = try #require(
-        braceBlock(after: ".onChange(of: model.quickStartPending", in: code), """
-            main.swift never observes model.quickStartPending, so nothing \
-            presents the quick start at launch. The page then reaches only the \
-            user who opens Preferences by hand, which is the user who did not \
-            need asking.
-            """)
-
-    #expect(presentation.block.contains("openSettings()"), """
-        main.swift observes quickStartPending and does not open the Settings \
-        window when it is set. The quick start is presented BY that window, so \
-        a launch that leaves it closed asks nobody anything.
-        """)
-
-    // THE GATE, INSIDE the block, and this is the half that protects the
-    // EXISTING user. `onChange` fires on every change of the value it observes,
-    // not only on the initial read: without this condition, FINISHING the quick
-    // start — which flips `quickStartPending` from true to false — re-opens the
-    // Preferences window on the way out. `initial: true` below is what makes
-    // the first read arrive at all, and it is what makes the unguarded version
-    // of this block fire for a user who has already answered.
-    #expect(presentation.block.contains("if model.quickStartPending"), """
-        main.swift opens the Settings window on ANY change of \
-        quickStartPending, including the change that records the answer. \
-        Finishing the quick start would re-open the window it was just \
-        dismissed from, and an existing user whose value never changes is \
-        spared only by accident.
-        """)
-
-    // WITHOUT `initial: true` NOTHING HAPPENS AT LAUNCH. `quickStartPending` is
-    // seeded in `ServingModel.init` and does not change again during a launch
-    // that presents the page, so an `onChange` that waits for a CHANGE waits
-    // for ever. That is the silent-failure shape of this feature: the code is
-    // all present, reads correctly, and asks nobody.
-    #expect(code.contains("initial: true"), """
-        main.swift observes quickStartPending without initial: true, so the \
-        block runs only if the value CHANGES. It is seeded at launch and never \
-        changes for a first-run user before the page would be shown, so \
-        nothing is ever presented.
-        """)
+@Test func theFirstRunSaysWhatItIsForAndHowToLeaveIt() {
+    #expect(ServingModel.quickStartIntro
+            == "Connect the agents you use, and coffee-bar keeps the Mac awake while they work.")
+    #expect([ServingModel.quickStartDeferLabel, ServingModel.quickStartFinishLabel] == ["Ask me later", "Done"])
 }

@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.3. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -44,10 +45,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How coffee-bar works</title>
-<meta name="description" content="What Off, Auto and On do, what the Display control covers, the Battery floor control and where it ships, and the three IOKit power assertions coffee-bar holds on your Mac.">
+<meta name="description" content="What Off, Auto and On do, what ends a hold, what coffee-bar does at the battery floor, what an agent can ask for, how tokens are counted, and which apps can make room.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/docs.html">
 <meta property="og:title" content="How coffee-bar works">
-<meta property="og:description" content="What Off, Auto and On do, what the Display control covers, the Battery floor control and where it ships, and the three IOKit power assertions coffee-bar holds on your Mac.">
+<meta property="og:description" content="What Off, Auto and On do, what ends a hold, what coffee-bar does at the battery floor, what an agent can ask for, how tokens are counted, and which apps can make room.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/docs.html">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -71,7 +72,7 @@
     <li><a href="docs.html" aria-current="page">Docs</a></li>
     <li><a href="changelog.html">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!-- page content starts here -->
@@ -145,34 +146,73 @@
 <h1>How coffee-bar works</h1>
 
 <p>coffee-bar holds your Mac awake while a coding agent is working, and lets it
-sleep the moment every agent is waiting on you. This page defines all three
-controls — Serving in the panel, Display and Battery floor in the Preferences
-window — states exactly what coffee-bar asks macOS for, and says when it refuses
-to hold at all.</p>
+sleep when every agent is done or waiting on you. This page defines all three
+controls — the switch in the panel, and the screen and the battery floor in Settings,
+under Power — states exactly what coffee-bar asks macOS for, and says when it refuses
+to hold at all. It also says what an agent can ask for, how tokens are counted,
+and which apps can make room.</p>
 
-<h2 class="eyebrow">The Serving control</h2>
+<h2 class="eyebrow">Off, Auto and On</h2>
 
 <p>Three positions, and they rank differently. The ranking is the whole
 policy.</p>
 
 <h3>Off</h3>
-<p>Off never holds. It is absolute, and an active agent session does not override it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
+<p>Off never holds. It is absolute, and neither an active session nor a request from an agent overrides it. coffee-bar overrides your Mac's own sleep policy, so a product that ignored its own off position because some background session disagreed would be a trust failure rather than a convenience.</p>
+<p>One thing goes on under Off: an armed <a href="#lid">lid-closed mode</a>. The helper
+holds that and not the app, so it lasts until its time is up, until you choose
+<strong>End</strong> or remove the helper, or until the battery floor or heat ends it.</p>
 
 <h3>Auto</h3>
-<p>Auto is the default, and the sessions decide. coffee-bar holds the Mac awake while at least one session is starting or working, and it releases the hold when every session is done or waiting on you.</p>
-<p>This is what the product is for. The two working states are the same two the
-panel counts, so the line that says how many sessions are working and the hold
-itself can never disagree.</p>
+<p>Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs. Only Claude Code reports such work, so with Codex and Cursor the hold ends with the turn.</p>
+<p>This is what the product is for. The panel lists the sessions that work, and each of
+them holds the Mac. A session at a permission prompt holds it too, for a while, and is
+listed under Waiting on you instead. A session that only opened holds nothing until
+somebody sends a prompt.</p>
+
+<p>An agent that crashes does not say so, and under Auto silence therefore ends a hold too. How
+much silence is allowed depends on what the session said last:</p>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr><th scope="col">The last thing a session reported</th><th scope="col">Holds for at most</th></tr>
+</thead>
+<tbody>
+<tr><td>A tool call started</td><td>4 hours, or 1 hour when the hook <code>Interrupt</code> is not wired</td></tr>
+<tr><td>The turn ended and left work running</td><td>4 hours on power, 1 hour on battery</td></tr>
+<tr><td>A permission prompt opened</td><td>15 minutes</td></tr>
+<tr><td>Anything else while the agent works</td><td>15 minutes</td></tr>
+<tr><td>The turn ended and nothing is running</td><td>No hold</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>When two rows apply, the longer time does. A prompt therefore holds for longer than 15
+minutes when somebody used this Mac after it opened, because the call may run by then,
+and when an earlier turn left work running.</p>
+
+<p>Every event starts the time again, and time the Mac spends asleep does not count.
+When a session has been silent for more than 15 minutes, the panel says below its name
+why it still holds and until when. With the plugin or <code>coffeebar hook</code>, the end of the
+agent's process ends its hold as well.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#what-auto-holds-for">The quick start has the rest</a>,
+with what differs for Codex and Cursor.</p>
 
 <h3>On</h3>
 <p>On always holds, even when no session is running. An explicit request outranks
 a quiet session list, so a hold you asked for does not end the moment the last
 session goes idle. The battery floor below still applies to it.</p>
 
-<h2 class="eyebrow">The Display control</h2>
+<p>For an app that has no hooks, <strong>Keep awake for 30 minutes</strong> in the panel
+does the same for a while and then goes back to Off or Auto, whichever you chose last. Those
+two are also what coffee-bar remembers when it restarts.</p>
 
-<p>Two positions. This control answers a different question from Serving: that
-one says whether to hold at all, this one says what a hold covers.</p>
+<h2 class="eyebrow">The screen</h2>
+
+<p>Two positions, in Settings, under Power: <strong>Screen while the Mac is kept
+awake</strong>. This answers a different question from Off, Auto and On: those say
+whether to hold at all, this one says what a hold covers.</p>
 
 <h3>Sleeps</h3>
 <p>Sleeps is the default. coffee-bar holds the machine awake and your screen still goes dark.</p>
@@ -188,11 +228,11 @@ same as asking coffee-bar to hold unconditionally.</p>
 
 <h2 class="eyebrow">The Battery floor control</h2>
 
-<p>Nine positions, and a third question. Serving says whether to hold at all,
-Display says what a hold covers, and this one says how much battery a hold may
-spend.</p>
+<p>Nine positions, and a third question. The switch says whether to hold at all, the
+choice for the screen says what a hold covers, and this one says how much battery a hold
+may spend.</p>
 
-<p>The Battery floor control ships at 15%, and that is a default rather than a fixed limit. The Preferences window lets you move it, and your choice is remembered across launches.</p>
+<p>The Battery floor control ships at 15%, and that is a default rather than a fixed limit. Settings, under Power, lets you move it, and your choice is remembered across launches.</p>
 
 <p>The control offers every step of <code>5</code> from <code>10%</code> to
 <code>50%</code>. Those are also the ends of what the app accepts: it brings a
@@ -201,24 +241,35 @@ decision reads it.</p>
 
 <p>On battery, at or below 15%, coffee-bar does not hold. That is where the floor ships, and it outranks an explicit On, because the floor is a safety limit on the machine rather than a veto on one control position.</p>
 
+<p>At the battery floor coffee-bar also puts the Mac to sleep, in Auto and On, but only when nobody is
+there. After 5 minutes without a key press or a pointer move it shows a 60-second
+countdown, and then it asks macOS to sleep, even if another app keeps the Mac awake.
+A key press or a pointer move cancels that. The window then stays for 10 seconds, and
+its button puts the sleep off for 15 minutes. Off leaves the Mac alone, unless the floor has just
+ended an On or a 30-minute hold that you started from Off. <strong>Sleep
+at the floor</strong> in Settings, under Power, turns that sleep off in every position. macOS can refuse, and then the panel says so. An armed lid-closed mode ends at your floor as well, while coffee-bar runs and its
+helper is installed. If the lid is shut then, the Mac sleeps at once, without the 5 minutes and the
+countdown.</p>
+
 <p>At or below is exact. The decision suppresses the hold when the charge is
 less than or equal to the floor, so at the floor itself coffee-bar does not
-hold — at 15% on a fresh install. The floor outranks the Display control as
+hold — at 15% on a fresh install. The floor outranks the choice for the screen as
 well, and withdraws the display assertion at the same moment, because a screen
 held through the floor drains the battery faster than the hold the floor has
 just refused.</p>
 
-<p>The panel names the reading the decision was made on. When a hold you asked
-for was refused outright, or was honoured and then released as the battery
-drained, it also names the position your control landed on — and it words those
+<p>The panel shows the charge, and says when the floor is what keeps it from holding.
+When a hold you asked for was refused outright, or was honoured and then released as the
+battery drained, it also names the position your switch landed on — and it words those
 two cases differently, because a click that worked for hours was not a refusal.</p>
 
 <p>A Mac on mains power has no floor, and a machine with no battery at all never
-reaches this rule.</p>
+reaches this rule. When a Mac that runs on battery reports no charge, or one
+that makes no sense, coffee-bar releases its holds and does not ask for sleep.</p>
 
 <h2 class="eyebrow">What coffee-bar asks macOS for</h2>
 
-<p>coffee-bar asks macOS for three IOKit power assertions and nothing else. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on.</p>
+<p>coffee-bar asks macOS for three IOKit power assertions, and outside lid-closed mode it changes no power setting. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on.</p>
 
 <p>All three are named, so <code>pmset -g assertions</code> tells you who is keeping
 your Mac awake:</p>
@@ -230,9 +281,10 @@ your Mac awake:</p>
 </ul>
 
 <p>These are the same mechanism <code>caffeinate</code> uses. The app needs no root, no password and no kernel extension, and it writes nothing to your power
-settings. Releasing an assertion restores your normal behaviour exactly.</p>
+settings. Releasing an assertion restores your normal behaviour exactly. The one other
+request is sleep, when the battery is low and nobody is there.</p>
 
-<h2 class="eyebrow">Lid-closed mode</h2>
+<h2 class="eyebrow" id="lid">Lid-closed mode</h2>
 
 <p>Everything above keeps the Mac awake with the lid open. Closing the lid still
 puts it to sleep, because an assertion does not survive that — the lid is a
@@ -250,12 +302,13 @@ to install a separate, very small helper — and it is <strong>macOS</strong> th
 installs that helper, runs it, and refuses to run it until you have said yes
 yourself.</p>
 
-<h3>Arming it from the Preferences window</h3>
+<h3>Arming it from Settings</h3>
 
-<p>On a build signed by coffee-bar's developer — the notarised disk image — the
-Preferences window carries an <strong>Arm lid-closed mode</strong> button under
-Power, beside the hold length. Clicking it asks macOS to register the helper.
-That is the whole flow, and there is no command to type.</p>
+<p>On a build signed by coffee-bar's developer — the notarised disk image — Settings
+has an <strong>Arm lid-closed mode</strong> button under Power, above the length of
+the hold. The first click asks macOS to register the helper
+and arms nothing yet. You approve the helper, and then you click again. There is
+no command to type.</p>
 
 <p><strong>Nothing appears on screen asking you to approve it.</strong> macOS
 files the helper away switched off, and the switch is one you have to go and
@@ -265,16 +318,21 @@ not at the click, not at the approval, not afterwards. A window waiting for a
 prompt is waiting for one nothing will send, and until that switch is on the
 helper is installed and inert.</p>
 
-<p>Once it is on, the helper does what the command route does: it records what it
+<p>Once it is on, <strong>click the button again</strong>: the switch alone arms
+nothing. The helper then does what the command route does: it records what it
 is about to change, holds the setting, and puts it back when the time is up. The
-window reports the hold the <em>helper</em> recorded rather than the number the
-slider showed, so what you are told is what was actually taken.</p>
+page reports the hold the <em>helper</em> recorded rather than the length you chose, so
+what you are told is what was actually taken.</p>
 
 <h3>What coffee-bar can tell you about a hold, and what it cannot</h3>
 
-<p>coffee-bar tells you lid-closed mode is armed at the moment you arm it from the Preferences window, and it cannot answer the question later, because the journal that records the hold belongs to root and this app runs as you.</p>
+<p>While a hold that you armed from the app is on, the panel and Settings show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time.</p>
 
-<p>The second half is measured rather than assumed. The journal is a root-owned
+<p>Two buttons stand beside the time. <strong>Start again</strong> ends the hold and
+starts a new one for the time that is set in Settings. <strong>End</strong> ends it and
+keeps the helper.</p>
+
+<p>That it cannot read the journal is measured rather than assumed. The journal is a root-owned
 file inside a root-owned directory this app has no execute permission on, so it
 cannot read the file, read its permissions, or learn whether it exists at all.
 Loosening those permissions to give the window a live reading was considered and
@@ -283,41 +341,56 @@ hand to a root process, and they outrank a nicer window.</p>
 
 <p>Nor is there a second route to the answer, and that is a design decision
 rather than an oversight. The channel between the app and the helper is
-deliberately tiny: it carries two messages, <code>arm</code> and
-<code>revert</code>, and there is no third that asks whether a hold is still in
-force. So even a signed build with its own helper running cannot poll it. The
-app is told the hold at the moment it is granted, and nothing after that reports
-a change.</p>
+deliberately tiny: it carries three messages. <code>hello</code> only shows who
+answers, <code>arm</code> and <code>revert</code> start and end a hold, and there is
+none that asks whether a hold is still in force. So even a signed build with its own helper running cannot poll it. The
+app is told the hold at the moment it is granted. After that it looks at whether
+sleep is turned off on this Mac, and so it notices a hold that ended early.</p>
 
-<p>So the answer at any later moment — after a restart, or on a Mac you did not
-arm yourself — comes from
-<code>sudo /Library/PrivilegedHelperTools/coffee-bar-probe report</code>, which
-prints what is armed, since when, and until when.</p>
+<p>What coffee-bar can read is the effect. <code>coffeebar status</code> and the tool
+<code>power_status</code> say whether closing the lid would put the Mac to sleep right
+now. That is true whoever changed the setting, and it says nothing about when the change
+ends. If you took the command route below,
+<code>sudo /Library/PrivilegedHelperTools/coffee-bar-probe report</code> prints what is
+armed, since when, and until when. The button puts no such command on your Mac.</p>
 
 <h3>Removing the helper</h3>
 
-<p>The same window takes it away again. <strong>Remove the helper</strong> ends
+<p>The same page takes it away again. <strong>Remove the helper</strong> ends
 the hold first and unregisters second, and that order is the point: unregistering
 a helper that is still holding a setting would leave the setting changed with
 nothing left to put it back. If the hold cannot be ended, the removal stops and
 says so rather than carrying on and hoping.</p>
 
+<p>Choosing Off does not end the hold, and neither does quitting coffee-bar.
+<strong>End</strong> does, in the panel or in Settings, and leaves the helper for the
+next time. Before you put a closed Mac into a bag, end the mode, or ask <code>coffeebar status</code>
+whether closing the lid puts it to sleep.</p>
+
 <h3>How long a hold lasts</h3>
 
-<p>An armed hold lasts 8 hours, and then the setting goes back. The Preferences
-window lets you choose a different length and carries your choice into whichever
-route you arm by; on the command route that same choice is <code>--ttl</code>,
+<p>An armed hold lasts 8 hours, and then the setting goes back. Settings lets you
+choose a different length and carries your choice into whichever route you arm by; on the command route that same choice is <code>--ttl</code>,
 which takes a number of seconds. Either way the ceiling is 24 hours. Nothing
 here watches your work, so the hold cannot end early when the agent finishes,
 and the time you ask for is what a machine you have walked away from will
 spend.</p>
 
 <p>That is deliberately long, and the reason is what actually ends a hold on a
-laptop. The watchdog checks the battery before it checks the clock: on battery
-the hold ends at 15% however much time is left, so a machine shut in a bag is
-bounded by charge rather than by the number above. On mains power there is
-nothing to protect, and a short hold there only ended the long unattended run
-this mode exists for.</p>
+laptop. The watchdog checks the heat and the battery before it checks the clock. A
+Mac that gets too hot loses the hold, on mains power too. On battery the hold ends
+at 15% however much time is left, so a machine shut in a bag is bounded by charge
+rather than by the number above. If you set a higher battery floor, coffee-bar asks
+its helper to end the hold there. The command route has no such helper, so there it
+is 15% whatever you set. On mains power there is no charge to protect, and a short
+hold there only ended the long unattended run this mode exists for.</p>
+
+<p><strong>If the lid is shut when a hold ends, the Mac goes to sleep at once.</strong> macOS
+looks at the lid only when it closes. So a closed Mac whose hold was over ran on for as
+long as another app kept it awake. Now the program that ends the hold also asks macOS to sleep: the
+helper, or the watchdog of the command route. It does so while an agent works, and also when coffee-bar
+has quit. With an external display and the charger the Mac stays awake, as it does when
+you close the lid there.</p>
 
 <p>The display is forced off rather than left to sleep on its own. A closed lid
 over a lit panel is heat with nowhere to go, and it burns the battery this whole
@@ -328,8 +401,8 @@ feature exists to save.</p>
 <p>A build coffee-bar's developer did not sign cannot register a helper, and
 <strong>a Homebrew install is unsigned by design</strong> — the formula compiles
 the source on your own machine, so the bundle carries no team identifier and
-macOS has nothing to pin a helper to. On those builds the button is disabled,
-and the window says why and names the command instead.</p>
+macOS has nothing to pin a helper to. On those builds the button copies the
+command instead, and the window says why.</p>
 
 <p>That route is not deprecated, it is unchanged, and it arms the same mode.
 It is two commands, because <strong>you cannot arm the probe where it
@@ -344,9 +417,9 @@ that is the refusal doing its job rather than a fault.</p>
 <p>So the first command copies the probe to
 <code>/Library/PrivilegedHelperTools</code>, which macOS keeps root-owned for
 binaries a root process runs; the second arms that copy. Only the source path
-depends on where you installed coffee-bar, and the Preferences window prints the
+depends on where you installed coffee-bar, and Settings, under Power, prints the
 pair with the path this copy actually has — it asks the running app where it is,
-which this page cannot do. Prefer the window's version if the two disagree.</p>
+which this page cannot do. Prefer that version if the two disagree.</p>
 
 <p><code>sudo install -o root -g wheel -m 755 /Applications/CoffeeBar.app/Contents/MacOS/coffee-bar-probe /Library/PrivilegedHelperTools/coffee-bar-probe</code>
 puts the copy in place, owned by root and writable by nobody else.
@@ -374,35 +447,103 @@ sleep setting changed with nothing left to put it back.</p>
 
 <h2 class="eyebrow">Waiting on you</h2>
 
-<p>Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto these sessions do not hold the Mac awake, and that release is the entire product.</p>
+<p>Waiting on you is the panel heading for the sessions that cannot go on without you: they are at a permission prompt, or an error stopped them. Under Auto a permission prompt holds the Mac for 15 minutes, or as long as a running tool call once somebody used this Mac after it opened. Nothing reports that you answered, so the session stays there until its call ends or the agent goes on, and the panel says that the prompt may be answered.</p>
 
-<p>Two session states reach that heading: <code>awaitingPermission</code>, where
-the agent is asking you to approve a tool, and <code>awaitingInput</code>, where
-the agent is asking you a question. A session that waits on you holds
-nothing.</p>
+<p>There are two more headings. <strong>Working</strong> has the sessions whose turn
+runs, or that left a build or a subagent running. <strong>Done</strong> has those whose
+turn is over, with the time it ended. A session is under one of the three only, and one
+that is done holds nothing.</p>
 
-<p>The panel carries a second line beside it, counting the sessions that are
-actually holding the Mac awake — the ones that are starting or working. The two
-lines answer different questions and are true independently, which is the only
-way two lines like these can sit together and stay honest.</p>
+<p>The 15 minutes are there because you may be close, and because nothing reports that
+you approved a prompt. If somebody used the keyboard or the pointer of this Mac after
+the prompt opened, coffee-bar takes the call as running. The hold goes on, and the panel says
+&ldquo;asked for permission, maybe answered&rdquo;. An approval from your phone leaves no such
+trace, so that call holds for the 15 minutes only.</p>
+
+<h2 class="eyebrow" id="agents">What an agent can ask for</h2>
+
+<p>Hooks cannot tell coffee-bar about a build that goes on after the agent is gone, or
+about a wait for another machine. For that an agent can ask, and it can read what the
+Mac has to give before it starts something large. It gets three tools:</p>
+
+<ul class="does">
+<li><code>keep_awake</code> holds the Mac for up to 4 hours, for a reason that you see in the panel. The answer says until when, and whether closing the lid still stops the work. The request also ends when the agent's program quits, unless it named the process of the work, as it should for a build that goes on alone.</li>
+<li><code>release</code> ends such a request as soon as the work is done.</li>
+<li><code>power_status</code> says what holds the Mac and why, how much battery is left, whether closing the lid puts the Mac to sleep, and whether there is room for heavy work or the Mac is already busy, hot or short of memory.</li>
+</ul>
+
+<p>The plugin on <a href="install.html">the Install page</a> brings them to Claude Code
+and Codex, and Settings prints the lines for Claude Code, Codex and Cursor. A script can
+do the same with <code>coffeebar hold</code>, <code>coffeebar release</code> and
+<code>coffeebar status</code>.</p>
+
+<p>You stay in charge. Off and the battery floor refuse every request and end the ones
+there are. <strong>Revoke</strong> in the panel ends one and refuses new ones for 1 hour.
+A request never changes the lid, the floor or the position of the switch.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#let-an-agent-ask">The quick start has the commands</a>.</p>
+
+<h2 class="eyebrow" id="tokens">Counting tokens</h2>
+
+<p>Claude Code and Codex can report how many tokens they use. coffee-bar adds them up on
+this Mac, by day, model and repository, and shows beside them the battery that the Mac
+lost while an agent worked. The panel shows today at its foot, and a click on it opens
+the page <strong>Tokens</strong> in Settings. That has up to 90 days, writes a CSV file
+and deletes everything.</p>
+
+<p>The plugin reports the counts, so there is nothing more to set up. <strong>Count
+tokens</strong> on that page turns it off. The plugin does not see what Claude Code
+asks for itself, such as the title of a session or the summary of a
+<code>/compact</code>, nor a request that you stop. In a short session that can be half of
+the tokens. For a full count, Settings has lines that send the telemetry of Claude Code
+to a second private socket.</p>
+
+<p>Two more limits. The battery is what the whole Mac lost, screen included, and not what the
+agent used. And counts that are sent while coffee-bar does not run are lost. coffee-bar
+states no price.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#count-tokens">The quick start has the rest</a>.</p>
+
+<h2 class="eyebrow" id="room">Making room</h2>
+
+<p>In Settings, under <strong>Make room</strong>, you can list the apps that you can do
+without while an agent works. The list is empty until you add one. When macOS says that
+memory is short while an agent works, the panel offers to quit those that you have not
+used for 10 minutes. When no agent has needed the Mac for 5 minutes, it offers to open
+them again. A dot on the cup says that one of the two offers waits.</p>
+
+<p>Nothing quits without a click. coffee-bar asks each app as its own Quit command does,
+so one with unsaved work asks you first, and none is forced. The app in front is not
+offered, nor one that keeps the Mac or its screen awake, as a call or music does, nor one
+that runs an agent.</p>
+
+<p>On battery, <strong>Quiet everything else</strong> can slow the same apps down while an
+agent works. One that you go to gets its speed back at once, and all of them get it back
+when the work ends.
+<a href="https://github.com/ArangoGutierrez/coffee-bar/blob/main/docs/QUICKSTART.md#optional-make-room-for-the-agents">The quick start says</a>
+which apps cannot be listed.</p>
 
 <h2 class="eyebrow">Where the app's knowledge comes from</h2>
 
-<p>Eleven Claude Code hooks, and nothing else. <a href="install.html">The Install
-page has the block to paste</a>, and until those entries exist the app runs and
-no session event ever reaches it.</p>
+<p>What your sessions are doing comes from their hooks and from nothing else.
+<a href="install.html">The Install page</a> has the plugin that brings them and the
+block to paste instead. Until one of the two is there, the app runs and no session event
+ever reaches it.</p>
 
 <p>coffee-bar reads hook events to learn whether an agent is working, and it does not read your conversations.</p>
 
-<p>Two fields in those payloads carry conversation content, and coffee-bar
-declares no property for either one. <code>transcript_path</code> and
-<code>last_assistant_message</code> reach no stored property, no log line and no
-part of the screen: they are discarded where the payload is decoded, and tests
-hold that boundary against recorded payloads that really carry both fields.</p>
+<p>The payloads carry more than coffee-bar needs: your prompt, the last reply, command
+lines, error output and the path of the transcript. It keeps what kind of event it is,
+which session, subagent and tool call it belongs to, the name of the tool, how many
+commands or subagents still run, and the folder. Everything else is discarded where the payload is decoded and reaches no stored property, no log line and no
+part of the screen. Tests hold that boundary against recorded payloads that really carry
+it.</p>
+
+<p>coffee-bar looks at one thing about you, which is how long ago the last key press or
+pointer move was. It follows your other apps only once you list one that can make room.
+<a href="privacy.html">The privacy page</a> has all of it.</p>
 
 <div class="note">
 <p>coffee-bar reports what it can see, and says so when it cannot see something.
-The panel tells you which hooks are missing from your settings file, and tells
+The panel tells you when hooks are missing from your settings file, and tells
 you separately when this copy of the app is not listening on its socket. A
 settings file that looks correct proves nothing about events arriving, so those
 two answers never merge into one.</p>
@@ -418,7 +559,7 @@ two answers never merge into one.</p>
       "name": "What does the Auto position do in coffee-bar?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Auto is the default, and the sessions decide. coffee-bar holds the Mac awake while at least one session is starting or working, and it releases the hold when every session is done or waiting on you."
+        "text": "Auto is the default, and the work decides. coffee-bar holds the Mac awake from your prompt until the agent is done, and longer while a command or a subagent that it left behind still runs."
       }
     },
     {
@@ -434,7 +575,7 @@ two answers never merge into one.</p>
       "name": "What does waiting on you mean in the coffee-bar panel?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Waiting on you is the panel heading for the sessions that are blocked on a human. Under Auto these sessions do not hold the Mac awake, and that release is the entire product."
+        "text": "Waiting on you is the panel heading for the sessions that cannot go on without you: they are at a permission prompt, or an error stopped them. Under Auto a permission prompt holds the Mac for 15 minutes, or as long as a running tool call once somebody used this Mac after it opened. Nothing reports that you answered, so the session stays there until its call ends or the agent goes on, and the panel says that the prompt may be answered."
       }
     },
     {
@@ -442,7 +583,7 @@ two answers never merge into one.</p>
       "name": "What does coffee-bar set on my Mac?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "coffee-bar asks macOS for three IOKit power assertions and nothing else. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on."
+        "text": "coffee-bar asks macOS for three IOKit power assertions, and outside lid-closed mode it changes no power setting. It holds PreventUserIdleSystemSleep and NetworkClientActive whenever it is serving, and PreventUserIdleDisplaySleep beside them only under Stays on."
       }
     },
     {
@@ -458,7 +599,7 @@ two answers never merge into one.</p>
       "name": "Can I change the coffee-bar battery floor?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The Battery floor control ships at 15%, and that is a default rather than a fixed limit. The Preferences window lets you move it, and your choice is remembered across launches."
+        "text": "The Battery floor control ships at 15%, and that is a default rather than a fixed limit. Settings, under Power, lets you move it, and your choice is remembered across launches."
       }
     },
     {
@@ -466,7 +607,7 @@ two answers never merge into one.</p>
       "name": "Can coffee-bar tell me whether lid-closed mode is armed?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "coffee-bar tells you lid-closed mode is armed at the moment you arm it from the Preferences window, and it cannot answer the question later, because the journal that records the hold belongs to root and this app runs as you."
+        "text": "While a hold that you armed from the app is on, the panel and Settings show how much time is left. coffee-bar counts that itself: it cannot read the journal that records the hold, because that belongs to root and this app runs as you. So a hold that you armed with sudo shows no time."
       }
     },
     {

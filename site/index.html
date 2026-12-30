@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.4. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -56,22 +57,15 @@
   That is deliberate and load-bearing: a visitor with JavaScript off reads the
   complete truth, and an answer engine reads facts rather than a script.
 -->
-<!--
-  DO NOT PUBLISH THIS SECTION, nor any other page of this site, until version
-  0.4.0 is released: its tag exists, its DMG is public, and the tap carries it.
-  The pages already describe parts of 0.4.0, and a visitor downloads 0.3.1 today.
-  `.github/workflows/pages.yml` looks for the first five words of this comment
-  and skips the deploy while they are here. The release change removes them.
--->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>coffee-bar — your Mac sleeps while the agent waits on you</title>
-<meta name="description" content="A macOS menu-bar app that keeps your Mac awake exactly while a coding agent is working, and lets it sleep the moment the agent is waiting on you. Screen off. No password, ever, and the app needs no root for its everyday work.">
+<meta name="description" content="A macOS menu-bar app that keeps your Mac awake while a coding agent is working, and lets it sleep when the agent is waiting on you. Screen off. No password, ever, and the app needs no root for its everyday work.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/">
 <meta property="og:title" content="coffee-bar — your Mac sleeps while the agent waits on you">
-<meta property="og:description" content="A macOS menu-bar app that keeps your Mac awake exactly while a coding agent is working, and lets it sleep the moment the agent is waiting on you. Screen off. No password, ever, and the app needs no root for its everyday work.">
+<meta property="og:description" content="A macOS menu-bar app that keeps your Mac awake while a coding agent is working, and lets it sleep when the agent is waiting on you. Screen off. No password, ever, and the app needs no root for its everyday work.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -95,7 +89,7 @@
     <li><a href="docs.html">Docs</a></li>
     <li><a href="changelog.html">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!-- page content starts here -->
@@ -109,9 +103,9 @@
     </picture>
     <h1>coffee-bar</h1>
   </div>
-  <p class="tag">Your Mac stays awake while a coding agent is working, and sleeps the moment the agent is waiting on <em>you</em>.</p>
-<a class="btn-download" href="https://github.com/ArangoGutierrez/coffee-bar/releases/download/v0.3.1/coffee-bar-0.3.1.dmg">Download for macOS</a>
-<p class="dl-meta">v0.3.1 · Apple silicon · 1059&nbsp;KB · macOS 14 or later</p>
+  <p class="tag">Your Mac stays awake while a coding agent is working, and sleeps when the agent is waiting on <em>you</em>.</p>
+<a class="btn-download" href="https://github.com/ArangoGutierrez/coffee-bar/releases/download/v0.4.0/coffee-bar-0.4.0.dmg">Download for macOS</a>
+<p class="dl-meta">v0.4.0 · Apple silicon · SET-AT-RELEASE&nbsp;KB · macOS 14 or later</p>
 </header>
 
 <section class="bench" id="bench" aria-labelledby="bench-heading">
@@ -120,18 +114,19 @@
 <p>
 Move the controls and watch the decision change. The rows behind this bench are
 the shipped policy, embedded as data — the page holds no second copy of the
-rules it is describing.
+rules it is describing. Two things are not on the bench: a request from an agent
+holds as a working agent does, and so does a permission prompt for a while.
 </p>
 
 <form class="bench-controls" id="bench-controls" hidden>
   <fieldset>
-    <legend>Serving</legend>
+    <legend>Keep the Mac awake</legend>
     <label class="bench-opt"><input type="radio" name="intent" value="stop"> Off</label>
     <label class="bench-opt"><input type="radio" name="intent" value="auto" checked> Auto</label>
     <label class="bench-opt"><input type="radio" name="intent" value="serve"> On</label>
   </fieldset>
   <fieldset>
-    <legend>Display</legend>
+    <legend>Screen</legend>
     <label class="bench-opt"><input type="radio" name="display" value="off" checked> Sleeps</label>
     <label class="bench-opt"><input type="radio" name="display" value="on"> Stays on</label>
   </fieldset>
@@ -183,7 +178,7 @@ rules it is describing.
 </p>
 
 <div class="bench-readout" id="bench-readout" role="status" aria-live="polite">
-  <p id="bench-state">Serving is on Auto, the display setting is Sleeps, the Mac is on AC power, and an agent is working.</p>
+  <p id="bench-state">The switch is on Auto, the screen is set to Sleeps, the Mac is on AC power, and an agent is working.</p>
   <ul class="bench-holds" id="bench-holds">
     <li>macOS holds <code>PreventUserIdleSystemSleep</code>.</li>
   </ul>
@@ -192,9 +187,10 @@ rules it is describing.
 
 <p class="bench-floor">
 The battery floor is a limit on the machine, not on one control position: on
-battery at or below 15%, coffee-bar releases the hold even when Serving is on
-On. Off is absolute in the other direction and outranks every session. The bench
-models the floor where it ships; the Preferences window has a control that
+battery at or below 15%, coffee-bar releases the hold even when the switch is on
+On. In Auto and On, if nobody has used the Mac for 5 minutes, it then shows a
+60-second countdown and asks macOS to sleep. Off is absolute in the other direction and outranks every session. The bench
+models the floor where it ships; <strong>Battery floor</strong> in Settings, under Power,
 moves it, and <a href="docs.html">the Docs page defines it</a>.
 </p>
 
@@ -202,11 +198,11 @@ moves it, and <a href="docs.html">the Docs page defines it</a>.
 <summary>The full decision table</summary>
 <div class="table-wrap">
 <table>
-<caption>The full decision table. Every combination of the four inputs, and what coffee-bar does with it. These 24 rows are the data the bench reads.</caption>
+<caption>The full decision table. Every combination of the four inputs on the bench, and what coffee-bar does with it. These 24 rows are the data the bench reads.</caption>
 <thead>
 <tr>
-<th scope="col">Serving</th>
-<th scope="col">Display</th>
+<th scope="col">Switch</th>
+<th scope="col">Screen</th>
 <th scope="col">On battery at or below 15%</th>
 <th scope="col">An agent is working</th>
 <th scope="col">Holds the system awake</th>
@@ -279,11 +275,12 @@ moves it, and <a href="docs.html">the Docs page defines it</a>.
 
 <h2 class="eyebrow">What you see in the menu bar</h2>
 <p>
-Two glyphs, and the cup tells you which one at a glance. It reports whether an
-assertion is held right now — not what your agents are doing, which is what the
-panel is for. These are the real glyphs, and they are monochrome on purpose:
+Two glyphs, and the cup tells you which one at a glance. A full cup means that this
+Mac is kept awake, by a hold of coffee-bar or because sleep is switched off. It does not
+say what your agents are doing, which is what the panel is for. These are the real glyphs, and they are monochrome on purpose:
 macOS tints template images to match your menu bar, so they stay legible on any
-wallpaper and in either appearance.
+wallpaper and in either appearance. A small dot on the cup means that the panel
+has an offer for you: to make room for an agent, or to open those apps again.
 </p>
 <div class="states">
   <div class="state">
@@ -312,13 +309,16 @@ wallpaper and in either appearance.
 
 <h2 class="eyebrow">What it actually does</h2>
 <ul class="does">
-  <li>Under <code>Auto</code>, holds <code>PreventUserIdleSystemSleep</code>, bound to live agent session state.</li>
-  <li><strong>Holds no display assertion by default.</strong> The screen still sleeps while the work continues. A Display control in the Preferences window opts in when you do want the screen kept on.</li>
-  <li>Under <code>Auto</code>, releases when every agent is blocked on input, not when a timer expires.</li>
-  <li>Shows how many sessions are working, and which ones are waiting on you.</li>
-  <li>Retires a session whose agent crashed, so a dead process cannot pin the machine awake for ever.</li>
-  <li>Three positions — Off, Auto, On. <strong>Off is an absolute veto</strong> and outranks everything.</li>
-  <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. The Preferences window lets you move it.</li>
+  <li>Under <code>Auto</code>, holds <code>PreventUserIdleSystemSleep</code> while an agent works: from your prompt on, through a tool call that says nothing for hours, and while a build that it left behind still runs.</li>
+  <li><strong>Holds no display assertion by default.</strong> The screen still sleeps while the work continues. <strong>Screen while the Mac is kept awake</strong> in Settings, under Power, keeps the screen on when you want that.</li>
+  <li>Under <code>Auto</code>, releases when every agent waits for your next message and left nothing running. A permission prompt holds for 15 minutes, in case you are close, and longer if you use the Mac meanwhile.</li>
+  <li>Says whether the Mac is kept awake and why, and lists your sessions: which wait on you, which work, and which are done.</li>
+  <li>Every hold under <code>Auto</code> has an end, so an agent that crashed cannot pin the machine awake for ever.</li>
+  <li><strong><a href="docs.html#agents">Lets an agent ask</a>.</strong> It can hold the Mac for up to 4 hours with a reason that you see, and read whether there is room for heavy work before it starts. You can revoke a request, and Off and the battery floor always win.</li>
+  <li><strong><a href="docs.html#tokens">Counts the tokens</a></strong> that Claude Code and Codex use, on this Mac. The plugin reports them, and a switch turns that off.</li>
+  <li><strong><a href="docs.html#room">Makes room</a>.</strong> When memory runs low while an agent works, the panel offers to quit apps that you listed and are not using, and to open them again afterwards. Nothing quits without a click.</li>
+  <li>Three positions: Off, Auto, On. <strong>Off is an absolute veto</strong> on everything the app holds. Only an armed lid-closed mode goes on, because a helper holds that.</li>
+  <li>A battery floor, which ships at 15%: on battery, at or below 15%, it does not hold. In Auto and On, when nobody is there, it also puts the Mac to sleep, after 5 minutes without input and a 60-second countdown. <strong>Battery floor</strong> in Settings, under Power, moves the floor, and <strong>Sleep at the floor</strong> below it turns that sleep off.</li>
 </ul>
 
 <div class="note">
@@ -326,10 +326,12 @@ The app needs no root for its everyday work. No password prompt, ever. No kernel
 App Store. One outbound request, and it is a version check: at most once a day,
 when it starts, and whenever you press Check now, coffee-bar asks this site
 which release is current, carrying no identifier and downloading no update.
-Everything else stays on the machine. The listener that agents post hook events
-to is a unix socket in a directory only your account can read. The app process
-never elevates its own privilege: it holds one unprivileged assertion, takes no
-credentials, and runs no interpreter as root.
+Everything else stays on the machine. Agents post their events to a unix socket
+in a directory only your account can read. The telemetry of Claude Code has a second
+one, which opens only if you send it there.
+<a href="privacy.html">Privacy</a> lists what is read and kept. The app process
+never elevates its own privilege: its assertions need none, it takes no
+credentials, and it runs no interpreter as root.
 </div>
 
 <p>
@@ -339,20 +341,21 @@ assertion says, so holding it open means changing a system setting. coffee-bar
 asks macOS to install a small helper for that, and <strong>macOS runs the
 helper, not coffee-bar</strong> — only once you have approved it yourself under
 System Settings › General › Login Items &amp; Extensions. There is no prompt to
-dismiss and still no password. The Preferences window removes it again when you
-are done, ending the hold before it unregisters.
+dismiss and still no password. The hold lasts until its time is up, the battery
+runs low or the Mac gets hot. Settings removes the helper again when
+you are done, ending the hold before it unregisters.
 <a href="docs.html">How lid-closed mode works</a>.
 </p>
 
 <h2 class="eyebrow">Next</h2>
 <p>
 <a href="install.html">Install coffee-bar</a> — the download, the Homebrew tap,
-and the eleven Claude Code hooks that tell the app what your sessions are doing.
-Until those hooks are wired the app runs but no event reaches it.
+and the plugin with the eleven Claude Code hooks that tell the app what your
+sessions are doing. Until those are in place the app runs but no event reaches it.
 </p>
 <p>
-<a href="docs.html">Read the docs</a> — what each control does, what the panel
-reports, what coffee-bar reads and what it deliberately does not read.
+<a href="docs.html">Read the docs</a>: what each control does, what ends a hold,
+what an agent can ask for, and what coffee-bar deliberately does not read.
 </p>
 
 <footer>
@@ -370,8 +373,8 @@ Built by <a href="https://github.com/ArangoGutierrez">Carlos Eduardo Arango Guti
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS 14",
   "processorRequirements": "Apple silicon (arm64)",
-  "softwareVersion": "0.3.1",
-  "downloadUrl": "https://github.com/ArangoGutierrez/coffee-bar/releases/download/v0.3.1/coffee-bar-0.3.1.dmg",
+  "softwareVersion": "0.4.0",
+  "downloadUrl": "https://github.com/ArangoGutierrez/coffee-bar/releases/download/v0.4.0/coffee-bar-0.4.0.dmg",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "author": { "@type": "Person", "name": "Carlos Eduardo Arango Gutierrez" }

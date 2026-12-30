@@ -10,7 +10,7 @@ private let provenance = ArmProvenance(
 
 @Test func theHardCeilingIsTwentyFourHours() {
     // #74 raised this from eight hours. The ceiling is the longest hold a user
-    // may ASK for — `--ttl` and the Preferences control both stop here — and it
+    // may ASK for — `--ttl` and the Settings control both stop here — and it
     // is enforced by `clamp` on both the init and the decode path, so a
     // hand-edited journal cannot exceed it either.
     //

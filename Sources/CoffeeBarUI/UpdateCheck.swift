@@ -11,7 +11,7 @@ import Foundation
 // inside the Homebrew prefix, so an app that replaced its own bundle would
 // desynchronise Homebrew's manifest and the next `brew upgrade` would fight it.
 // The whole outcome of a check is a sentence — in the panel, and in the
-// Preferences window beside the interval.
+// settings window beside the interval.
 //
 // **No Sparkle, and no package dependency of any kind.** `SECURITY.md` cites
 // the empty dependency list as a security fact — "no third-party code is
@@ -108,7 +108,7 @@ public enum UpdateCheck {
     /// user cannot see, cannot change and did not ask for is precisely what that
     /// principle forbids, and this one governs the only request this
     /// application makes off the machine. `intervalNote` states it,
-    /// `PreferencesView` renders that note unconditionally, and
+    /// `SettingsView` renders that note unconditionally, and
     /// `theIntervalIsTheOneStatedInTheWindow` holds the constant and the
     /// sentence together so the two cannot drift.
     public static let interval: TimeInterval = 24 * 60 * 60
@@ -190,7 +190,7 @@ public enum UpdateCheck {
     /// It names WHEN, and the answer is "when coffee-bar starts" rather than
     /// "when you open this window". That sentence FOLLOWED the code and has
     /// been changed in the commit that changed it: the trigger was
-    /// `PreferencesView.onAppear` while this window was the only surface that
+    /// `SettingsView.onAppear` while this window was the only surface that
     /// could show the answer, and it moved to `main.swift` the moment the panel
     /// gained its own copy of the section. A promise and its behaviour must
     /// never drift, so the two move together or not at all.
@@ -298,6 +298,14 @@ public enum UpdateCheck {
         static let status = "status"
         static let tooLarge = "tooLarge"
         static let unreadablePublished = "unreadablePublished"
+    }
+
+    /// The same for a stored one that an older version of coffee-bar may have written.
+    ///
+    /// It found the version that runs now, and "newer" is no longer true of that one.
+    static func verdict(of stored: StoredVerdict, running version: String) -> UpdateVerdict {
+        guard case .updateAvailable(let published) = stored else { return verdict(of: stored) }
+        return compare(running: version, published: published)
     }
 
     /// The verdict a stored one reads as, in this build's words.

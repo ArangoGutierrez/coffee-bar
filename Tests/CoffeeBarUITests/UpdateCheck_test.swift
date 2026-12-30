@@ -13,7 +13,7 @@ import CoffeeBarTestSupport
 //
 // **It tells you. It does not update itself.** No bundle is replaced, nothing
 // is downloaded but a few bytes of JSON, and the only outcome is a sentence in
-// the Preferences window. `brew install coffee-bar` puts the app inside the
+// the settings window. `brew install coffee-bar` puts the app inside the
 // Homebrew prefix, so a bundle that replaced itself would desynchronise
 // Homebrew's own manifest and the next `brew upgrade` would fight it.
 //
@@ -25,10 +25,9 @@ import CoffeeBarTestSupport
 
 /// The package root, resolved from `#filePath`.
 ///
-/// A fourth resolver in this target, for the reason `PreferencesView_test.swift`
-/// gives for being the third: the others are `private`, which in Swift is scoped
-/// to their own file, and widening a boundary guard's internals to save four
-/// lines is the worse trade.
+/// Its own resolver, as every file here has: the others are `private`, which in
+/// Swift is scoped to their own file, and widening a boundary guard's internals
+/// to save four lines is the worse trade.
 private var packageRoot: URL {
     URL(fileURLWithPath: #filePath)     // …/Tests/CoffeeBarUITests/UpdateCheck_test.swift
         .deletingLastPathComponent()    // …/Tests/CoffeeBarUITests

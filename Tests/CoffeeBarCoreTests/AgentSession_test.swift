@@ -31,6 +31,9 @@ private let wireFixture = """
   "lastEventAt": 800000060,
   "lastEventAwake": 5120.5,
   "openCalls": ["toolu_01"],
+  "askable": {"toolu_01": "agent-1"},
+  "prompt": {"since": 800000030, "awake": 5100, "calls": {"toolu_01": "agent-1"}, "maybeAnswered": true,
+             "hasMoved": true},
   "backgroundTasks": 2,
   "backgroundIsGuess": true,
   "turnIsOver": true,
@@ -55,6 +58,7 @@ private func wireFixture(state: String) -> Data {
       "lastEventAt": 800000060,
       "lastEventAwake": 5120.5,
       "openCalls": [],
+      "askable": {},
       "backgroundTasks": 0,
       "backgroundIsGuess": false,
       "turnIsOver": false,
@@ -100,6 +104,9 @@ private func wireFixture(state: String) -> Data {
         attentionSince: Date(timeIntervalSinceReferenceDate: 800_000_030),
         turnCount: 7)
     expected.turnIsOver = true
+    expected.askable = ["toolu_01": "agent-1"]
+    expected.prompt = AgentSession.Prompt(since: Date(timeIntervalSinceReferenceDate: 800_000_030), awake: 5100,
+                                          calls: ["toolu_01": "agent-1"], maybeAnswered: true, hasMoved: true)
 
     let decoded = try JSONDecoder().decode(AgentSession.self,
                                            from: Data(wireFixture.utf8))

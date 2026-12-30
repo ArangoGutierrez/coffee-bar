@@ -33,13 +33,15 @@ public protocol HookHealthProviding: Sendable {
     /// mid-setup and the advisory is for them — and a tool they did not name is
     /// still reported on when its file IS there, because the file is evidence
     /// and throwing it away would silence every user who has never opened
-    /// Preferences. Deciding what to SAY out of what is reported is
+    /// Settings. Deciding what to SAY out of what is reported is
     /// `ServingModel.hookAdvisory`'s job, one layer up, where the user's choice
     /// lives.
     func statuses(advising selected: Set<AgentTool>) -> [AgentTool: HookHealthStatus]
     /// Whether Claude Code's file wires the event that ends an interrupted call,
     /// or `nil` when nothing could be read from the file.
     func reportsInterrupts() -> Bool?
+    /// How each tool that this source covers is connected.
+    func setUps() -> [AgentTool: AgentSetUp]
 }
 
 extension HookHealthProviding {
@@ -225,7 +227,7 @@ public struct HookHealthReader: HookHealthProviding {
     ///
     /// The file being there is still evidence in its own right, which is why
     /// this is an `||` and not a replacement. A user who has never opened
-    /// Preferences has named nothing, and coffee-bar has to keep working for
+    /// Settings has named nothing, and coffee-bar has to keep working for
     /// them: `ServingModel` decides what an empty answer means, and this reader
     /// only ever reports what it can see.
     ///
@@ -252,10 +254,31 @@ public struct HookHealthReader: HookHealthProviding {
     public func status(for tool: AgentTool,
                        advising selected: Set<AgentTool> = []) -> HookHealthStatus? {
         guard let url = hookFiles[tool] else { return nil }
-        guard selected.contains(tool)
+        let pluginInstalled = tool == .codex && hasCodexPlugin
+        guard selected.contains(tool) || pluginInstalled
                 || FileManager.default.fileExists(atPath: url.path)
         else { return nil }
-        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginFindsApp: pluginFindsApp)
+        return HookHealth.status(of: try? Data(contentsOf: url), for: tool, pluginInstalled: pluginInstalled,
+                                 pluginFindsApp: pluginFindsApp)
+    }
+
+    /// Beside the hook file this reader was given, so a reader built for another
+    /// tool looks nowhere.
+    private var hasCodexPlugin: Bool {
+        guard let url = hookFiles[.codex] else { return false }
+        let folder = url.deletingLastPathComponent().appending(path: ControlSnippet.codexPluginFolder)
+        return FileManager.default.fileExists(atPath: folder.path)
+    }
+
+    public func setUps() -> [AgentTool: AgentSetUp] {
+        let findsApp = pluginFindsApp
+        return hookFiles.reduce(into: [:]) { found, file in
+            let data = try? Data(contentsOf: file.value), hasPlugin = file.key == .codex && hasCodexPlugin
+            var setUp = HookHealth.setUp(of: file.key, in: data, pluginInstalled: hasPlugin, pluginFindsApp: findsApp)
+            // A folder of that name, or a file that this user may not read.
+            if data == nil, !hasPlugin, FileManager.default.fileExists(atPath: file.value.path) { setUp.isBroken = true }
+            found[file.key] = setUp
+        }
     }
 
     public func reportsInterrupts() -> Bool? {

@@ -135,6 +135,23 @@ private func runningTasks(_ json: String) throws -> Int {
     #expect(try runningTasks(#"[{"type":"something new","status":"running"}]"#) == 1)
 }
 
+@Test func theEndOfATurnSaysWhetherAnAgentGoesOn() throws {
+    func runsSubagent(_ type: String, _ status: String = "running") throws -> Bool {
+        let raw = Data(#"""
+        {"hook_event_name":"Stop","session_id":"s","background_tasks":
+         [{"type":"shell","status":"running"},{"type":"\#(type)","status":"\#(status)"}]}
+        """#.utf8)
+        return try JSONDecoder().decode(HookEvent.self, from: raw).runsSubagent
+    }
+    for type in ["subagent", "teammate", "workflow"] {
+        #expect(try runsSubagent(type), "\(type)")
+        #expect(try !runsSubagent(type, "completed"), "\(type)")
+    }
+    for type in ["shell", "monitor", "MCP task", "cloud session"] {
+        #expect(try !runsSubagent(type), "\(type)")
+    }
+}
+
 @Test func aTaskListOfAnotherShapeCostsOnlyTheCount() throws {
     // Named bug this catches: one changed field in a payload that ends a turn
     // failing the whole payload, so the turn never ends.
@@ -196,12 +213,25 @@ private func runningTasks(_ json: String) throws -> Int {
 
 @Test func aCallIDOfAnyLengthIsNotKept() throws {
     // The body of one event may be a mebibyte, and an open call is remembered.
-    func id(_ length: Int) throws -> String? {
-        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"\#(String(repeating: "a", count: length))"}"#.utf8)
-        return try JSONDecoder().decode(HookEvent.self, from: raw).toolUseID
+    func ids(_ length: Int) throws -> [String?] {
+        let id = String(repeating: "a", count: length)
+        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"\#(id)","agent_id":"\#(id)"}"#.utf8)
+        let event = try JSONDecoder().decode(HookEvent.self, from: raw)
+        return [event.toolUseID, event.agentID]
     }
-    #expect(try id(256)?.count == 256)
-    #expect(try id(257) == nil)
+    #expect(try ids(256).map { $0?.count } == [256, 256])
+    #expect(try ids(257) == [nil, nil])
+}
+
+@Test func anEventInsideASubagentNamesIt() throws {
+    // As the hook reference of Claude Code has it: the field is there in a subagent only.
+    func agent(_ more: String) throws -> String? {
+        let raw = Data(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_use_id":"t"\#(more)}"#.utf8)
+        return try JSONDecoder().decode(HookEvent.self, from: raw).agentID
+    }
+    #expect(try agent(#","agent_id":"agent-abc123","agent_type":"Explore""#) == "agent-abc123")
+    #expect(try agent("") == nil)
+    #expect(try agent(#","agent_id":7"#) == nil)
 }
 
 @Test func sessionStartCarriesASmallerFieldSetThanAToolEvent() throws {
@@ -252,6 +282,8 @@ private func runningTasks(_ json: String) throws -> Int {
     let longest = String(repeating: "s", count: HookEvent.longestSessionID)
     #expect(try event(session: longest, folder: "/src").sessionID == longest)
     #expect(throws: DecodingError.self) { try event(session: longest + "s", folder: "/src") }
+    // All sessions without a name would be one, and the end of one would end the others.
+    #expect(throws: DecodingError.self) { try event(session: "", folder: "/src") }
 
     // The folder is only shown, so a turn still ends without it.
     let deep = "/" + String(repeating: "d", count: Int(PATH_MAX) - 1)

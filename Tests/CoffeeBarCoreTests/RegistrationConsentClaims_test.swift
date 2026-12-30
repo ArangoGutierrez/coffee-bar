@@ -72,18 +72,16 @@ import Testing
 ///
 /// **2. It discriminates, so the true sentences survive.** Saying a prompt does
 /// not exist, or would be needed by some product that is not this one, is TRUE
-/// and has to stay sayable. Three of them are in the tree today and they are
+/// and has to stay sayable. Two of them are in the tree today and they are
 /// not exceptions to the rule, they are the rule stated backwards:
 ///
 /// - `SECURITY.md` — "The app shows **no** authorization prompt", about the
 ///   v0.2 `sudo` path, where nothing is shown and nothing is installed.
-/// - `Sources/CoffeeBarUI/PreferencesView.swift` — a switch there "would have
-///   to grow an authorization prompt".
 /// - `Tests/CoffeeBarUITests/LidClosedPanel_test.swift` — a softened sentence
 ///   "describes a product that would need an authorization prompt to exist".
 ///
-/// The last two carry no verb of presenting, so no pattern below reaches them
-/// and they need no exemption at all. That is the design working: the rule
+/// The second carries no verb of presenting, so no pattern below reaches it
+/// and it needs no exemption at all. That is the design working: the rule
 /// forbids the ASSERTION that something is shown, not the word "prompt".
 ///
 /// ## The allowlist, and why it is three strings and not three files
@@ -414,8 +412,6 @@ func consentPromptClaims(in text: String) -> [String] {
     let mustSurvive = [
         ("SECURITY.md",
          "The app shows no authorization prompt, installs no privileged helper of its own,"),
-        ("Sources/CoffeeBarUI/PreferencesView.swift",
-         "a switch here would have to grow an authorization prompt"),
         ("Tests/CoffeeBarUITests/LidClosedPanel_test.swift",
          "would need an authorization prompt to exist"),
         ("Tests/CoffeeBarUITests/PrivilegedHelperClient_test.swift",

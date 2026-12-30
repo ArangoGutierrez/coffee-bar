@@ -249,7 +249,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
     // reader told about nobody still reports what it can see.
     //
     // Named bug this catches: `selected.contains(tool)` replacing the existence
-    // test rather than joining it. Every user who has never opened Preferences
+    // test rather than joining it. Every user who has never opened Settings
     // would then hear nothing about the tool they actually run.
     let root = packageRoot.appending(path: "Tests/Fixtures")
     let reader = HookHealthReader(hookFiles: [
@@ -401,7 +401,7 @@ private func scratchCopy(of fixture: String) throws -> URL {
 /// second.
 ///
 /// Internal rather than `private`, which in Swift is scoped to this file.
-/// `PreferencesView_test.swift` holds the same no-write line over the window
+/// `ViewWiring_test.swift` holds the same no-write line over the window
 /// that offers the Copy button, and it is the same line for the same reason:
 /// design §6 says print, never write. ONE list in this target, not two — a
 /// second copy drifts from this one, and the two guards then disagree about
@@ -415,9 +415,9 @@ let forbiddenWriteCalls = [
     // characters of Darwin and it walked straight through both entries.
     //
     // `write(` matches all three spellings, and it costs nothing measurable —
-    // no file either this guard or
-    // `thePreferencesWindowNeverWritesAnAgentToolsSettingsFile` reads contains
-    // the substring anywhere, comments included. Every `write(` under
+    // no file that this guard reads contains the substring, comments included,
+    // and of those that `noViewGoesAroundTheModel` reads only the page that
+    // exports the token counts. Every `write(` under
     // `Sources/` today is in `CoffeeBarPower`, `CoffeeBarClient`,
     // `CoffeeBarProbe` or `CoffeeBarGovernorHarness`, and none of those names
     // a way to reach an agent tool's settings file.
@@ -448,7 +448,7 @@ let forbiddenWriteCalls = [
     // tool's real settings file, and the full suite stayed green.
     //
     // That is design §6 phase 2 — "print, never write" — shipping with every
-    // check green, on the one invariant the Agent tools section exists to
+    // check green, on the one invariant the agents section exists to
     // protect. `Process(` is the only way a Swift process starts a subprocess
     // without an explicit `import Darwin`, so it is where that route has to be
     // refused.
@@ -474,7 +474,7 @@ let forbiddenWriteCalls = [
 /// them — a six-line `HookInstaller` appended to
 /// `Sources/CoffeeBarUI/ProcessGovernance.swift` calling
 /// `try? Data(snippet.utf8).write(to: HookHealthReader.defaultURL(for: tool))`,
-/// with a `Button("Install")` beside Reveal in the Preferences window. That
+/// with a `Button("Install")` beside Reveal in the settings window. That
 /// build TRUNCATES AND OVERWRITES `~/.claude/settings.json`,
 /// `~/.codex/hooks.json` and `~/.cursor/hooks.json`, and the whole suite stayed
 /// green: `ProcessGovernance.swift` spells neither `.claude/settings.json` nor
@@ -555,7 +555,7 @@ let pathReachingTokens = [
     // slip past this anchor is how the next file that really does write one
     // gets in.
     //
-    // `PreferencesView.swift` joined when this scan started keying on the
+    // `AgentsPage.swift` joined when this scan started keying on the
     // ACCESSORS rather than on the spelling, and it is the file the widening
     // exists for. It names `HookHealth.settingsPath(for:)` to LABEL each tool's
     // row and `HookHealthReader.defaultURL(for:)` to hand Finder something to
@@ -566,22 +566,15 @@ let pathReachingTokens = [
     // It is also what stops the widening being undone quietly. Delete the label
     // and the Reveal button and this window drops out of the scan; the equality
     // below then goes RED rather than letting a file leave the loop in silence.
-    // `QuickStartView.swift` joined with issue #52, for the first half of the
-    // reason `PreferencesView.swift` is here and NOT the second: it names
-    // `HookHealth.settingsPath(for:)` to label each tool's row, and it
-    // deliberately offers no Reveal button and no Copy button at all. A
-    // first-run page is where "coffee-bar could just write this for you" is most
-    // tempting and least examined — the user has three unwired files in front of
-    // them and no idea what to do next — so the no-write line is held over this
-    // surface from the day it lands rather than after somebody reaches for it.
     // `TapWiringReader.swift` reads the `env` block to tell whether Claude Code
     // reports its token counts here, and `TapSnippet.swift` prints the lines.
     // `TokenText.swift` tells the user which file to paste them into.
-    #expect(knowsThePath.sorted() == ["HookHealth.swift",
+    // `AgentRows.swift` names the file from which pasted hooks should come out.
+    #expect(knowsThePath.sorted() == ["AgentRows.swift",
+                                      "AgentsPage.swift",
+                                      "HookHealth.swift",
                                       "HookHealthReader.swift",
                                       "HookSnippet.swift",
-                                      "PreferencesView.swift",
-                                      "QuickStartView.swift",
                                       "ServingModel.swift",
                                       "TapSnippet.swift",
                                       "TapWiringReader.swift",
@@ -629,4 +622,105 @@ func aPluginThatDoesNotFindTheAppIsNotWired(mode: Int?) throws {
     #expect(ServingModel.advisory(for: .claudeCode, status: .strandedPlugin) == """
         The Claude Code plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
         """)
+    #expect(ServingModel.advisory(for: .codex, status: .strandedPlugin) == """
+        The Codex plugin does not find coffee-bar, so no session arrives. Move CoffeeBar.app to Applications.
+        """)
+}
+
+// MARK: - The plugin of Codex
+
+/// A home folder of Codex, with the plugin or without.
+private func codexHome(plugin: Bool, hooks: String? = nil, app: Bool = true) throws -> HookHealthReader {
+    let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "coffee-bar-codex-\(UUID().uuidString)")
+    let programs = folder.appending(path: "CoffeeBar.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+    if app {
+        #expect(FileManager.default.createFile(atPath: programs.appending(path: "coffeebar").path, contents: Data(),
+                                               attributes: [.posixPermissions: 0o755]))
+    }
+    // As `codex plugin add` leaves it. `codex plugin remove` takes the last two folders.
+    let place = "plugins/cache/coffee-bar" + (plugin ? "/coffee-bar/0.4.0" : "")
+    try FileManager.default.createDirectory(at: folder.appending(path: place), withIntermediateDirectories: true)
+    let file = folder.appending(path: "hooks.json")
+    if let hooks { try Data(hooks.utf8).write(to: file) }
+    return HookHealthReader(hookFiles: [.codex: file], pluginPlaces: ["/nowhere", folder.path])
+}
+
+@Test func anInstalledCodexPluginIsWiredWithoutAHookFile() throws {
+    let reader = try codexHome(plugin: true)
+    #expect(reader.statuses() == [.codex: .wired])
+    #expect(reader.setUps() == [.codex: AgentSetUp(plugin: .on, reportsTokens: true)])
+    let gone = try codexHome(plugin: false)
+    #expect(gone.statuses() == [:])
+    #expect(gone.statuses(advising: [.codex]) == [.codex: .unreadable])
+    #expect(gone.setUps() == [.codex: AgentSetUp()])
+}
+
+@Test func hooksOfSomebodyElseBesideTheCodexPluginAreNoFault() throws {
+    let others = #"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#
+    #expect(try codexHome(plugin: true, hooks: others).statuses() == [.codex: .wired])
+    #expect(try codexHome(plugin: true, hooks: others, app: false).statuses() == [.codex: .strandedPlugin])
+    guard case .missing(let events) = try codexHome(plugin: false, hooks: others).status(for: .codex) else {
+        Issue.record("a file without our hooks reached another verdict")
+        return
+    }
+    #expect(events.count == 5)
+}
+
+@Test func whoReportsTokensIsReadFromTheHooks() throws {
+    let snippet = try #require(HookSnippet.json(for: .codex))
+    #expect(try codexHome(plugin: false, hooks: snippet).setUps()
+            == [.codex: AgentSetUp(ownHooks: .all, reportsTokens: true)])
+    // What an earlier version printed.
+    let older = snippet.replacing("PostModelRequest", with: "Other")
+    #expect(try codexHome(plugin: false, hooks: older).statuses() == [.codex: .wired])
+    #expect(try codexHome(plugin: false, hooks: older).setUps() == [.codex: AgentSetUp(ownHooks: .all)])
+    #expect(try codexHome(plugin: true, hooks: older).setUps()
+            == [.codex: AgentSetUp(plugin: .on, ownHooks: .all, reportsTokens: true)])
+    #expect(try pluginOn(command: 0o755).setUps() == [.claudeCode: AgentSetUp(plugin: .on, reportsTokens: true)])
+    // The hooks of Claude Code have no such event. Only its plugin does.
+    #expect(HookHealthReader(settingsURL: fixtures.appending(path: "wired.json")).setUps()
+            == [.claudeCode: AgentSetUp(ownHooks: .all)])
+}
+
+/// Named bug this catches: "No count" for ever beside a plugin that starts nothing,
+/// where the pasted hooks make the rest look well.
+@Test func aPluginThatDoesNotFindTheAppReportsNoTokens() throws {
+    #expect(try pluginOn(command: nil).setUps() == [.claudeCode: AgentSetUp(plugin: .stranded)])
+    #expect(try codexHome(plugin: true, app: false).setUps() == [.codex: AgentSetUp(plugin: .stranded)])
+}
+
+@Test func aPluginThatIsSwitchedOffIsNotTakenForNone() throws {
+    // As `claude plugin disable` leaves it. `claude plugin uninstall` takes the entry away.
+    let folder = FileManager.default.temporaryDirectory.appending(path: "coffee-bar-off-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "settings.json")
+    func setUp(_ text: String) throws -> AgentSetUp? {
+        try Data(text.utf8).write(to: file)
+        return HookHealthReader(settingsURL: file).setUps()[.claudeCode]
+    }
+    #expect(try setUp(#"{"enabledPlugins": {"coffee-bar@coffee-bar": false}}"#) == AgentSetUp(plugin: .off))
+    #expect(try setUp(#"{"enabledPlugins": {"other@other": false}}"#) == AgentSetUp())
+    // One pasted hook of many, and it is not one of those that decide something.
+    #expect(try setUp(#"{"hooks": {"Interrupt": [{"hooks": [{"type": "command", "command": "coffeebar hook"}]}]}}"#)
+            == AgentSetUp(ownHooks: .some))
+    #expect(try setUp(#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}"#) == AgentSetUp())
+    // Broken is something else than not there, and than empty.
+    #expect(try setUp(#"{"hooks": {,}"#) == AgentSetUp(isBroken: true))
+    #expect(try setUp("") == AgentSetUp())
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+    #expect(HookHealthReader(settingsURL: file).setUps() == [.claudeCode: AgentSetUp(isBroken: true)])
+    try FileManager.default.removeItem(at: file)
+    #expect(HookHealthReader(settingsURL: file).setUps() == [.claudeCode: AgentSetUp()])
+}
+
+@Test func theHooksOfCursorAreFoundInTheirOwnShape() {
+    let files = packageRoot.appending(path: "Tests/Fixtures/cursor-settings")
+    func setUp(_ name: String) -> AgentSetUp? {
+        HookHealthReader(hookFiles: [.cursor: files.appending(path: name)]).setUps()[.cursor]
+    }
+    #expect(setUp("wired-with-turn-signals.json") == AgentSetUp(ownHooks: .all))
+    #expect(setUp("missing-session-start.json") == AgentSetUp(ownHooks: .some))
+    #expect(setUp("captured.json") == AgentSetUp())
 }

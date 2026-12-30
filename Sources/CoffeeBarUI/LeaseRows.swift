@@ -47,7 +47,7 @@ struct LeaseRowsView: View {
                         }
                     }
                 }
-                // The same two bounds as `AttentionListView`, for the same reasons.
+                // The same two bounds as `SessionListView`, for the same reasons.
                 .frame(maxHeight: Self.maximumListHeight)
                 .fixedSize(horizontal: false, vertical: true)
                 .scrollBounceBehavior(.basedOnSize)

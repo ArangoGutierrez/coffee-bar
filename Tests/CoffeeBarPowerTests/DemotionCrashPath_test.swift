@@ -156,6 +156,10 @@ private func buildStateReporter() throws -> (binary: String, stateFile: String) 
     return (binary.path, dir.appendingPathComponent("state").path)
 }
 
+/// macOS scans a program that was just built before its first start, and on a busy Mac that
+/// took more than 10 seconds. A helper that starts sooner is not waited for any longer.
+private let helperStartLimit: TimeInterval = 60
+
 /// Polls `path` until the helper has written `want`, and reports whether it did.
 private func reportReaches(_ want: String, at path: String, within seconds: TimeInterval) -> Bool {
     let deadline = Date().addingTimeInterval(seconds)
@@ -199,7 +203,7 @@ private func readReport(at path: String) -> String? {
 
     // Pins the premise. Sampling before the helper has written anything would
     // count "not started yet" as a torn read and fail for the wrong reason.
-    try #require(reportReaches("0", at: helper.stateFile, within: 10),
+    try #require(reportReaches("0", at: helper.stateFile, within: helperStartLimit),
                  "the child never reported its state; the sampling below would measure nothing")
 
     var samples = 0
@@ -242,7 +246,7 @@ private func readReport(at path: String) -> String? {
     // state goes away. `1` is what `getpriority` reports for a process that
     // demoted ITSELF, matching the test that
     // `SpikeProbe_test.swift` "pins the two things S5 actually claims".
-    try #require(reportReaches("1", at: helper.stateFile, within: 10),
+    try #require(reportReaches("1", at: helper.stateFile, within: helperStartLimit),
                  "the child never entered Darwin background state; every assertion below would be vacuous")
 
     // Read through the cross-process instrument too, so this test names which
@@ -293,7 +297,7 @@ private func readReport(at path: String) -> String? {
     defer { if child.isRunning { kill(child.processIdentifier, SIGKILL) } }
 
     // Pins the premise: the target starts un-demoted and is really reporting.
-    try #require(reportReaches("0", at: helper.stateFile, within: 10),
+    try #require(reportReaches("0", at: helper.stateFile, within: helperStartLimit),
                  "the child never reported its state; the reading below would be stale")
     let before = try #require(bsdFlags(of: child.processIdentifier))
     try #require(before & extDarwinBG == 0,
@@ -347,7 +351,7 @@ private func readReport(at path: String) -> String? {
     victim.arguments = [victimHelper.stateFile]
     try victim.run()
     defer { if victim.isRunning { kill(victim.processIdentifier, SIGKILL) } }
-    try #require(reportReaches("0", at: victimHelper.stateFile, within: 10),
+    try #require(reportReaches("0", at: victimHelper.stateFile, within: helperStartLimit),
                  "the victim never started; the readings below would be stale")
 
     let demoter = Process()
@@ -356,7 +360,7 @@ private func readReport(at path: String) -> String? {
     try demoter.run()
     defer { if demoter.isRunning { kill(demoter.processIdentifier, SIGKILL) } }
 
-    try #require(reportReaches("demote rc=0 errno=0", at: demoterHelper.stateFile, within: 10),
+    try #require(reportReaches("demote rc=0 errno=0", at: demoterHelper.stateFile, within: helperStartLimit),
                  "the demoter never reported a successful call; nothing below would be about a demotion")
     let held = try #require(bsdFlags(of: victim.processIdentifier))
     try #require(held & extDarwinBG != 0,

@@ -55,7 +55,7 @@ private func parse(_ arguments: [String]) -> Invocation {
         case "--json":
             invocation.wantsJSON = true
         // The SYMBOL, never the literal it used to be. `ServingModel` prints
-        // this same flag into the command the Preferences window hands the
+        // this same flag into the command the settings window hands the
         // user, and `parse()` ignores unknown flags — so two spellings do not
         // error, they silently discard the hold the user chose (#74).
         case ProbeVerb.ttlFlag:
@@ -127,7 +127,8 @@ private func makeWatchdogService() -> WatchdogService {
         // battery FLOOR comes from `WatchdogPolicy.default`, whose initialiser
         // calls `BatteryFloor.bounded` — the same single rule `PowerInputs.init`
         // uses. No second, unbounded path to the floor is opened.
-        environment: SystemWatchdogEnvironment())
+        environment: SystemWatchdogEnvironment(),
+        lid: ShutLidSleeper())
 }
 
 // No `default`. Every verb `ProbeVerb` declares has to be handled here or this
@@ -241,8 +242,9 @@ case .report:
 
 case .revert:
     do {
-        let undone = try makeWatchdogService().revertNow()
-        print(undone ? "reverted" : "nothing was armed")
+        try makeWatchdogService().revertNow {
+            if case .success(let undone) = $0 { print(undone ? "reverted" : "nothing was armed") }
+        }
     } catch {
         fail("could not revert: \(error)", code: 70)
     }
@@ -308,6 +310,7 @@ case .serve:
             power: PmsetSleepDisabledController(runner: runner),
             supervisor: RegisteredJobSupervisor(),
             notifier: notifier,
-            environment: SystemWatchdogEnvironment()),
+            environment: SystemWatchdogEnvironment(),
+            lid: ShutLidSleeper()),
         notifier: notifier).serveForever()
 }

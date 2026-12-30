@@ -58,6 +58,26 @@ struct SettingsStoreTests {
         #expect(!FileManager.default.fileExists(atPath: own.deletingLastPathComponent().path))
     }
 
+    // MARK: - What an earlier version left
+
+    /// The betas of v0.4.0 listened on a port for Codex, and kept the token of it here.
+    /// Named bug this catches: a secret of no use that stays in the preferences for good.
+    @Test func whatThePortOfCodexLeftBehindIsRemovedAndNothingElseIs() throws {
+        let suite = try throwawaySuite()
+        defer { suite.remove() }
+        suite.defaults.set(["a-secret"], forKey: "codexSecret")
+        suite.defaults.set(14318, forKey: "codexPort")
+        suite.defaults.set(true, forKey: "countsTokens")
+        suite.defaults.set(["codex"], forKey: "agentTools")
+
+        UserDefaultsSettingsStore(defaults: suite.defaults).removeWhatNobodyReads()
+
+        #expect(suite.defaults.object(forKey: "codexSecret") == nil)
+        #expect(suite.defaults.object(forKey: "codexPort") == nil)
+        #expect(suite.defaults.object(forKey: "countsTokens") as? Bool == true)
+        #expect(suite.defaults.object(forKey: "agentTools") as? [String] == ["codex"])
+    }
+
     // MARK: - Unset is not false
 
     @Test func anUnreadKeyAnswersNilRatherThanFalse() throws {
@@ -256,7 +276,7 @@ struct SettingsStoreTests {
         // built-in `integer(forKey:)` answers 0 for a key nobody wrote, and a
         // hold of 0 seconds printed into `--ttl` arms a mode that expires before
         // the watchdog's first tick — lid-closed mode would appear to do nothing
-        // at all for every user who never opened Preferences.
+        // at all for every user who never opened Settings.
         let suite = try throwawaySuite()
         defer { suite.remove() }
         let store = UserDefaultsSettingsStore(defaults: suite.defaults)
@@ -391,7 +411,7 @@ struct SettingsStoreTests {
         //   - CHOSE SOMETHING — a set.
         //
         // Named bug this catches: `?? []` on the read. That folds the first two
-        // together, so an existing user who has never opened Preferences is
+        // together, so an existing user who has never opened Settings is
         // treated as one who ticked every box off, and the panel goes quiet for
         // the first-run user the advisory exists for. Issue #52's wizard has to
         // tell the same two apart to know whom to show itself to.
@@ -580,7 +600,7 @@ struct SettingsStoreTests {
         // consequence the others do not: it is the ONLY thing that stops the
         // update check running again. A rename reads as "never checked" on the
         // next launch, so coffee-bar posts a request off the machine at every
-        // start — the "at most once a day" the Preferences window states would
+        // start — the "at most once a day" the settings window states would
         // be false, silently, and nothing anywhere would report it.
         //
         // It collides most dangerously with `batteryFloorPercent` and
@@ -703,7 +723,7 @@ struct SettingsStoreTests {
         // default here — but the seam answers `nil`, and the installer's guard
         // is written against `== true` so that BOTH readings refuse. A `?? true`
         // anywhere on this path installs a launch agent for every user who has
-        // never opened Preferences, which is the one thing design §6 forbids
+        // never opened Settings, which is the one thing design §6 forbids
         // outright.
         let suite = try throwawaySuite()
         defer { suite.remove() }
@@ -736,66 +756,12 @@ struct SettingsStoreTests {
         #expect(next.bool(forKey: SettingsKey.launchAtLogin) == true)
     }
 
-    // MARK: - Counting Codex tokens
+    // MARK: - Counting tokens
 
-    @Test func theCodexKeysNeverChangeAndCollideWithNothing() {
-        #expect(SettingsKey.codexPort == "codexPort")
-        #expect(SettingsKey.codexSecret == "codexSecret")
-        // The numbers and the lists they could be read as.
-        #expect(Set([SettingsKey.codexPort, SettingsKey.batteryFloorPercent,
-                     SettingsKey.lidClosedHoldSeconds, SettingsKey.lastUpdateCheck]).count == 4)
-        #expect(Set([SettingsKey.codexSecret, SettingsKey.standingPosition,
-                     SettingsKey.demotableProcessNames, SettingsKey.agentTools,
-                     SettingsKey.lastUpdateVerdict]).count == 5)
-    }
-
-    @Test func codexIsNotCountedUntilItIsAskedFor() throws {
-        let suite = try throwawaySuite()
-        defer { suite.remove() }
-        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
-        #expect(store.codexTap() == nil)
-
-        let on = store.turnCodexTapOn()
-        #expect(on.port == 8788)
-        // 128 bits, and the store says the same after a restart.
-        #expect(on.token.count == 32)
-        #expect(on.token.allSatisfy { "0123456789abcdef".contains($0) })
-        #expect(UserDefaultsSettingsStore(defaults: suite.defaults).codexTap() == on)
-        // On again is not a new token: the lines in the user's file still hold.
-        #expect(store.turnCodexTapOn() == on)
-    }
-
-    @Test func turningCodexOffDiscardsTheToken() throws {
-        // Named bug this catches: a token that leaked still working after the
-        // user turned the port off and on to be rid of it.
-        let suite = try throwawaySuite()
-        defer { suite.remove() }
-        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
-        let first = store.turnCodexTapOn()
-        store.turnCodexTapOff()
-        #expect(store.codexTap() == nil)
-        #expect(!String(describing: suite.defaults.dictionaryRepresentation()).contains(first.token))
-        #expect(store.turnCodexTapOn().token != first.token)
-    }
-
-    @Test func aPortThatCannotBeUsedIsNotStored() throws {
-        let suite = try throwawaySuite()
-        defer { suite.remove() }
-        let store = UserDefaultsSettingsStore(defaults: suite.defaults)
-        let token = store.turnCodexTapOn().token
-        #expect(store.setCodexPort(9000))
-        #expect(store.codexTap() == CodexTap(port: 9000, token: token))
-        for port in [-1, 0, 80, 1023, 65_536, 9_000_000] {
-            #expect(!store.setCodexPort(port), "\(port)")
-            #expect(store.codexTap()?.port == 9000, "\(port)")
-        }
-        #expect(store.setCodexPort(1024) && store.setCodexPort(65_535))
-        // What somebody else wrote there.
-        store.setInteger(80, forKey: SettingsKey.codexPort)
-        #expect(store.codexTap()?.port == 8788)
-        for bad in [[], ["short"], [token, token], [String(repeating: "x", count: 32)]] {
-            store.setStringArray(bad, forKey: SettingsKey.codexSecret)
-            #expect(store.codexTap() == nil, "\(bad)")
-        }
+    @Test func theTokenKeyNeverChangesAndCollidesWithNothing() {
+        #expect(SettingsKey.countsTokens == "countsTokens")
+        // The flags it could be read as.
+        #expect(Set([SettingsKey.countsTokens, SettingsKey.holdDisplayAwake, SettingsKey.quietEverythingElse,
+                     SettingsKey.quickStartCompleted, SettingsKey.launchAtLogin]).count == 5)
     }
 }

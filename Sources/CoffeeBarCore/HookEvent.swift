@@ -108,6 +108,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// longer one is refused: cut short, it could be the name of another session.
     static let longestSessionID = 256
 
+    /// An empty one is refused too: every session without a name would be the same one, and
+    /// the end of one would end the hold of the others.
+    static func isPossibleSessionID(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= longestSessionID }
+
     public let sessionID: String
     /// `nil` too for a path longer than macOS allows.
     public let cwd: String?
@@ -125,18 +129,32 @@ public struct HookEvent: Decodable, Equatable, Sendable {
 
     public let toolName: String?
 
-    /// The longest `toolUseID` accepted, in bytes. Claude Code's have 30.
+    /// The longest `toolUseID` and `agentID` accepted, in bytes. The calls of Claude Code
+    /// have 30.
     static let longestCallID = 256
 
     /// Pairs the end of a tool call with its start. `nil` for a sender that has
     /// no such id, and for an id over `longestCallID`.
     public let toolUseID: String?
 
+    /// The subagent that the event comes from. `nil` for the agent that the user talks to,
+    /// and for a sender that does not say.
+    public let agentID: String?
+
     /// What a `notification` is about, or `nil` for one this version ignores.
     public let notification: NotificationKind?
 
     /// How many background tasks still use this Mac at the end of a turn.
     public let runningBackgroundTasks: Int
+
+    /// Whether one of them runs an agent, which can ask for a permission.
+    public let runsSubagent: Bool
+
+    /// What a request to the model cost, on the event of a request only.
+    public let usage: RequestUsage?
+    /// Whether the event says what the request cost in a way this version does not
+    /// know, in whole or in part.
+    public let usageIsMisread: Bool
 
     /// The process the hook ran under, when the sender names it. The listener
     /// sets it from a header, and nothing in a payload can.
@@ -150,6 +168,7 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         case reason
         case toolName = "tool_name"
         case toolUseID = "tool_use_id"
+        case agentID = "agent_id"
         case notificationType = "notification_type"
         case backgroundTasks = "background_tasks"
     }
@@ -157,10 +176,23 @@ public struct HookEvent: Decodable, Equatable, Sendable {
     /// `nil` for an event this version does not act on.
     public var kind: HookEventKind? { HookEventKind(rawValue: hookEventName) }
 
+    /// Whether this is about one request to a model, and not about who works.
+    public var isRequest: Bool { hookEventName == RequestUsage.eventName }
+
+    /// Whether a session begins here, with the hooks that are there now. `/clear` and a
+    /// compaction say the same word of a session that goes on.
+    ///
+    /// Cursor has its own spelling, which `kind` does not know.
+    public var startsASession: Bool {
+        (kind == .sessionStart && source != "clear" && source != "compact")
+            || hookEventName == CursorEventKind.sessionStart.rawValue
+    }
+
     public init(hookEventName: String, sessionID: String, cwd: String? = nil,
                 source: String? = nil, sessionSwitch: SessionSwitch? = nil, toolName: String? = nil,
-                toolUseID: String? = nil, notification: NotificationKind? = nil,
-                runningBackgroundTasks: Int = 0) {
+                toolUseID: String? = nil, agentID: String? = nil, notification: NotificationKind? = nil,
+                runningBackgroundTasks: Int = 0, runsSubagent: Bool = false,
+                usage: RequestUsage? = nil, usageIsMisread: Bool = false) {
         self.hookEventName = hookEventName
         self.sessionID = sessionID
         self.cwd = cwd
@@ -168,17 +200,21 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         self.sessionSwitch = sessionSwitch
         self.toolName = toolName
         self.toolUseID = toolUseID
+        self.agentID = agentID
         self.notification = notification
         self.runningBackgroundTasks = runningBackgroundTasks
+        self.runsSubagent = runsSubagent
+        self.usage = usage
+        self.usageIsMisread = usageIsMisread
     }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
-        guard sessionID.utf8.count <= Self.longestSessionID else {
+        guard Self.isPossibleSessionID(sessionID) else {
             throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
-                                                   debugDescription: "The session id is too long.")
+                                                   debugDescription: "The session id is empty or too long.")
         }
 
         // `try?` on the rest. An agent release that changes one of them must cost
@@ -194,12 +230,18 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         default: nil
         }
         sessionSwitch = word.flatMap(SessionSwitch.init(rawValue:))
-        toolUseID = (try? fields.decode(String.self, forKey: .toolUseID))
-            .flatMap { $0.utf8.count <= Self.longestCallID ? $0 : nil }
+        func id(_ key: CodingKeys) -> String? {
+            (try? fields.decode(String.self, forKey: key)).flatMap { $0.utf8.count <= Self.longestCallID ? $0 : nil }
+        }
+        toolUseID = id(.toolUseID)
+        agentID = id(.agentID)
         notification = (try? fields.decode(String.self, forKey: .notificationType))
             .flatMap(NotificationKind.init(rawValue:))
         let tasks = (try? fields.decode([BackgroundTask].self, forKey: .backgroundTasks)) ?? []
         runningBackgroundTasks = tasks.count(where: \.usesThisMac)
+        runsSubagent = tasks.contains(where: \.runsAgent)
+        (usage, usageIsMisread) = hookEventName == RequestUsage.eventName
+            ? RequestUsage.read(from: decoder) : (nil, false)
     }
 
     /// The two words read off a background task. It also carries its command
@@ -213,6 +255,10 @@ public struct HookEvent: Decodable, Equatable, Sendable {
         /// asks for that.
         var usesThisMac: Bool {
             status == "running" && type != "cloud session" && type != "monitor"
+        }
+
+        var runsAgent: Bool {
+            status == "running" && ["subagent", "teammate", "workflow"].contains(type)
         }
 
         private enum CodingKeys: String, CodingKey { case type, status }
@@ -341,9 +387,9 @@ public struct CursorHookEvent: Codable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         hookEventName = try fields.decode(String.self, forKey: .hookEventName)
         sessionID = try fields.decode(String.self, forKey: .sessionID)
-        guard sessionID.utf8.count <= HookEvent.longestSessionID else {
+        guard HookEvent.isPossibleSessionID(sessionID) else {
             throw DecodingError.dataCorruptedError(forKey: .sessionID, in: fields,
-                                                   debugDescription: "The session id is too long.")
+                                                   debugDescription: "The session id is empty or too long.")
         }
         cwd = (try? fields.decode(String.self, forKey: .cwd)).flatMap { isPossiblePath($0) ? $0 : nil }
         // All or none: with one of two left out, the other would look like the only one.

@@ -1,6 +1,7 @@
 // Copyright 2026 Carlos Eduardo Arango Gutierrez
 // SPDX-License-Identifier: Apache-2.0
 
+import CoffeeBarCore
 import Foundation
 
 /// Whether coffee-bar comes back after a reboot.
@@ -65,8 +66,8 @@ public enum LoginItemError: Error, Equatable {
 ///
 /// # Why it WRITES a file, when the rest of this product prints one
 ///
-/// Design §6 is "print, never write", and the Agent tools section obeys it: it
-/// copies a hook snippet to the pasteboard and refuses to merge it into the
+/// Design §6 is "print, never write", and "Your agents" obeys it: it copies a
+/// command or a hook snippet to the pasteboard and refuses to merge it into the
 /// agent tool's own configuration file. That rule is about SHARED TERRITORY.
 /// Those files belong to another tool that is also editing them, and this
 /// workspace records a six-occurrence last-writer-wins clobber in exactly that
@@ -223,11 +224,14 @@ public struct LoginItemInstaller: LoginItemInstalling {
     /// The RESOLVED form is what is returned and written. launchd execs whatever
     /// the name points at when the job loads, which is the next login and may be
     /// months away; a symlink readable today can be repointed in between.
+    ///
+    /// Homebrew is the exception, and there that is the purpose: an update removes the
+    /// folder of the version that runs now, and points its link at the new one.
     static func validatedProgramPath(_ path: String) throws -> String {
         guard path.hasPrefix("/") else {
             throw LoginItemError.programPathNotAbsolute(path)
         }
-        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return ControlSnippet.lastingPath(URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
     }
 
     /// Refuses unless the user asked, then writes the job description.

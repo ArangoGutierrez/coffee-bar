@@ -552,7 +552,7 @@ crash for free: the state lives on the task that dies.
 
 #### The two sets
 
-**Since v0.4.0 the list in Preferences comes first.** It holds bundle identifiers, and a
+**Since v0.4.0 the list in Settings, under Make room, comes first.** It holds bundle identifiers, and a
 listed app is slowed down with every process it started. The names below are the older way:
 they still count, and nobody needs the command any more. An agent is known by the path of
 its program too, and not only by the process that a hook names. The reach and the limits are
@@ -597,13 +597,13 @@ as writing an empty array to the app, but it is the same to the demotable set: b
 empty.
 
 **This command fills the set of names that the running app reads, and nothing else fills
-that one.** The list in Preferences is the other way in, and it needs no command.
+that one.** The list in Settings is the other way in, and it needs no command.
 `Sources/CoffeeBarApp/main.swift` builds a `ProcessGovernance` and hands it to the model,
 and `ServingModel.refresh()` reads `SettingsKey.demotableProcessNames` out of the store on
 every reconcile rather than caching it at launch. Restart coffee-bar after writing the key
 if you want to be certain the running process has picked the new value up.
 
-The set is EMPTY by default and so is the list in Preferences. When both are, condition 3 of
+The set is EMPTY by default and so is the list in Settings. When both are, condition 3 of
 the four does not hold. So **a build nobody has configured demotes nothing**.
 `theDocumentedDefaultsCommandNamesTheRealDomainAndTheRealKey` reads the domain back out of
 `scripts/build-app.sh` and the key out of `SettingsKey`, so neither half of the command can

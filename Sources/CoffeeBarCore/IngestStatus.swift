@@ -107,16 +107,26 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// never what was asked for: `intent` above is the asking.
     public let holding: Bool
     public let because: Cause
-    /// How many agent sessions are working. A COUNT, never the sessions.
+    /// How many agent sessions are working. A COUNT, never the sessions. One that has been
+    /// silent for too long to keep the Mac awake is in no count.
     public let working: Int
-    /// How many agent sessions are blocked on the human. A count, as above.
+    /// How many agent sessions have stopped, whether at a prompt or because their turn is
+    /// over. A count, as above, and its meaning is that of 0.3.
     public let attention: Int
+    /// How many need the user before they can go on: at a prompt, or after an error. No hook
+    /// reports the answer to a prompt, so it counts until its call ends or its agent goes on.
+    public let waiting: Int
+    /// How many have finished their turn.
+    public let done: Int
     public let power: Power
     public let memoryPressure: MemoryPressure
     public let heavyWork: HeavyWork
     /// Whether closing the lid would put this Mac to sleep now, held awake or
     /// not. Left out on a Mac without a lid.
     public let lidCausesSleep: Bool?
+    /// Whether sleep is turned off for the whole Mac, as lid-closed mode does. The Mac
+    /// stays awake then, whatever `holding` says. Left out when macOS does not say.
+    public let sleepDisabled: Bool?
     public let leases: [Request]
     /// Left out unless the user has paused the requests.
     public let requestsPausedFor: Int?
@@ -136,8 +146,8 @@ public struct IngestStatus: Codable, Equatable, Sendable {
     /// The schema version is set here and is never a parameter: a caller that
     /// could choose it could publish a shape it does not produce.
     public init(version: String, intent: UserIntent, standing: UserIntent, holding: Bool,
-                because: Cause, working: Int, attention: Int, power: Power,
-                memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?,
+                because: Cause, working: Int, attention: Int, waiting: Int, done: Int, power: Power,
+                memoryPressure: MemoryPressure, heavyWork: HeavyWork, lidCausesSleep: Bool?, sleepDisabled: Bool?,
                 leases: [Request], requestsPausedFor: Int?, refuses: LeaseRefusal?, appsToQuit: Int?,
                 hookHealth: HookHealthStatus, hooks: [AgentTool: HookHealthStatus],
                 listening: Bool) {
@@ -149,10 +159,13 @@ public struct IngestStatus: Codable, Equatable, Sendable {
         self.because = because
         self.working = working
         self.attention = attention
+        self.waiting = waiting
+        self.done = done
         self.power = power
         self.memoryPressure = memoryPressure
         self.heavyWork = heavyWork
         self.lidCausesSleep = lidCausesSleep
+        self.sleepDisabled = sleepDisabled
         self.leases = leases
         self.requestsPausedFor = requestsPausedFor
         self.refuses = refuses

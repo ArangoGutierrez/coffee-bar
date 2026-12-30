@@ -25,7 +25,7 @@ import CoffeeBarTestSupport
 ///
 /// Urgent rather than tidy, because the practice that trips it is now
 /// established in the file it reads. `PanelView.swift` explains the three
-/// controls that moved to Preferences in prose, deliberately — that paragraph
+/// controls that moved to Settings in prose, deliberately — that paragraph
 /// is itself a fixture for `eachMovedControlLivesInExactlyOneSurface` — and
 /// Task 6 extends the practice. The next person to write a helpful comment
 /// about the segmented picker would have reddened this suite on a correct
@@ -46,7 +46,7 @@ import CoffeeBarTestSupport
 /// TAKES A FILE NAME, and that parameter is issue #30's remainder in one line.
 /// This read was hard-wired to `PanelView.swift`, and the advisory guard below
 /// was trusted for a rule that spans the whole UI module — so a FIFTH advisory,
-/// the same sentence in the same pigment, sat in `PreferencesView.swift` and
+/// the same sentence in the same pigment, sat in `SettingsView.swift` and
 /// survived the change whose entire purpose was removing it. The guard did not
 /// miss it; the guard could not see the file it was in, and reported green.
 private func uiSource(_ fileName: String) throws -> String {
@@ -172,11 +172,10 @@ func tintIsConfinedToTheHeldSegments() throws {
     // satisfy a `contains` assertion while painting the Quit button and every
     // focus ring roast — the exact regression this replaces.
     //
-    // ONE, down from three, and the number is not incidental. The Display and
-    // Battery floor pickers moved into the Preferences window, which draws no
-    // brand tint at all: `brand(_:)` is `PanelView`'s own, and the window is a
-    // system-styled form. Only the Serving picker still colours held segments,
-    // which is what assets/art/README.md lines 18-20 assign `state` to.
+    // ONE, and the number is not incidental. The settings window is a
+    // system-styled form and draws no brand tint on a control. Only the picker
+    // in the panel colours held segments, which is what assets/art/README.md
+    // lines 18-20 assign `state` to.
     //
     // The count still discriminates at 1 — deleting the tint gives 0 — and the
     // adjacency check below is what carries the placement half, exactly as it
@@ -344,47 +343,10 @@ func indicatorComesFromTheModel() throws {
             "the indicator must come from ServingModel.indicator(isServing:)")
 }
 
-/// EVERY surface that renders an advisory, and the model values each one reads.
-///
-/// TWO FILES, and that is the whole of issue #30's remainder. The list this
-/// replaces was one flat array read against `PanelView.swift` alone, so the
-/// helper advice in `PreferencesView.swift` was never looked at. Issue #30 closed with
-/// four sites fixed, a fifth shipping the defect, and this guard green.
-///
-/// `staleHelperAdvisory(` keeps its parenthesis because that one is a CALL
-/// taking the probe path while the others are properties, and the shorter
-/// needle would also match the `ServingModel` mention in a neighbouring
-/// expression. Every value is NAMED rather than counted, so an advisory DELETED
-/// from a surface fails the guard instead of shrinking a total that still
-/// balances.
-///
-/// The split between the two lists is a DESIGN DECISION, not a convenience.
-///
-///   `throughTheRow` — the advisories that carried systemOrange and now carry
-///   the symbol instead. They must render through `AdvisoryRow`, so the four in
-///   the panel and the one in the window cannot drift apart a site at a time.
-///
-///   `neutralOnly` — advisories that never carried the pigment and are
-///   deliberately QUIETER than the panel's copy of the same sentence.
-///   `PreferencesView.swift` states the reason on its `hookAdvisory`: the panel
-///   is where the user notices the problem and this window is where they act on
-///   it, so the window restates it in `.secondary` rather than shouting it
-///   twice. They are still held to the no-pigment half — that rule is about
-///   contrast and admits no exceptions — but not to the symbol.
-///
-/// BOTH lists require the value to be PRESENT. A surface that stops rendering an
-/// advisory named here fails; it does not quietly drop out of the loop.
-private let advisorySurfaces: [(file: String, throughTheRow: [String], neutralOnly: [String])] = [
-    (file: "PanelView.swift",
-     throughTheRow: ["model.suppressionAdvisory",
-                     "model.hookAdvisory",
-                     "model.ingestAdvisory",
-                     "model.staleHelperPanelAdvisory"],
-     neutralOnly: []),
-    (file: "PreferencesView.swift",
-     throughTheRow: ["model.staleHelperAdvisory("],
-     neutralOnly: ["model.hookAdvisory"]),
-]
+// WHICH value goes through `AdvisoryRow`, and on which condition, is in the tables of
+// `ViewWiring_test.swift`. What is here holds the treatment itself, and the colours of every
+// view in the module and not of a list of views: issue #30 closed with a fifth orange
+// advisory in a file that its guard did not read.
 
 /// The two foreground styles that carry NO pigment.
 private let neutralForegrounds: Set<String> = [".primary", ".secondary"]
@@ -429,13 +391,14 @@ private func pigments(in code: String) -> [String] {
 /// The paints on a surface that neither name a neutral semantic nor ask
 /// `BrandPalette` for a role.
 ///
-/// The `brand(` prefix is what makes this an allowlist: every colour on these
+/// The prefixes are what makes this an allowlist: every colour on these
 /// surfaces asks the palette for a role, which is the route that lets a test
 /// read the value. A hex or a system colour named in the view is refused
 /// whatever it is.
 private func unroutedPaints(in code: String) -> [String] {
-    paints(in: code).filter {
-        neutralForegrounds.contains($0) == false && $0.hasPrefix("brand(") == false
+    paints(in: code).filter { paint in
+        !neutralForegrounds.contains(paint)
+            && !["brand(", "BrandPalette.color("].contains(where: paint.hasPrefix)
     }
 }
 
@@ -454,8 +417,8 @@ private func unroutedPaints(in code: String) -> [String] {
 /// — so what it closes is the "and nowhere else on this surface" half: a heading
 /// or a button free to take the pigment the advisories just gave up.
 ///
-/// `.warning` still has no production caller. This keeps it that way in the two
-/// files that used to spend the colour, rather than trusting a comment to.
+/// `.warning` still has no production caller. This keeps it that way, rather than
+/// trusting a comment to.
 private func warningPaints(in code: String) -> [String] {
     paints(in: code).filter { $0.contains(".warning") }
 }
@@ -541,18 +504,6 @@ func advisoriesCarryShapeRatherThanColour() throws {
     // refuses. `BrandPalette.swift` carries the other half, on the `ColorRole`
     // declaration, and its note about a count of four is what this replaces.
 
-    // BOTH SURFACES, asserted rather than assumed. The defect this guard now
-    // exists to catch is not "an advisory went orange" — it is "an advisory went
-    // orange somewhere this guard does not read". Shrinking the table back to
-    // one file is that defect, and it would otherwise be a silent edit.
-    #expect(advisorySurfaces.map(\.file).sorted() == ["PanelView.swift", "PreferencesView.swift"], """
-        this guard reads \(advisorySurfaces.map(\.file).sorted()). Issue #30's \
-        remainder was a FIFTH orange advisory in PreferencesView.swift that \
-        survived a change whose whole purpose was removing them, because the \
-        guard read PanelView.swift and nothing else. A surface dropped from \
-        this table is a surface no check reads.
-        """)
-
     // ONE treatment, MODULE-WIDE. The count is load-bearing: every check below
     // reaches the advisories through `AdvisoryRow`, so a second declaration of
     // that name would let the surfaces drift apart while this guard stayed
@@ -606,81 +557,21 @@ func advisoriesCarryShapeRatherThanColour() throws {
         colours every advisory on every surface at a stroke.
         """)
 
-    // Every advisory on every surface, and the loop is what makes this guard
-    // span the module rather than one file.
-    for surface in advisorySurfaces {
-        let source = try uiSource(surface.file)
-
-        for value in surface.throughTheRow {
-            let block = try #require(braceBlock(after: value, in: source)?.block, """
-                \(surface.file) does not open a balanced block after \(value), \
-                so this guard cannot read what that advisory renders. A missing \
-                advisory is a failure, not a skip.
-                """)
-
-            #expect(block.contains("AdvisoryRow("), """
-                the advisory driven by \(value) in \(surface.file) does not \
-                render through AdvisoryRow(, so it carries neither the symbol \
-                nor the foreground the others do. A treatment written out at \
-                one site is how the surfaces drift apart.
-                """)
-
-            #expect(pigments(in: block).isEmpty, """
-                the advisory driven by \(value) in \(surface.file) paints \
-                \(pigments(in: block)). Advisory text carries no pigment at \
-                all: assets/art/README.md line 22 states the rule — "Neither \
-                accent carries body text" — and issue #30 measured why \
-                systemOrange in particular cannot, at 1.75:1 to 2.31:1 on a \
-                light backdrop against a 4.5:1 floor.
-                """)
-        }
-
-        // The no-pigment half ALONE for these, and the asymmetry is deliberate:
-        // see `advisorySurfaces`. They never carried the colour and are meant
-        // to read quieter than the panel's copy of the same sentence, so the
-        // symbol would be a change issue #30 never asked for. The contrast rule
-        // still binds them, because that one is about legibility.
-        for value in surface.neutralOnly {
-            let block = try #require(braceBlock(after: value, in: source)?.block, """
-                \(surface.file) does not open a balanced block after \(value), \
-                so this guard cannot read what that advisory renders. A missing \
-                advisory is a failure, not a skip.
-                """)
-
-            #expect(pigments(in: block).isEmpty, """
-                the advisory driven by \(value) in \(surface.file) paints \
-                \(pigments(in: block)). An advisory carries no pigment on any \
-                surface — this one is exempt from the SYMBOL, never from the \
-                colour rule.
-                """)
-        }
-
-        // AND NOWHERE ELSE ON THIS SURFACE. The guard this replaces said
-        // "orange is spent on exactly the four advisory lines", so it also held
-        // the rest of the file; dropping that half would leave a surface free
-        // to paint a heading or a button with the pigment the advisories just
-        // gave up.
-        let surfacePaints = paints(in: source)
-        #expect(surfacePaints.isEmpty == false, """
-            this guard found no foreground style at all in \(surface.file), \
-            which means it is reading something other than that surface.
-            """)
-
+    // AND NOWHERE IN THE MODULE. A view that nobody put on a list is read as well.
+    let views = try filesUnderCoffeeBarUI(naming: ": View {")
+    #expect(views.count > 15, "this guard reads \(views)")
+    for file in views {
+        let source = try uiSource(file)
         #expect(unroutedPaints(in: source).isEmpty, """
-            \(surface.file) paints \(unroutedPaints(in: source)) directly. \
-            Colour on this surface comes from brand(_:) — so a test can read \
-            the value — or it is one of the neutral semantics. A colour named \
-            in the view is a colour no check reads.
+            \(file) paints \(unroutedPaints(in: source)) directly. A colour \
+            comes from BrandPalette, so that a test can read the value, or it \
+            is one of the neutral semantics.
             """)
-
-        // The allowlist above admits ANY brand( call, and one of the roles is
-        // the pigment this whole issue is about. See `warningPaints`.
+        // The allowlist above admits any role, and one of them is the pigment
+        // that issue #30 is about. See `warningPaints`.
         #expect(warningPaints(in: source).isEmpty, """
-            \(surface.file) paints \(warningPaints(in: source)). brand(.warning) \
-            resolves to SwiftUI .orange — BrandPalette.rgb returns nil for that \
-            role and color(_:scheme:contrast:) falls through to the literal — so \
-            it puts back the exact systemOrange issue #30 removed while \
-            satisfying the brand( allowlist above.
+            \(file) paints \(warningPaints(in: source)). The warning role \
+            resolves to SwiftUI .orange, the exact pigment issue #30 removed.
             """)
     }
 }

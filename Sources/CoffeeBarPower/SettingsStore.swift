@@ -49,7 +49,7 @@ public enum SettingsKey {
     /// prefix or a substring. This list decides what MAY be demoted, so a loose
     /// match widens the blast radius rather than narrowing it.
     ///
-    /// Since v0.4.0 the user lists apps in Preferences, under
+    /// Since v0.4.0 the user lists apps in Settings, under
     /// `listedApplications`. These names still count.
     public static let demotableProcessNames = "demotableProcessNames"
 
@@ -79,7 +79,7 @@ public enum SettingsKey {
     /// #51 rests on keeping it tellable apart from an answer:
     ///
     /// - `nil`, never chosen. The app assumes, exactly as it did before this key
-    ///   existed, so a user who has never opened Preferences sees no change.
+    ///   existed, so a user who has never opened Settings sees no change.
     /// - `[]`, chose nothing. The user asked for silence and gets it.
     /// - a list, chose those.
     ///
@@ -106,7 +106,7 @@ public enum SettingsKey {
     /// `integer(forKey:)` exists for — more sharply than the first. A missing
     /// key read as 0 becomes `--ttl 0`: a hold that has expired before the
     /// watchdog's first tick, so lid-closed mode would appear to do nothing
-    /// whatever for every user who has never opened Preferences, with no error
+    /// whatever for every user who has never opened Settings, with no error
     /// anywhere and nothing in the window to say why.
     ///
     /// SECONDS, not minutes or hours, because that is the unit `--ttl` takes and
@@ -122,6 +122,11 @@ public enum SettingsKey {
     /// `theLidClosedHoldKeyStringNeverChangesAndCollidesWithNothing` holds the
     /// string itself and pins it apart from the other four.
     public static let lidClosedHoldSeconds = "lidClosedHoldSeconds"
+
+    /// The lid-closed hold that this app armed last: the boot, the second of that boot
+    /// in which it ends, and how long it was. The helper goes on without the app, so
+    /// the next launch has to know.
+    public static let lidHold = "lidHold"
 
     /// Whether the user has been shown the quick start (issue #52).
     ///
@@ -163,7 +168,7 @@ public enum SettingsKey {
     /// above. Those decide what coffee-bar does on this machine; this one
     /// decides how often it speaks off it. A rename reads as "never checked" at
     /// every launch, so coffee-bar would post a request at every start while the
-    /// Preferences window carried on stating that it looks once a day —
+    /// settings window carried on stating that it looks once a day —
     /// silently, with nothing anywhere reporting the difference.
     ///
     /// Absent by default, and absent means NEVER CHECKED rather than "checked
@@ -247,25 +252,9 @@ public enum SettingsKey {
     /// fourth type in the store.
     public static let standingPosition = "standingPosition"
 
-    /// The port Codex sends its token counts to.
-    public static let codexPort = "codexPort"
-
-    /// The token those requests carry, as a list with one entry. Counting Codex
-    /// is on while there is one, so there is no switch beside it that could say
-    /// something else.
-    public static let codexSecret = "codexSecret"
-}
-
-/// Where Codex sends its token counts, while that is on.
-public struct CodexTap: Equatable, Sendable {
-    public let port: UInt16
-    /// 128 random bits in hexadecimal.
-    public let token: String
-
-    public init(port: UInt16, token: String) {
-        self.port = port
-        self.token = token
-    }
+    /// Whether tokens are counted. Absent means yes: nothing is counted before an
+    /// agent is set up to report, and that is the user's own step.
+    public static let countsTokens = "countsTokens"
 }
 
 /// Where a user preference is kept.
@@ -319,6 +308,20 @@ extension SettingsStoring {
     /// `DemotionPolicy` needs and a user's list may repeat an entry.
     public func demotableProcessNames() -> Set<String> {
         Set(stringArray(forKey: SettingsKey.demotableProcessNames) ?? [])
+    }
+
+    /// The lid-closed hold that was armed last in this boot. The clock starts again with
+    /// every boot, so one from another boot says nothing.
+    public func lidHold(inBoot boot: String?) -> (end: TimeInterval, seconds: Int)? {
+        guard let stored = stringArray(forKey: SettingsKey.lidHold), stored.count == 3, stored[0] == boot,
+              let end = TimeInterval(stored[1]), end.isFinite,
+              let seconds = Int(stored[2]), seconds > 0 else { return nil }
+        return (end, seconds)
+    }
+
+    public func setLidHold(_ hold: (end: TimeInterval, seconds: Int)?, inBoot boot: String?) {
+        let stored = hold.flatMap { hold in boot.map { [$0, String(hold.end), String(hold.seconds)] } }
+        setStringArray(stored ?? [], forKey: SettingsKey.lidHold)
     }
 
     /// The identifiers of the apps that the user listed, in their order.
@@ -378,44 +381,6 @@ extension SettingsStoring {
         guard position != .serve else { return }
         setStringArray([position.rawValue], forKey: SettingsKey.standingPosition)
     }
-
-    private static var defaultCodexPort: Int { 8788 }
-    /// Below 1024 a port belongs to the system.
-    private static var codexPorts: ClosedRange<Int> { 1024...65_535 }
-
-    /// `nil` until the user turns it on.
-    public func codexTap() -> CodexTap? {
-        guard let stored = stringArray(forKey: SettingsKey.codexSecret), stored.count == 1,
-              let token = stored.first, token.count == 32,
-              token.allSatisfy({ "0123456789abcdef".contains($0) }) else { return nil }
-        let port = integer(forKey: SettingsKey.codexPort).flatMap { Self.codexPorts.contains($0) ? $0 : nil }
-        return CodexTap(port: UInt16(port ?? Self.defaultCodexPort), token: token)
-    }
-
-    /// Makes a token, unless it is on already.
-    @discardableResult
-    public func turnCodexTapOn() -> CodexTap {
-        if let tap = codexTap() { return tap }
-        var random = SystemRandomNumberGenerator()
-        let token = (0..<4).map { _ in String(format: "%08x", UInt32.random(in: .min ... .max, using: &random)) }
-            .joined()
-        setStringArray([token], forKey: SettingsKey.codexSecret)
-        return codexTap() ?? CodexTap(port: UInt16(Self.defaultCodexPort), token: token)
-    }
-
-    /// Discards the token. The next one is different, so the lines in the user's
-    /// Codex settings stop working.
-    public func turnCodexTapOff() {
-        setStringArray([], forKey: SettingsKey.codexSecret)
-    }
-
-    /// `false` when the port cannot be used, and nothing is stored then.
-    @discardableResult
-    public func setCodexPort(_ port: Int) -> Bool {
-        guard Self.codexPorts.contains(port) else { return false }
-        setInteger(port, forKey: SettingsKey.codexPort)
-        return true
-    }
 }
 
 /// The real store, over `UserDefaults`.
@@ -433,6 +398,12 @@ public struct UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    /// The betas of v0.4.0 counted Codex on a port, and kept its token under these two.
+    /// A secret goes when its use does.
+    public func removeWhatNobodyReads() {
+        for key in ["codexPort", "codexSecret"] { defaults.removeObject(forKey: key) }
     }
 
     /// `object(forKey:)` and not `bool(forKey:)`, deliberately.

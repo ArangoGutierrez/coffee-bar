@@ -77,69 +77,6 @@ private func point(_ type: String = "output", model: String = "m",
     #expect(out.unknownTokenMetrics.isEmpty)
 }
 
-@Test func codexCountsAreTheOnesItPrinted() throws {
-    // `total` and `reasoning_output` repeat what the others already say.
-    let out = try OTLPMetrics.decode(fixture("codex.bin"))
-    #expect(counts(out.samples) == [.input: 18_330, .output: 5])
-    #expect(out.samples.allSatisfy { $0.tool == .codex && $0.sessionID == nil })
-    #expect(Set(out.samples.map(\.model)) == ["gpt-6.2-sol"])
-    #expect(out.unknownTokenMetrics.isEmpty)
-}
-
-@Test func theSecondCopyCodexSendsIsNotCounted() throws {
-    // Codex sends the same turn again as `codex.turn.v2.token_usage`, in a
-    // message of its own. Named bug this catches: every Codex number doubled.
-    let out = try OTLPMetrics.decode(fixture("codex-v2.bin"))
-    #expect(out.samples.isEmpty)
-    #expect(out.unknownTokenMetrics.isEmpty, "a known copy is not news")
-}
-
-/// One export with one of Codex's histograms.
-private func usage(_ values: KeyValuePairs<String, Double>, metric: String = "codex.turn.token_usage",
-                   model: String? = "g") -> Data {
-    let points = values.flatMap { type, sum in
-        field(1, attributes(["token_type": type], field: 9)
-            + (model.map { attributes(["model": $0], field: 9) } ?? []) + field(5, sum))
-    }
-    let histogram = points + varint(2 << 3) + varint(1)
-    return Data(field(1, field(2, field(2, field(1, Array(metric.utf8)) + field(9, histogram)))))
-}
-
-@Test func codexInputIsCountedWithoutItsCachedPart() throws {
-    // Codex counts cached tokens inside `input` and Claude Code does not. Left
-    // alone, the cached part would be counted twice and the two tools could not
-    // be compared.
-    let split = try OTLPMetrics.decode(
-        usage(["input": 1_000, "cached_input": 700, "cache_write_input": 100, "output": 50]))
-    #expect(counts(split.samples) == [.input: 200, .cacheRead: 700, .cacheWrite: 100, .output: 50])
-
-    let odd = try OTLPMetrics.decode(usage(["input": 10, "cached_input": 700]))
-    #expect(counts(odd.samples) == [.cacheRead: 700], "input never goes below zero")
-}
-
-// The names and what they hold are from the source of codex-cli 0.180.0.
-@Test(arguments: ["codex.goal.token_count", "codex.memory.phase2.token_usage",
-                  "codex.guardian.review.token_usage", "codex.guardian.context.request_tokens"])
-func whatCodexSaysASecondTimeIsNeitherCountedNorNews(_ metric: String) throws {
-    let out = try OTLPMetrics.decode(usage(["input": 10, "output": 5], metric: metric))
-    #expect(out.samples.isEmpty)
-    #expect(out.unknownTokenMetrics.isEmpty)
-}
-
-@Test func theMemoriesCodexWritesOutsideATurnAreCounted() throws {
-    // The turn counter never sees these, and they name no model.
-    let memory = usage(["total": 105, "input": 100, "cached_input": 60, "cache_write_input": 0,
-                        "output": 5, "reasoning_output": 2],
-                       metric: "codex.memory.phase1.token_usage", model: nil)
-    let alone = try OTLPMetrics.decode(memory)
-    #expect(counts(alone.samples) == [.input: 40, .cacheRead: 60, .output: 5])
-    #expect(Set(alone.samples.map(\.model)) == ["unknown"])
-    #expect(alone.unknownTokenMetrics.isEmpty)
-
-    let both = try OTLPMetrics.decode(memory + usage(["input": 10, "output": 1]))
-    #expect(counts(both.samples) == [.input: 50, .cacheRead: 60, .output: 6])
-}
-
 // MARK: - What is dropped
 
 @Test func nothingPersonalSurvivesDecoding() throws {
@@ -221,8 +158,6 @@ func aCountThatCannotBeRightIsDropped(_ value: Double) throws {
 func aModelNameSaysNothingAboutTheAccountOrTheFolder(_ sent: String, _ kept: String) throws {
     let claude = try OTLPMetrics.decode(message(points: [point(model: sent)]))
     #expect(claude.samples.map(\.model) == [kept])
-    let codex = try OTLPMetrics.decode(usage(["output": 5], model: sent))
-    #expect(codex.samples.map(\.model) == [kept])
 }
 
 // MARK: - Bytes nobody should have sent
@@ -248,7 +183,7 @@ func aModelNameSaysNothingAboutTheAccountOrTheFolder(_ sent: String, _ kept: Str
 }
 
 @Test func noPrefixOfAMessageTraps() throws {
-    for name in ["claude.bin", "codex.bin", "codex-v2.bin"] {
+    for name in ["claude.bin"] {
         let whole = try fixture(name)
         var refused = 0
         for length in 0..<whole.count {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Acceptance check: does Preferences ACTIVATE the app and DISMISS the panel,
+# Acceptance check: does the gear ACTIVATE the app and DISMISS the panel,
 # both on a first click and on a click while the window is already open?
 #
 # WHY THIS EXISTS AS A SCRIPT AND NOT A UNIT TEST
@@ -16,73 +16,30 @@
 # The window existed and Finder stayed frontmost. That is the defect.
 #
 # WHAT #50 FIXED AND WHAT IT LEFT (issue #63). `ba3ecbd` hung the fix off
-# `PreferencesView.onAppear`, which fires when the window is CREATED. Measured
+# `SettingsView.onAppear`, which fires when the window is CREATED. Measured
 # back to back at that commit:
 #     windows before = []                      -> after = coffee-bar   (fixed)
 #     windows before = [coffee-bar Settings]   -> after = Finder       (NOT fixed)
 # A second click re-presents a window that already exists, `onAppear` does not
 # re-fire, and the original defect is back. That is why this script now runs the
 # whole interaction TWICE, and the second pass is the one that matters: open
-# Preferences, click away, click Preferences again is what a user does.
+# Settings, click away, click the gear again is what a user does.
 #
-# HOW IT USED TO FIND THE BUTTON, AND WHY THAT WAS A HAZARD
-# The first version of this script clicked a FIXED OFFSET below the status item —
-# {+68, +493} — derived from one screenshot of one panel. The panel's height is
-# content-dependent: it was measured at 260x524 and at 260x487 within one hour,
-# because the number of live agent sessions changes the attention list, and
-# removing the lid-closed paragraph (#56) takes another 117 points off it. At 487
-# that offset lands on QUIT, so a missed run TERMINATED THE APP UNDER TEST. Twelve
-# of twenty-four runs landed. A check that destroys its own subject half the time
-# is worse than no check.
+# HOW IT FINDS THE BUTTON
+# By the name that the panel gives it: the gear has the accessibility label
+# "Settings". Exactly one button of the panel has to have it, or nothing is
+# clicked. Where to click is what the window server answers for that button.
 #
-# It now resolves the button through the accessibility tree and clicks the frame
-# the window server reports. NOTHING here is derived from a remembered coordinate.
-# The panel measured 260x617 on 2026-08-15, a third height, which is the point.
-#
-# THE ALTERNATIVE THAT WAS CONSIDERED, recorded so nobody re-derives it. Anchoring
-# on the popover own bottom edge fits every panel height measured:
-#     35 + 524 - 497 = 62      35 + 487 - 460 = 62      35 + 383 - 355 = 63
-# so `py = popoverBottom - 62` would land on Preferences at all three, and it is
-# a real improvement on the status-item offset. It was not taken because 62 is
-# still a remembered number: it encodes the bottom padding, the Quit button, the
-# spacing and half a button, and it silently stops being true the first time a
-# control is added below Preferences. Reading the button gives the same answer
-# with nothing to remember.
-#
-# THE ONE THING AX CANNOT TELL US, and how that is handled. SwiftUI gives none of
-# the buttons a title: the Preferences control, Check now and Quit all come back
-# as an untitled AXButton, so the tree can say WHERE the buttons are but not WHICH
-# is which. Position alone would put us back to guessing, with Quit as the cost of
-# guessing wrong. So the order is read out of PanelView.swift — the file that
-# decides it — and the click only happens when the source and the tree agree about
-# the shape of the panel.
-#
-# IT USED TO BE "THE TOPMOST OF TWO", and issue #29 retired that rule by putting a
-# Check now button in the panel. The old version of this script anticipated it:
-# "a third control at the foot of the panel is not a disaster — it is a reason to
-# stop and re-read this script". This is that re-read.
-#
-# WHAT REPLACED IT IS A RANK, and nothing about it is remembered. The source is
-# counted for `Button` sites up to and including the one whose `label:` carries
-# the `"Preferences…"` literal, which gives the position of Preferences among the
-# panel's buttons; the tree's buttons are sorted top to bottom and the button at
-# that position is the one clicked. Adding, removing or reordering a control
-# changes both sides together, so there is no number here to update — and a source
-# that disagrees with the tree about HOW MANY buttons exist refuses rather than
-# clicking, which is the same safe direction the old count had.
-#
-# THE SOURCE ANCHOR IS THE LABEL, NOT THE CONTROL TYPE. This used to grep for
-# `SettingsLink`, which pinned the check to one implementation of the button: the
-# #63 fix has to run code on every click, and a `SettingsLink` is a link, not a
-# closure. `"Preferences…"` is the rendered label, it appears exactly once in
-# PanelView.swift and never in a comment there, and it is what the user is
-# actually looking for on screen. A check that breaks when the implementation
-# changes but the product does not is a check that gets deleted.
+# Two earlier ways are not to be tried again. A FIXED OFFSET below the status item
+# landed on Quit as soon as the panel had another height, and so terminated the app
+# under test in twelve of twenty-four runs. The RANK among the buttons, counted in
+# PanelView.swift, was needed while no button had a name, and it is wrong now that
+# rows of the panel live in files of their own.
 #
 # WHAT THE ACCESSIBILITY TREE DOES EXPOSE, corrected here on measurement. This
 # script used to end by saying that popover dismissal could not be asserted
 # because "no AX handle exists for a MenuBarExtra popover". That is FALSE, and
-# this script own Phase 1 always contradicted it — it reads the popover to find
+# this script always contradicted it — it reads the popover to find
 # the button. Measured 2026-08-15 with both open:
 #     [1] name=[] sub=AXSystemDialog     size=260x617 btns=2
 #     [2] name=[coffee-bar Settings] sub=AXStandardWindow size=420x560 btns=0
@@ -123,18 +80,9 @@ set -uo pipefail
 APP_NAME="coffee-bar"
 WINDOW_NAME="coffee-bar Settings"
 
-# The fewest buttons this script will believe a coffee-bar panel has. It is a
-# FLOOR and not the expected count: the count itself is derived from
-# PanelView.swift below, so there is nothing here to keep in step with the panel.
-# Preferences and Quit have both been there since the panel existed, so a tree
-# reporting fewer than two is reporting something this script does not understand.
-MINIMUM_PANEL_BUTTONS=2
-
-# The smallest vertical gap between ADJACENT buttons that this script will treat
-# as distinct rows. They sit 36 points apart in the shipped panel. Anything under
-# a button own height means the tree is reporting something this script does not
-# understand, and clicking into that is how the old version killed the app.
-MINIMUM_BUTTON_GAP=20
+# What the panel calls the button that opens the window. PanelView.swift gives it
+# this accessibility label, and a test holds the two together.
+BUTTON_NAME="Settings"
 
 # How long to wait for the popover to register in the accessibility tree, in
 # one-second polls. NOT a fixed delay: the old `delay 2` was enough on an idle
@@ -147,9 +95,6 @@ PANEL_POLL_SECONDS=8
 # holds the foreground before this script will open anything.
 FOREGROUND_STABLE_SAMPLES=3
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-PANEL_SOURCE="${REPO_ROOT}/Sources/CoffeeBarUI/PanelView.swift"
 
 fail()   { echo "FAIL: $*"; exit 1; }
 refuse() { echo "REFUSED: $*"; echo "        Nothing was clicked."; exit 2; }
@@ -284,8 +229,8 @@ dismiss_panel_if_open() {
     return 1
 }
 
-# Find the popover — the window that is NOT the Settings window — and resolve the
-# topmost of its buttons. Never `window 1`; see the header.
+# Find the popover — the window that is NOT the Settings window — and the buttons in
+# it that are called ${BUTTON_NAME}. Never `window 1`; see the header.
 probe_panel() {
     osascript <<OSA 2>/dev/null
 tell application "System Events"
@@ -308,15 +253,8 @@ tell application "System Events"
 		set n to count of btns
 		if n is 0 then return "nobuttons|" & panelW & "x" & panelH
 
-		-- EVERY button, and every reading comes from the tree. Nothing below is
-		-- a remembered coordinate: AXActivationPoint is what the window server
-		-- itself answers to "where would a click on this land", which is the
-		-- question the old fixed offset was guessing at.
-		--
-		-- ALL OF THEM rather than the top two, because "the topmost of two" is
-		-- no longer a rule that identifies Preferences — issue #29 put a Check
-		-- now button above it. The rows are handed back unsorted and bash sorts
-		-- them by y, which keeps the ordering in one place instead of two.
+		-- Every reading comes from the tree. AXActivationPoint is what the
+		-- window server itself answers to "where would a click on this land".
 		--
 		-- NO APOSTROPHE AND NO BACKTICK MAY APPEAR IN THIS HEREDOC, and both
 		-- were measured here rather than assumed. The heredoc is unquoted and
@@ -336,11 +274,17 @@ tell application "System Events"
 		-- preposition. Using that one as a variable is a syntax error reported
 		-- against a line number in generated source, nowhere near this file.
 		repeat with b in btns
-			set {btnX, btnY} to position of b
-			set spot to (value of attribute "AXActivationPoint" of b)
-			if btnRows is not "" then set btnRows to btnRows & ";"
-			set btnRows to btnRows & (btnY as integer) & "," ¬
-				& ((item 1 of spot) as integer) & "," & ((item 2 of spot) as integer)
+			set nm to ""
+			try
+				set nm to (description of b) as string
+			end try
+			if nm is "${BUTTON_NAME}" then
+				set {btnX, btnY} to position of b
+				set spot to (value of attribute "AXActivationPoint" of b)
+				if btnRows is not "" then set btnRows to btnRows & ";"
+				set btnRows to btnRows & (btnY as integer) & "," ¬
+					& ((item 1 of spot) as integer) & "," & ((item 2 of spot) as integer)
+			end if
 		end repeat
 
 		return "ok|" & n & "|" & (panelW as integer) & "|" & (panelH as integer) ¬
@@ -370,52 +314,6 @@ open_panel_and_resolve() {
 
 pgrep -f "CoffeeBar.app/Contents/MacOS/coffee-bar" >/dev/null 2>&1 \
     || fail "coffee-bar is not running. Launch the build under test first."
-
-# --- Which button is Preferences, according to the file that decides ---------
-#
-# Read BEFORE anything is opened, so a source tree that disagrees with this
-# script costs nothing at all. `grep -n | head | cut` cannot be gated on its own
-# exit code — a pipeline reports the LAST command status — so both results are
-# gated on being non-empty instead.
-#
-# Comment lines are stripped first. The label literal appears once in code today,
-# but a future comment quoting it must not be able to move the answer.
-PREFS_LINE=$(grep -n '"Preferences…"' "${PANEL_SOURCE}" | grep -vE '^[0-9]+:[[:space:]]*//' | head -1 | cut -d: -f1)
-QUIT_LINE=$(grep -n 'Button("Quit' "${PANEL_SOURCE}" | grep -vE '^[0-9]+:[[:space:]]*//' | head -1 | cut -d: -f1)
-
-[ -n "${PREFS_LINE}" ] \
-    || refuse "cannot locate Preferences safely: no \"Preferences…\" label in ${PANEL_SOURCE}"
-[ -n "${QUIT_LINE}" ] \
-    || refuse "cannot locate Preferences safely: no Quit button in ${PANEL_SOURCE}"
-[ "${PREFS_LINE}" -lt "${QUIT_LINE}" ] \
-    || refuse "cannot locate Preferences safely: PanelView.swift puts Quit (line ${QUIT_LINE}) above Preferences (line ${PREFS_LINE}), so a button below Quit is not one this script will click"
-
-# HOW MANY BUTTONS THE PANEL HAS, and WHICH of them is Preferences — both read
-# out of the file that decides, neither remembered here.
-#
-# `Button(` covers `Button("Check now")` and `Button("Quit coffee-bar")`;
-# `Button {` covers the Preferences control, which takes a trailing action
-# closure and a separate `label:`. Comment lines are stripped first, so the
-# paragraphs in PanelView.swift that discuss `SettingsLink` and the rejected
-# spellings cannot move either answer.
-#
-# The RANK is a count and not an index into a list of labels: every `Button` site
-# at or before the `"Preferences…"` line, which is the Check now button plus the
-# Preferences control's own `Button {` — that literal sits inside its `label:`
-# closure, below the site that opens it. Quit is after it and is not counted.
-# Insert a control anywhere and both numbers move by themselves.
-BUTTON_SITES=$(grep -nE 'Button\(|Button \{' "${PANEL_SOURCE}" \
-    | grep -vE '^[0-9]+:[[:space:]]*//' | grep -c '')
-PREFS_RANK=$(grep -nE 'Button\(|Button \{' "${PANEL_SOURCE}" \
-    | grep -vE '^[0-9]+:[[:space:]]*//' \
-    | cut -d: -f1 | awk -v prefs="${PREFS_LINE}" '$1 <= prefs' | grep -c '')
-
-[ -n "${BUTTON_SITES}" ] && [ "${BUTTON_SITES}" -ge "${MINIMUM_PANEL_BUTTONS}" ] \
-    || refuse "cannot locate Preferences safely: ${PANEL_SOURCE} declares ${BUTTON_SITES:-0} Button sites, under the ${MINIMUM_PANEL_BUTTONS} every coffee-bar panel has had. This script is reading the wrong file, or the panel is not the panel."
-[ -n "${PREFS_RANK}" ] && [ "${PREFS_RANK}" -ge 1 ] && [ "${PREFS_RANK}" -le "${BUTTON_SITES}" ] \
-    || refuse "cannot locate Preferences safely: resolved Preferences to button ${PREFS_RANK:-none} of ${BUTTON_SITES} in ${PANEL_SOURCE}, which is not a position a button can hold"
-
-echo "source: ${BUTTON_SITES} buttons in PanelView.swift, Preferences is number ${PREFS_RANK} from the top"
 
 # --- Start from no windows open ----------------------------------------------
 #
@@ -503,73 +401,37 @@ invocation() {
     case "${status}" in
         nopanel)
             reset_windows
-            refuse "cannot locate Preferences safely: clicking the status item opened no panel within ${PANEL_POLL_SECONDS}s" ;;
+            refuse "cannot find the button: clicking the status item opened no panel within ${PANEL_POLL_SECONDS}s" ;;
         nobuttons)
             reset_windows
-            refuse "cannot locate Preferences safely: the panel exposes no buttons in the accessibility tree" ;;
+            refuse "cannot find the button: the panel exposes no buttons in the accessibility tree" ;;
         ok) ;;
         *)
             reset_windows
-            refuse "cannot locate Preferences safely: unreadable probe [${probe}]" ;;
+            refuse "cannot find the button: unreadable probe [${probe}]" ;;
     esac
 
-    local buttons CLICK_X CLICK_Y PANEL_W PANEL_H PANEL_Y SORTED ROW
+    local buttons CLICK_X CLICK_Y PANEL_W PANEL_H PANEL_Y ROW
     buttons=$(printf '%s' "${probe}" | cut -d'|' -f2)
     PANEL_W=$(printf '%s' "${probe}" | cut -d'|' -f3)
     PANEL_H=$(printf '%s' "${probe}" | cut -d'|' -f4)
     PANEL_Y=$(printf '%s' "${probe}" | cut -d'|' -f5)
+    ROW=$(printf '%s' "${probe}" | cut -d'|' -f6)
 
-    # TOP TO BOTTOM, numerically. `sort -n` on the y the tree reported, which is
-    # the only ordering this script trusts — the order buttons arrive in from
-    # AXUIElement is not documented to be anything.
-    SORTED=$(printf '%s' "${probe}" | cut -d'|' -f6 | tr ';' '\n' | sort -t, -k1,1n)
-
-    # --- The refusals. Every one of them happens BEFORE any click. ------------
-    #
-    # THE SOURCE AND THE TREE MUST AGREE ABOUT HOW MANY. Neither number is
-    # remembered: one is counted out of PanelView.swift and the other read from
-    # the window server. When they disagree, the rank resolved from the file
-    # does not describe the panel on screen, and clicking the nth of something
-    # else is how the first version of this script killed the app under test.
-
-    [ "${buttons}" = "${BUTTON_SITES}" ] || {
-        reset_windows
-        refuse "cannot locate Preferences safely: the panel exposes ${buttons} buttons and PanelView.swift declares ${BUTTON_SITES}. The rank read from the file does not describe the panel on screen — a control may live in another file, or one of them is not a button in the tree."
-    }
-
-    [ "${buttons}" -ge "${MINIMUM_PANEL_BUTTONS}" ] || {
-        reset_windows
-        refuse "cannot locate Preferences safely: the panel exposes ${buttons} buttons, under the ${MINIMUM_PANEL_BUTTONS} every coffee-bar panel has had"
-    }
-
-    # ADJACENT ROWS, all of them, not just the top pair. Two buttons closer
-    # together than one is tall means the tree is reporting something this
-    # script does not understand, and the rank would then be counting rows that
-    # are not rows.
-    local PREVIOUS_Y="" THIS_Y GAP
-    while IFS= read -r ROW; do
-        [ -n "${ROW}" ] || continue
-        THIS_Y=$(printf '%s' "${ROW}" | cut -d, -f1)
-        if [ -n "${PREVIOUS_Y}" ]; then
-            GAP=$(( THIS_Y - PREVIOUS_Y ))
-            [ "${GAP}" -ge "${MINIMUM_BUTTON_GAP}" ] || {
-                reset_windows
-                refuse "cannot locate Preferences safely: two buttons are ${GAP} points apart, under the ${MINIMUM_BUTTON_GAP} this script requires to tell them apart"
-            }
-        fi
-        PREVIOUS_Y="${THIS_Y}"
-    done <<< "${SORTED}"
-
-    # THE RANK-th ROW, and the activation point the window server gave for it.
-    ROW=$(printf '%s' "${SORTED}" | sed -n "${PREFS_RANK}p")
-    [ -n "${ROW}" ] || {
-        reset_windows
-        refuse "cannot locate Preferences safely: no button number ${PREFS_RANK} in a tree of ${buttons}"
-    }
+    # Every refusal happens BEFORE any click. None and several are the same
+    # answer here: this script does not know which button it would press.
+    case "${ROW}" in
+        "")
+            reset_windows
+            refuse "none of the ${buttons} buttons of the panel is called '${BUTTON_NAME}'" ;;
+        *\;*)
+            reset_windows
+            refuse "several buttons of the panel are called '${BUTTON_NAME}' [${ROW}]" ;;
+    esac
     CLICK_X=$(printf '%s' "${ROW}" | cut -d, -f2)
     CLICK_Y=$(printf '%s' "${ROW}" | cut -d, -f3)
 
-    echo "panel=${PANEL_W}x${PANEL_H}@y${PANEL_Y} buttons=${buttons} preferences=#${PREFS_RANK}@${CLICK_X},${CLICK_Y}"
+    echo "panel=${PANEL_W}x${PANEL_H}@y${PANEL_Y} buttons=${buttons} ${BUTTON_NAME}@${CLICK_X},${CLICK_Y}"
 
     # The click has to land inside the panel the tree just described, and BOTH
     # bounds come from that same reading rather than from a remembered menu-bar
@@ -579,7 +441,7 @@ invocation() {
     local PANEL_BOTTOM=$(( PANEL_Y + PANEL_H ))
     [ "${CLICK_Y}" -gt "${PANEL_Y}" ] && [ "${CLICK_Y}" -lt "${PANEL_BOTTOM}" ] || {
         reset_windows
-        refuse "cannot locate Preferences safely: the resolved point y=${CLICK_Y} is outside the panel, which runs from y=${PANEL_Y} to y=${PANEL_BOTTOM}"
+        refuse "cannot find the button: the resolved point y=${CLICK_Y} is outside the panel, which runs from y=${PANEL_Y} to y=${PANEL_BOTTOM}"
     }
 
     # LAST LOOK BEFORE THE CLICK. Everything above describes a panel that was
@@ -617,11 +479,11 @@ invocation() {
     # REFUSAL and not a failure, and the distinction was measured rather than
     # reasoned: a run reported
     #     after : frontmost=Google Chrome settingsWindow=0 panel=0 windows=
-    #     FAIL: no window named 'coffee-bar Settings' — Preferences did not open
+    #     FAIL: no window named 'coffee-bar Settings' — it did not open
     # on a build whose fix was working, because Chrome came forward between the
     # pre-click guard and the click. The popover dismisses when coffee-bar
-    # resigns active, so the click landed in Chrome's window and the Preferences
-    # button was never pressed. Reporting that as a FAILING CRITERION is a wrong
+    # resigns active, so the click landed in Chrome's window and the gear
+    # was never pressed. Reporting that as a FAILING CRITERION is a wrong
     # verdict on the product, which is worse than measuring nothing.
     #
     # It does NOT weaken the check. A fix that is genuinely broken leaves the
@@ -630,14 +492,14 @@ invocation() {
     # coffee-bar nor the app this invocation started against, reaches this.
     [ "${AFTER_FRONT}" = "${APP_NAME}" ] || [ "${AFTER_FRONT}" = "${BEFORE_FRONT}" ] || {
         reset_windows
-        refuse "'${AFTER_FRONT}' took the foreground during this invocation — it held '${BEFORE_FRONT}' before the click. The panel dismisses when ${APP_NAME} resigns active, so the click did not reach Preferences and nothing here is about the fix. The desktop is in use."
+        refuse "'${AFTER_FRONT}' took the foreground during this invocation — it held '${BEFORE_FRONT}' before the click. The panel dismisses when ${APP_NAME} resigns active, so the click did not reach the gear and nothing here is about the fix. The desktop is in use."
     }
 
     # The one failure that stops the sequence. Everything after this reads a
     # window that is not there, and the second invocation premise — a Settings
     # window already open — cannot be set up at all.
     [ "${AFTER_SETTINGS}" = "1" ] || {
-        note_failure "no window named '${WINDOW_NAME}' — Preferences did not open at all [${AFTER_NAMES}]"
+        note_failure "no window named '${WINDOW_NAME}' — it did not open at all [${AFTER_NAMES}]"
         return 1
     }
 
@@ -646,7 +508,7 @@ invocation() {
     # unnamed window in this process accessibility tree, which is the same
     # reading the button was resolved through.
     [ "${AFTER_PANEL}" = "0" ] \
-        || note_failure "${label}: the Preferences window opened but THE PANEL IS STILL OPEN [${AFTER_NAMES}]. It draws over the window it just opened. Whatever opens the window has to dismiss the popover in the same action."
+        || note_failure "${label}: the window opened but THE PANEL IS STILL OPEN [${AFTER_NAMES}]. It draws over the window it just opened. Whatever opens the window has to dismiss the popover in the same action."
 
     # RESIDUAL 2 (issue #63) on the second invocation, and the original #50
     # defect on the first.
@@ -656,7 +518,7 @@ invocation() {
     # SettingsLink path. Task 6 measured that and it is WRONG: macOS 14 made
     # activation cooperative, so an .accessory app asking for the foreground is
     # declined — the call runs, returns, and nothing happens. Two other routes
-    # were measured dead too, and PreferencesView.swift records all three.
+    # were measured dead too, and SettingsView.swift records all three.
     # Sending the next reader down the route that was already tried is worse than
     # saying nothing.
     [ "${AFTER_FRONT}" = "${APP_NAME}" ] \
@@ -701,6 +563,6 @@ if [ ${#FAILURES[@]} -gt 0 ]; then
 fi
 
 echo
-echo "PASS: Preferences opened, took the foreground and dismissed the panel —"
+echo "PASS: the settings window opened, took the foreground and dismissed the panel —"
 echo "      on a first click AND on a click with the window already open."
 exit 0

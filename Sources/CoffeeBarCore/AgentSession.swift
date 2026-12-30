@@ -171,8 +171,51 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     /// Nothing reports which call the prompt was for, or that somebody answered.
     public internal(set) var promptedAwake: TimeInterval?
 
+    /// The open calls that a permission prompt can be about, each with the subagent that made
+    /// it, or with no name for the agent that the user talks to.
+    ///
+    /// The call that runs a subagent is not in here. It asks for nothing and stays open for
+    /// as long as the subagent works.
+    var askable: [String: String] = [:]
+
+    /// A permission prompt that may still be on the screen.
+    struct Prompt: Codable, Equatable, Sendable {
+        let since: Date
+        /// When the newest one appeared, on the clock of `lastEventAwake`.
+        let awake: TimeInterval
+        /// Those of `askable` that it can be about. Nothing reports which of them it is.
+        var calls: [String: String]
+        /// Whether somebody has used the Mac since. That is no answer: to look at the panel
+        /// is to use the Mac.
+        var maybeAnswered = false
+        /// Whether one of the calls went on since the last look at `maybeAnswered`. After
+        /// input that is an answer, and without input it can be any other call.
+        var hasMoved = false
+    }
+
+    /// Who waits, for the list. `promptedAwake` is for the hold, and input ends that one,
+    /// because the call may be running since.
+    var prompt: Prompt?
+
     public internal(set) var attentionSince: Date?
     public internal(set) var turnCount: Int
+
+    /// How a turn came to its end.
+    public enum TurnEnding: String, Codable, Sendable {
+        case finished
+        /// The user pressed Esc.
+        case stopped
+        /// An error of the service or of the agent.
+        case failed
+    }
+
+    /// How the last turn ended. `nil` while a turn runs, and before the first one.
+    ///
+    /// All three leave the session in `awaitingInput`, and only the last one needs a person.
+    public internal(set) var turnEnding: TurnEnding?
+
+    /// When the turn began. `stateEnteredAt` starts again after every permission prompt.
+    public internal(set) var turnBeganAt: Date?
 
     /// Keyed by (tool, sessionID) per §5.1 — two tools may use the same
     /// session id and must not merge.

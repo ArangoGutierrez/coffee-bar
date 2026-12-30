@@ -41,7 +41,7 @@ expires.
 `serve` is the odd one out and you will never type it. It is the entry point of
 the **registered helper** (issue #71): a launchd job whose plist ships inside
 `CoffeeBar.app/Contents/Library/LaunchDaemons/`, which the app installs through
-`SMAppService` when you click the button in Preferences and then enable the
+`SMAppService` when you click the button in Settings and then enable the
 item yourself in System Settings › General › Login Items & Extensions. It
 publishes an XPC endpoint, and every peer on that channel is
 pinned by Team ID **and** bundle ID — `PrivilegedHelperIdentity` is where the
@@ -85,7 +85,7 @@ whoever gets there first.
 without a team, you type the command yourself, in your own shell. That is the same
 posture the app takes with hooks: it prints what to paste and edits none of your
 files. It also says that it cannot read the journal that would tell you whether the
-mode is armed. On a signed build, the button in Preferences asks the helper that you
+mode is armed. On a signed build, the button in Settings asks the helper that you
 enabled in System Settings, and launchd runs that one as root. See
 [`site/docs.html`](https://arangogutierrez.github.io/coffee-bar/docs.html) for
 what the mode does and why that limit is real.

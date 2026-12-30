@@ -808,6 +808,7 @@ private struct FixedPower: PowerReadingProviding {
 /// different health on every developer's machine — and would read a file these
 /// checks have no business opening.
 private struct WiredHooks: HookHealthProviding {
+    func setUps() -> [AgentTool: AgentSetUp] { [:] }
     func status() -> HookHealthStatus { .wired }
     func reportsInterrupts() -> Bool? { false }
     /// The selection is IGNORED here, and visibly so: nothing in this file turns
@@ -851,6 +852,7 @@ private struct NoLid: MachineReading {
     func loadPerCore() -> Double? { nil }
     func heat() -> MachineHeat { .nominal }
     func lidCausesSleep() -> Bool? { nil }
+    func sleepDisabled() -> Bool? { nil }
 }
 
 @MainActor
@@ -980,7 +982,7 @@ private func aToolCall(session: String = "s1") -> HookEvent {
 
     @MainActor
     @Test func aListedAppIsQuietAndGetsItsSpeedBackWhenTheUserGoesToIt() {
-        // What the list in Preferences and the notice of macOS lead to, through
+        // What the list in Settings and the notice of macOS lead to, through
         // the model. Slack is known by its identifier here, not by its name.
         let fixture = Fixture(running: [slackPID], table: [snapshot(slackPID, "Slack"),
                                                            snapshot(4_244, "Helper", ppid: slackPID)],

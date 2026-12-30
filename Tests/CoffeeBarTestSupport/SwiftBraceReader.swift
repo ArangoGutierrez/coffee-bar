@@ -43,10 +43,9 @@ import Foundation
 /// literal today. It is a structural reader and not the Swift grammar.
 ///
 /// It finds the FIRST `{` after `needle`, so a needle appearing more than once
-/// in a file scopes to the earliest match. `PreferencesView_test.swift` composes
-/// two calls — type first, then `body` — because `PanelView.swift` declares two
+/// in a file scopes to the earliest match. `DocsClaims_test.swift` composes two
+/// calls — type first, then `body` — because `PanelView.swift` declares two
 /// `View`s and the first `var body: some View` in it belongs to `MenuBarLabel`.
-/// `DocsClaims_test.swift` composes the same two for the same reason.
 public func braceBlock(after needle: String, in code: String)
     -> (block: String, rest: String)? {
     guard let found = code.range(of: needle),
@@ -71,4 +70,30 @@ public func braceBlock(after needle: String, in code: String)
     // end of the file, so the caller fails rather than reads the whole file as
     // the block and passes.
     return nil
+}
+
+/// The conditions that the first `needle` in `code` hangs on, from the outside: each
+/// `if`, `else` or `switch` whose block it is in. `nil` where it is not in there at all.
+///
+/// That something is named in a view proves little: `if false { … }` around it leaves the
+/// name where it was. A part with no condition is drawn whenever the view is. A ternary is
+/// no block and is not seen, so its whole expression has to be the needle.
+public func conditions(around needle: String, in code: String) -> [String]? {
+    guard let found = code.range(of: needle) else { return nil }
+    var open: [String?] = [], head = ""
+    for character in code[..<found.lowerBound] {
+        switch character {
+        case "{":
+            let words = head.split(whereSeparator: \.isWhitespace)
+            open.append(words.firstIndex { ["if", "else", "switch"].contains($0) }
+                .map { words[$0...].joined(separator: " ") })
+            head = ""
+        case "}":
+            _ = open.popLast()
+            head = ""
+        default:
+            head.append(character)
+        }
+    }
+    return open.compactMap { $0 }
 }

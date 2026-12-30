@@ -67,9 +67,9 @@ private func serving(_ answer: ControlAnswer, status: IngestStatus? = nil,
 }
 
 private let state = IngestStatus(
-    version: "t", intent: .auto, standing: .auto, holding: true, because: .requests, working: 0, attention: 0,
+    version: "t", intent: .auto, standing: .auto, holding: true, because: .requests, working: 0, attention: 0, waiting: 0, done: 0,
     power: .init(source: .ac, charge: 80, floor: 15), memoryPressure: .normal,
-    heavyWork: HeavyWork(memory: .normal, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true,
+    heavyWork: HeavyWork(memory: .normal, loadPerCore: 0.5, heat: .nominal), lidCausesSleep: true, sleepDisabled: false,
     leases: [.init(id: "b1", holder: "Codex", reason: "release build", secondsLeft: 540)],
     requestsPausedFor: nil, refuses: nil, appsToQuit: nil, hookHealth: .wired, hooks: [:], listening: true)
 

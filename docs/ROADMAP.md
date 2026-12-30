@@ -274,10 +274,13 @@ Code when managed settings mention telemetry (any `OTEL_` variable,
 `CLAUDE_CODE_ENABLE_TELEMETRY` or `otelHeadersHelper`), or when they cannot be
 read. A managed file about something else does not turn it off.
 
+Since 2026-12-28 this is about the telemetry of Claude Code alone. The plugin counts
+without it, so the counter goes on and only the count of every request is not offered.
+
 What changed is the evidence. The table below fears that coffee-bar writes
 telemetry settings which managed ones silently override. coffee-bar writes none:
 the user pastes them, and `TapWiringReader` reads every managed source again at
-each refresh and says in Preferences which names decided. So nothing breaks in
+each refresh and says in Settings which names decided. So nothing breaks in
 silence, and a managed file about something else would have turned the counter off
 for no reason. The rest of this section is the earlier decision, kept as it was.
 

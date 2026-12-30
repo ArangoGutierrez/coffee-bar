@@ -37,8 +37,15 @@ In the **app**, `state` tints the selected segment of all three pickers —
 Serving, Display and Battery floor — because a selected segment is a held
 segment. The indicator beside the serving summary takes `state` while a hold is
 active and `rest` when it is released; its symbol also changes shape, filled to
-outline, so the state survives Differentiate Without Color. Those four controls
-are the only places the app asks this palette for a colour.
+outline, so the state survives Differentiate Without Color.
+
+`state` is also the **accent colour of the app**, since 2026-12-29. macOS draws the
+selected page in Settings, the symbols beside the pages, the switches, the sliders
+and the focus rings in it. Without one they were in the blue of the system, which is
+no colour of this product. It is in `accent/Assets.xcassets`, with a value for
+increased contrast in each appearance, and `accent/make-car.sh` compiles it. A test
+holds the compiled file against the palette in the app. Somebody who chose an accent
+colour of their own in System Settings keeps it. Links in the app are not coloured.
 
 Warnings are the **one declared exception** to "Never mix `state` and `action`"
 above, and the app's panel is where it shows: the advisory lines sit beside the

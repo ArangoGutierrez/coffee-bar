@@ -158,7 +158,7 @@ struct CoffeeBarMenuBarApp: App {
         // IS THERE A NEWER coffee-bar — the automatic half of issue #29, and
         // the ONE outbound request this application makes.
         //
-        // HERE NOW, and it was in `PreferencesView.onAppear` until this commit.
+        // HERE NOW, and it was in `SettingsView.onAppear` until this commit.
         // That file booked the move itself: "WHEN THE PANEL GAINS ITS OWN COPY
         // (the deferred half of issue #29) this moves to App.init, because the
         // answer will then be visible without opening anything. Until it is,
@@ -194,68 +194,29 @@ struct CoffeeBarMenuBarApp: App {
         MenuBarExtra {
             PanelView(model: model)
         } label: {
-            MenuBarLabel(isServing: model.isServing, hasOffer: model.hasOffer)
+            MenuBarLabel(isServing: model.isAwake, hasOffer: model.hasOffer)
         }
         .menuBarExtraStyle(.window)
 
-        // The Preferences window, as a `Settings` scene rather than a window
-        // this app opens for itself.
+        // A `Settings` scene and not a window that this app opens for itself: it has the
+        // standard Command-comma, and every way in raises the same window. The same `model`
+        // as the panel, because a second one would own a second listener and ticker, and a
+        // floor set here would not reach the one that enforces it.
         //
-        // `Settings` is what puts the standard ⌘, on it and what makes
-        // `SettingsLink` in the panel work at all; it also gives the window one
-        // identity, so the keyboard route and the panel button raise the SAME
-        // window instead of a second copy.
-        //
-        // The same `model` the panel holds, not a second one. Two models would
-        // each own a listener and a ticker, and a setting changed in this
-        // window would not reach the one enforcing the battery floor.
+        // Without this size the window came up at 900 x 450, whatever the content asked for.
+        // It counts for the first time only: macOS keeps the frame after that. The scene has
+        // no modifier that lets the user resize the window, so `SettingsWindow` does.
         Settings {
-            PreferencesView(model: model)
+            SettingsView(model: model)
         }
-        // NO `.windowResizability(.contentMinSize)` HERE, and that absence is
-        // measured rather than an oversight. It is the obvious reach for a
-        // pinned settings window, it was tried, and it changes NOTHING for this
-        // scene: with it the window still reported `AXSize.settable=false`, and
-        // with the style mask fixed in `PreferencesView` it reports
-        // `AXSize.settable=true` WITHOUT it. Both directions were built and
-        // measured. A modifier that moves no measurement is a claim the next
-        // reader has to re-test, so it is not here.
-        //
-        // What does unpin the window is the style mask, in `PreferencesView`.
-        //
-        // The size the window OPENS at. `idealWidth`/`idealHeight` on the
-        // content did not decide it: with the flexible frame in place the
-        // window came up at 900x450, which is SwiftUI's own fallback and far
-        // too wide — a 900-point row stretches the battery-floor slider across
-        // the window and pushes the two buttons an inch from the path they act
-        // on.
-        //
-        // THE WIDTH IS THE MAINTAINER'S, THE HEIGHT IS THE MEASUREMENT'S.
-        // This opened at 520 first and his verdict was "you over did the width,
-        // the height is ok now", so the width is back to the 420 this window
-        // has always shipped at. His complaint was vertical scrolling; widening
-        // it was never part of the fix, and `maxWidth: .infinity` on the
-        // content means anyone who wants it wider drags it once and macOS
-        // remembers.
-        //
-        // 560 high is derived from the measurement, not chosen to look round.
-        // Content ran to 441 points inside a 360-point viewport, and
-        // `hookAdvisory` was NIL when that was measured, so an unwired tool
-        // adds a caption the height budget has to carry: the comparable caption
-        // below it measures 52 points plus 18 of stack spacing, and 441 + 70 is
-        // 511.
-        //
-        // This is a DEFAULT, and only the first launch sees it. Once the window
-        // is resizable macOS autosaves the frame, so a user who drags it keeps
-        // their size — which is the point of the whole change.
-        .defaultSize(width: 420, height: 560)
-        // ASK THE THREE QUESTIONS AT LAUNCH (issue #52, acceptance bullet 1).
+        .defaultSize(SettingsView.defaultSize)
+        // THE FIRST-RUN PAGE AT LAUNCH (issue #52, acceptance bullet 1).
         //
         // The wizard has been built, bound and gated since #125, and until now
         // nothing opened the window it is presented in. coffee-bar is
         // `LSUIElement`: no Dock icon, no menu bar of its own, and a `Settings`
         // scene that stays shut until somebody finds the panel and clicks
-        // Preferences. A first-run user who never does was never asked
+        // Settings. A first-run user who never does was never asked
         // anything — which is the complaint issue #52 opens with, still true of
         // the build that closed most of it.
         //
@@ -288,7 +249,10 @@ struct CoffeeBarMenuBarApp: App {
         // "Ask me later" is recoverable next launch. This is the wire, not the
         // policy.
         .onChange(of: model.quickStartPending, initial: true) {
-            if model.quickStartPending { openSettings() }
+            guard model.quickStartPending else { return }
+            // What the page behind the sheet is about, for whoever asks to be asked later.
+            model.settingsPage = .agents
+            openSettings()
         }
     }
 }

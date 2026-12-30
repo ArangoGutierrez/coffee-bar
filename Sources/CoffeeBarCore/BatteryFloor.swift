@@ -77,7 +77,7 @@ public enum BatteryFloor {
     ///
     /// Here beside `permitted` rather than in the view: two numbers a view
     /// could restate are two numbers that can drift from the policy. The
-    /// slider in `PreferencesView.swift` is constructed over this and
+    /// slider in `SettingsView.swift` is constructed over this and
     /// `permitted`, so those two ARE the control's shape — `choices` below
     /// only describes the result.
     public static let step = 5
@@ -86,7 +86,7 @@ public enum BatteryFloor {
     /// `permitted` and `step` so it cannot disagree with either.
     ///
     /// NO PRODUCTION CODE READS THIS, and that is correct rather than a gap.
-    /// The control is a `Slider` in `PreferencesView.swift`, constructed
+    /// The control is a `Slider` in `SettingsView.swift`, constructed
     /// `in: permitted, step: step`, so the values it yields are
     /// `lowerBound + n * step` — exactly what the `stride` below computes. This
     /// is a derived DESCRIPTION of that control, never a source of truth for

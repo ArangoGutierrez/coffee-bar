@@ -42,21 +42,6 @@ public enum TapSnippet {
         return "{\n  \"env\": {\n" + lines.joined(separator: ",\n") + "\n  }\n}"
     }
 
-    public static let codexPath = "/v1/metrics"
-    public static let codexTokenHeader = "x-coffee-bar-token"
-
-    /// For `~/.codex/config.toml`.
-    public static func codex(port: UInt16, token: String) -> String {
-        """
-        [otel]
-        exporter = "none"
-        trace_exporter = "none"
-        log_user_prompt = false
-        metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:\(port)\(codexPath)", \
-        protocol = "binary", headers = { "\(codexTokenHeader)" = "\(token)" } } }
-        """
-    }
-
     private static func quoted(_ text: String) -> String {
         "\"" + text.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"") + "\""

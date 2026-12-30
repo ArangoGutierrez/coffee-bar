@@ -49,7 +49,7 @@ import SwiftUI
 ///
 /// **Why this is a top-level type in its own file.** It was
 /// `private func advisoryRow(_:)` on `PanelView`, and that is why issue #30
-/// shipped with a fifth advisory still painted: `PreferencesView` renders the
+/// shipped with a fifth advisory still painted: `SettingsView` renders the
 /// same `staleHelperAdvisory` sentence, could not reach the treatment, and so
 /// wrote its own — while the guard that should have caught it read
 /// `PanelView.swift` and nothing else. One declaration, reachable from every

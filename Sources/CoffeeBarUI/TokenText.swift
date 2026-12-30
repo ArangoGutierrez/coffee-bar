@@ -20,16 +20,6 @@ enum TokenText {
         The socket for the token counts of Claude Code is not open, so they are not counted. \
         coffee-bar keeps trying.
         """
-    static func portTaken(_ port: UInt16) -> String {
-        """
-        Port \(port) is taken by another program, so Codex tokens are not counted. Choose \
-        another port in Preferences, then replace the metrics_exporter line in \
-        ~/.codex/config.toml.
-        """
-    }
-    static func portNotOpen(_ port: UInt16) -> String {
-        "Port \(port) could not be opened, so Codex tokens are not counted. coffee-bar keeps trying."
-    }
     static func notUnderstood(_ tool: AgentTool) -> String {
         """
         \(name(of: tool)) reports tokens in a way this version of coffee-bar does not know. \
@@ -44,7 +34,7 @@ enum TokenText {
     }
     static let fileInTheWay = """
         The saved token counts could not be read, and the file could not be moved. New counts \
-        are lost when coffee-bar quits. Delete all, in Details, removes the file.
+        are lost when coffee-bar quits. Delete all token counts, on the Tokens page in Settings, removes the file.
         """
     static let notSaved = """
         The token counts could not be saved. Counting goes on, and coffee-bar tries again \
@@ -83,10 +73,16 @@ enum TokenText {
 
     static func headline(_ summary: TokenSummary, isCounting: Bool) -> String {
         guard summary.total > 0 else {
-            return isCounting ? "No tokens counted yet." : "Nothing is being counted. Preferences says why."
+            return isCounting ? "No tokens counted yet." : "Nothing is being counted."
         }
         let count = short(summary.total) + (summary.total == 1 ? " token" : " tokens")
         return summary.cacheReadShare.map { "\(count) · cache read \(percent($0 * 100))" } ?? count
+    }
+
+    static func whyNothingIsCounted(isOn: Bool, isCounting: Bool, hasNotices: Bool) -> String? {
+        if !isOn { return switchedOff }
+        if isCounting || hasNotices { return nil }
+        return "No agent reports its tokens to coffee-bar. The Agents page has what to do."
     }
 
     /// The gauge measures the whole Mac, so this never says that anybody used it.
@@ -95,10 +91,19 @@ enum TokenText {
             ? "Battery used while working: \(percent(summary.batteryPercent))" : nil
     }
 
-    static func panelRows(_ summary: TokenSummary) -> [TokenRow] {
-        summary.repositories.prefix(3).map(row)
-            + (summary.tokens[.codex].map { [TokenRow(name: "Codex, all", tokens: short($0), battery: "")] } ?? [])
+    /// The way from the panel to the page of the tokens.
+    static func foot(today count: Int, isOn: Bool) -> String {
+        (count == 0 ? "No" : short(count)) + (count == 1 ? " token" : " tokens") + " today"
+            + (isOn ? "" : ", not counting")
     }
+
+    /// What the panel shows of a warning. The page has the rest.
+    static func firstSentence(of warning: String) -> String {
+        warning.range(of: ". ").map { String(warning[..<$0.lowerBound]) + "." } ?? warning
+    }
+
+    /// Beside a total, which would look like one that goes on.
+    static let switchedOff = "Counting tokens is switched off."
 
     // MARK: - The details
 
@@ -129,8 +134,7 @@ enum TokenText {
 
     static let batteryNote = """
         The battery is what the whole Mac lost while an agent worked, screen included. 100% is \
-        one full charge, so several days can add up to more. Codex does not say which \
-        repository it works in.
+        one full charge, so several days can add up to more.
         """
 
     static func deleteQuestion(isCounting: Bool) -> String {
@@ -141,13 +145,20 @@ enum TokenText {
     }
     static let notExported = "The file could not be written."
 
-    // MARK: - Preferences
+    // MARK: - Settings
 
     static let whatIsKept = """
         A count per day, tool, model and repository, kept on this Mac for 90 days. As soon as \
         one tool is counted, also what the battery lost while an agent worked in a repository, \
         for every agent that coffee-bar follows. No prompt, no answer, no account and no \
         session is kept.
+        """
+
+    static let ownRequests = """
+        Claude Code also makes requests of its own: for a title, for the prompt it suggests, and to compact a session. \
+        Its plugin does not see them, nor a request that you stop, so they are not counted. In a short session \
+        they can be half of the tokens. \
+        For a full count, see Set up by hand, on the Agents page.
         """
 
     static func offersClaudeLines(_ wiring: TapWiring) -> Bool {
@@ -157,49 +168,55 @@ enum TokenText {
         }
     }
 
-    static func claudeState(_ wiring: TapWiring, lastCounted: String?) -> String {
+    /// `last` is when telemetry came. `pluginCounts` is whether the plugin reports the
+    /// requests whatever the telemetry does.
+    static func claudeState(_ wiring: TapWiring, last: String?, isOn: Bool, pluginCounts: Bool) -> String {
+        let end = !isOn ? switchedOff : pluginCounts ? "The plugin still counts."
+            : "Its plugin would count here all the same. See the Agents page."
+        let ifOff = isOn ? "" : " \(switchedOff)"
         switch wiring {
         case .notWired:
             return """
-                Claude Code does not send its counts here. Copy these lines into \
-                ~/.claude/settings.json. If the file exists already, put the env block inside the \
-                braces that are there. If it has an env block too, add the lines to that one, in \
-                place of any with the same name.
+                The telemetry of Claude Code also has the requests of its own that the plugin \
+                does not see. To send it here, copy these lines into ~/.claude/settings.json. \
+                If the file exists already, put the env block inside the braces that are there. If \
+                it has an env block too, add the lines to that one, in place of any with the same name.\(ifOff)
                 """
         case .wired:
-            guard let lastCounted else {
+            guard isOn else { return "The lines are in place. \(switchedOff)" }
+            guard let last else {
                 return """
-                    The lines are in place. No count has arrived since coffee-bar started. Claude \
-                    Code reads them when a session starts, and sends its counts once a minute.
+                    The lines are in place, and nothing has come from them yet. Claude Code reads \
+                    them when a session starts, and sends its counts once a minute.
                     """
             }
-            return "Claude Code sends its counts here. The last count came \(lastCounted)."
+            return "Claude Code sends its telemetry here. It last came \(last)."
         case .incomplete(let names):
             return """
-                The lines in ~/.claude/settings.json are not complete, so tokens are not counted. \
-                Missing or different: \(list(names)). Copy them again.
+                The lines in ~/.claude/settings.json are not complete, so no telemetry comes. \
+                Missing or different: \(list(names)). Copy them again.\(ifOff)
                 """
         case .foreign(let names):
             return """
                 Claude Code sends telemetry to somewhere else (\(list(names))). It can send it to \
-                one place only, so coffee-bar leaves that alone and its tokens are not counted.
+                one place only, so coffee-bar leaves that alone. \(end)
                 """
         case .managed(let names):
             return """
                 Your organisation decides about the telemetry of Claude Code (\(list(names))). \
-                Lines of yours would change nothing, so its tokens are not counted.
+                Lines of yours would change nothing. \(end)
                 """
         case .unreadable(let name):
             return """
                 \(name.isEmpty ? "A settings file" : name) could not be read, so coffee-bar cannot \
-                tell where Claude Code sends telemetry. Its tokens are not counted.
+                tell where Claude Code sends telemetry. \(end)
                 """
         case .ownUnreadable:
             return """
                 ~/.claude/settings.json could not be read, so coffee-bar cannot tell whether \
                 Claude Code sends its counts here. If you have just pasted the lines, check that \
                 the file has one pair of outer braces and one env block, with a comma between \
-                two lines.
+                two lines.\(ifOff)
                 """
         }
     }
@@ -215,38 +232,6 @@ enum TokenText {
     }
 
     private static func list(_ names: [String]) -> String { names.joined(separator: ", ") }
-
-    static let codexNote = """
-        Codex sends these numbers to OpenAI. With the lines this switch shows, it sends them \
-        here instead. Codex cannot use a socket, so the switch opens a port that only this Mac \
-        can reach, for requests that carry the secret in the lines. While coffee-bar does not \
-        run, another user of this Mac can take that port and receive the numbers.
-        """
-    static let codexOffNote = """
-        Turning the switch off closes the port and discards the secret. Take the lines out of \
-        ~/.codex/config.toml then.
-        """
-    static let portRange = "Choose a port from 1024 to 65535."
-    static let cursorNote = "Cursor does not report its tokens on this Mac."
-
-    /// `nil` where a notice says it already.
-    static func codexState(_ state: TokenIntake.State, port: UInt16, lastCounted: String?) -> String? {
-        switch state {
-        case .closed, .failed:
-            return nil
-        case .opening:
-            return "Opening port \(port)."
-        case .open:
-            guard let lastCounted else {
-                return """
-                    Port \(port) is open. No count has arrived since coffee-bar started. Add these \
-                    lines at the end of ~/.codex/config.toml and start a new session. If the file \
-                    has an [otel] table already, change only its metrics_exporter line.
-                    """
-            }
-            return "Codex sends its counts here. The last count came \(lastCounted)."
-        }
-    }
 }
 
 /// One line of a list: a name and what is known about it.

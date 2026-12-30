@@ -28,4 +28,9 @@ public struct TokenSample: Equatable, Sendable {
         self.sessionID = sessionID
         self.count = count
     }
+
+    /// The same with another number.
+    public func with(count: Int) -> TokenSample {
+        TokenSample(tool: tool, model: model, kind: kind, source: source, sessionID: sessionID, count: count)
+    }
 }

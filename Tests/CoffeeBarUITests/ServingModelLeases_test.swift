@@ -40,6 +40,7 @@ private final class Settings: SettingsStoring, @unchecked Sendable {
 }
 
 private struct Hooks: HookHealthProviding {
+    func setUps() -> [AgentTool: AgentSetUp] { [:] }
     func status() -> HookHealthStatus { .wired }
     func statuses(advising tools: Set<AgentTool>) -> [AgentTool: HookHealthStatus] {
         [.claudeCode: .wired, .codex: .missing(["Stop"])]
@@ -66,6 +67,7 @@ private struct Machine: MachineReading {
     func loadPerCore() -> Double? { 1.5 }
     func heat() -> MachineHeat { .fair }
     func lidCausesSleep() -> Bool? { true }
+    func sleepDisabled() -> Bool? { false }
 }
 
 /// Two apps that the user listed, and what they are asked.
@@ -128,6 +130,7 @@ private func hook(_ name: String) -> HookEvent {
     #expect(bench.status.heavyWork.loadPerCore == 1.5)
     #expect(bench.status.heavyWork.heat == .fair)
     #expect(bench.status.lidCausesSleep == true)
+    #expect(bench.status.sleepDisabled == false)
     #expect(bench.status.hooks == ["claude-code": .wired, "codex": .missing])
 
     bench.model.intent = .stop

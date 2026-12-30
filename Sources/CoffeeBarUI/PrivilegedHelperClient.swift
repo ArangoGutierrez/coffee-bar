@@ -84,12 +84,15 @@ public enum HelperAvailability: Equatable, Sendable {
     /// `register()`, which re-reads `availability()`, so the OS-facing path
     /// stays closed to a build that cannot register even if a view ever routed
     /// a press into it by mistake.
-    public var buttonAction: HelperButtonAction {
+    ///
+    /// The command carries the chosen time. Without it the helper takes its own 8 hours,
+    /// whatever the window says.
+    public func buttonAction(holdingFor seconds: Int) -> HelperButtonAction {
         switch self {
         case .registrable:
             return .arm
         case .unavailable:
-            return .copyCommand(ServingModel.lidClosedCommand)
+            return .copyCommand(ServingModel.lidClosedCommand(holdingFor: seconds))
         }
     }
 
@@ -112,7 +115,7 @@ public enum HelperAvailability: Equatable, Sendable {
     /// this one sets an expectation before the click, that one gives directions
     /// after a failed one, and two spellings of one instruction drift apart.
     /// `theRegistrableCasePromisesNoPromptMacOSDoesNotShow` holds the sentence.
-    public var explanation: String {
+    public func explanation(holdingFor seconds: Int) -> String {
         switch self {
         case .registrable:
             return "coffee-bar can install the privileged helper for you. "
@@ -121,7 +124,7 @@ public enum HelperAvailability: Equatable, Sendable {
             return "This build is not signed by coffee-bar's developer, so it "
                 + "cannot install a privileged helper. Lid-closed mode still "
                 + "works the way it always has: run "
-                + "\(ServingModel.lidClosedCommand) yourself."
+                + "\(ServingModel.lidClosedCommand(holdingFor: seconds)) yourself."
         }
     }
 }
@@ -157,6 +160,8 @@ public enum HelperArmOutcome: Equatable, Sendable {
     /// Nobody that this build trusts answered. The helper may have armed all the same,
     /// so `ServingModel.afterReadingTheMac(_:)` asks the Mac before this is shown.
     case unanswered(String)
+    /// The first question found nobody in time, so the helper was not asked to arm.
+    case notStarted
 
     /// The line the window shows after a click.
     ///
@@ -198,8 +203,12 @@ public enum HelperArmOutcome: Equatable, Sendable {
                 + "coffee-bar's helper is supervising it and will put the setting back."
         case .refused(let reason), .unanswered(let reason):
             return reason
+        case .notStarted:
+            return Self.nobodyInTime
         }
     }
+
+    static let nobodyInTime = "macOS did not start the helper in time, or the helper is busy."
 }
 
 /// What a click on the REMOVAL control did.
@@ -294,7 +303,10 @@ protocol HelperRegistering {
     /// the ordinary answer to a second click and is a refusal the caller has to
     /// pass on rather than swallow: a removal that reports success for a helper
     /// it did not touch is the same lie in the opposite direction.
-    func unregister() throws
+    ///
+    /// `done` hears when macOS has ended the helper. Apple calls it safe to register
+    /// again only then.
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void)
 }
 
 extension SMAppService: HelperRegistering {
@@ -371,7 +383,9 @@ public protocol HelperRemovalControlling: Sendable {
     /// has to be told about VERBATIM: a job macOS says is not registered, a
     /// build that could not have registered one, or a refusal from `launchd`
     /// with its own words for what went wrong.
-    func unregisterHelper() throws
+    ///
+    /// Comes back when macOS has ended the helper, so it can be registered again.
+    func unregisterHelper() async throws
 }
 
 /// Why a removal never reached macOS at all.
@@ -383,6 +397,8 @@ public protocol HelperRemovalControlling: Sendable {
 public enum HelperRemovalRefusal: LocalizedError, Equatable {
     /// This copy of coffee-bar names no team, or names somebody else's.
     case thisBuildCouldNotHaveRegisteredIt
+    /// macOS took the request, and still lists the helper.
+    case macOSDidNotFinish
 
     public var errorDescription: String? {
         switch self {
@@ -390,6 +406,8 @@ public enum HelperRemovalRefusal: LocalizedError, Equatable {
             return "This build is not signed by coffee-bar's developer, so it "
                 + "could not have registered a helper and must not take one off. "
                 + "Any helper macOS is running here was registered by a different copy."
+        case .macOSDidNotFinish:
+            return "It did not say in time that the helper has ended. Try again."
         }
     }
 }
@@ -426,7 +444,7 @@ public enum HelperRemovalRefusal: LocalizedError, Equatable {
 /// cache added inside `registeredHelperIsActive()` itself.
 ///
 /// A class, and shared, because the fact is a property of the PROCESS and not of
-/// any one client: `PreferencesView` builds a `PrivilegedHelperClient` on a
+/// any one client: `SettingsView` builds a `PrivilegedHelperClient` on a
 /// stored property and `ServingModel` holds another, so a cache scoped to an
 /// instance would leave the window paying the cold read — 5.39 ms, ~7x a warm
 /// one — every time it opens.
@@ -623,7 +641,7 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     ///
     /// Through `signature` and never `Self.runningTeamIdentifier()` directly:
     /// this is the chokepoint every caller reaches the read through —
-    /// `registeredHelperIsActive()` and `register()` below, `PreferencesView` on
+    /// `registeredHelperIsActive()` and `register()` below, `SettingsView` on
     /// a stored property — and calling the reader here is what put 4.97 ms on
     /// the main actor once every 30 seconds and on every hook event besides.
     public func availability() -> HelperAvailability {
@@ -696,7 +714,8 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// further out because it opens with `if let refusal = register()`.
     public func register() -> HelperArmOutcome? {
         guard availability() == .registrable else {
-            return .refused(HelperAvailability.unavailable.explanation)
+            return .refused(HelperAvailability.unavailable.explanation(
+                holdingFor: ProbeVerb.defaultTTLSeconds))
         }
         return Self.outcome(ofRegistering:
             SMAppService.daemon(plistName: PrivilegedHelperIdentity.daemonPlistName))
@@ -783,11 +802,24 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// granting it again is a manual cycle there.
     /// `noTestCanMakeTheSuiteRegisterTheHelperForReal` refuses the shape, with
     /// `.unregisterHelper()` on its list of registration-reaching calls.
-    public func unregisterHelper() throws {
+    public func unregisterHelper() async throws {
         guard availability() == .registrable else {
             throw HelperRemovalRefusal.thisBuildCouldNotHaveRegisteredIt
         }
-        try daemon().unregister()
+        try await Self.takeOff(daemon(), within: Self.answerLimit)
+    }
+
+    static func takeOff(_ service: any HelperRegistering, within limit: Duration) async throws {
+        let end: Result<Void, any Error>? = await withCheckedContinuation { continuation in
+            let answer = OneShot(continuation)
+            service.unregister { error in answer.finish(error.map { .failure($0) } ?? .success(())) }
+            Task {
+                try? await Task.sleep(for: limit)
+                answer.finish(nil)
+            }
+        }
+        if let end { return try end.get() }
+        if service.registrationState == .enabled { throw HelperRemovalRefusal.macOSDidNotFinish }
     }
 
     /// Registers if needed, then asks the helper to hold sleep for `seconds`.
@@ -801,35 +833,77 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
         return await Self.arm(over: PrivilegedHelperChannel(), seconds: seconds)
     }
 
-    static func arm(over channel: PrivilegedHelperChannel, seconds: Int) async -> HelperArmOutcome {
+    static func arm(over channel: PrivilegedHelperChannel, seconds: Int,
+                    within limit: Duration = answerLimit) async -> HelperArmOutcome {
         defer { channel.invalidate() }
+        return await arm(seconds: seconds, within: limit) { channel.control(onFailure: $0) }
+    }
 
-        return await withCheckedContinuation { continuation in
-            let resume = OneShot(continuation)
-            guard let control = channel.control(onFailure: { error in
-                // The pin lands here. A peer that fails
-                // `helperPeerRequirement` never becomes a proxy, and the
-                // connection reports it as an invalidation — so this is also
-                // the message a user sees if the helper on disk is not the one
-                // this app was built to trust.
-                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
-            }) else {
-                resume.finish(.unanswered("The helper is not reachable."))
-                return
-            }
-
+    /// Two questions, because a helper does what it is asked before macOS looks at who
+    /// answers. The first changes nothing, so a helper that this build does not trust never
+    /// gets the second. One of 0.3.x that holds sleep already would arm again, and then
+    /// "restore" the setting it found: sleep turned off.
+    static func arm(seconds: Int, within limit: Duration = answerLimit, over open: Opening) async -> HelperArmOutcome {
+        let silence: Silence? = await ask(open, within: limit, unanswered: { $0 }) { control, answer in
+            control.hello { answer.finish(nil) }
+        }
+        switch silence {
+        case .nobodyInTime: return .notStarted
+        case .failed(let reason): return .unanswered(reason)
+        case nil: break
+        }
+        return await ask(open, within: limit, unanswered: { .unanswered($0.reason) }) { control, answer in
             control.arm(ttlSeconds: seconds) { granted, message in
-                if let message {
-                    resume.finish(.refused(message))
-                } else {
-                    resume.finish(.armed(seconds: granted))
-                }
+                answer.finish(message.map { .refused($0) } ?? .armed(seconds: granted))
             }
         }
     }
 
-    private static func unanswered(_ reason: String) -> String {
-        "The helper did not answer, or is not the one this build trusts: \(reason)"
+    /// The control of an open channel, or `nil`. It takes what to do when there is no answer.
+    typealias Opening = (@escaping @Sendable (any Error) -> Void) -> (any LidClosedControl)?
+
+    /// How long one question may take. launchd starts a helper that failed again after ten
+    /// seconds, so it is a little more than that.
+    static let answerLimit: Duration = .seconds(15)
+
+    /// Why a question has no answer.
+    private enum Silence {
+        case failed(String)
+        case nobodyInTime
+
+        var reason: String {
+            switch self {
+            case .failed(let reason): return reason
+            case .nobodyInTime: return HelperArmOutcome.nobodyInTime
+            }
+        }
+    }
+
+    /// Puts one question and waits for the answer.
+    ///
+    /// The pin lands in the failure handler. A peer that fails `helperPeerRequirement` never
+    /// answers here, so this is also what a user reads when the helper on disk is not the one
+    /// this app was built to trust.
+    private static func ask<Answer: Sendable>(
+        _ open: Opening, within limit: Duration, unanswered: @escaping @Sendable (Silence) -> Answer,
+        _ question: (any LidClosedControl, OneShot<Answer>) -> Void
+    ) async -> Answer {
+        await withCheckedContinuation { continuation in
+            let answer = OneShot(continuation)
+            guard let control = open({ error in
+                answer.finish(unanswered(.failed("The helper did not answer, or is not the one this build trusts: "
+                                                 + error.localizedDescription)))
+            }) else {
+                return answer.finish(unanswered(.failed("The helper is not reachable.")))
+            }
+            question(control, answer)
+            // A helper that macOS lists and cannot start gives neither an answer nor a
+            // failure. After an answer this finds nothing left to finish.
+            Task {
+                try? await Task.sleep(for: limit)
+                answer.finish(unanswered(.nobodyInTime))
+            }
+        }
     }
 
     /// Asks the helper to put the sleep setting back.
@@ -863,30 +937,22 @@ public struct PrivilegedHelperClient: Sendable, RegisteredHelperReporting, Helpe
     /// long-lived thing to attack.
     public func revert() async -> HelperRevertOutcome {
         guard availability() == .registrable else {
-            return .refused(HelperAvailability.unavailable.explanation)
+            return .refused(HelperAvailability.unavailable.explanation(
+                holdingFor: ProbeVerb.defaultTTLSeconds))
         }
         return await Self.revert(over: PrivilegedHelperChannel())
     }
 
-    static func revert(over channel: PrivilegedHelperChannel) async -> HelperRevertOutcome {
+    static func revert(over channel: PrivilegedHelperChannel,
+                       within limit: Duration = answerLimit) async -> HelperRevertOutcome {
         defer { channel.invalidate() }
+        return await revert(within: limit) { channel.control(onFailure: $0) }
+    }
 
-        return await withCheckedContinuation { continuation in
-            let resume = OneShot(continuation)
-            guard let control = channel.control(onFailure: { error in
-                // The pin lands here, exactly as it does for `arm`.
-                resume.finish(.unanswered(Self.unanswered(error.localizedDescription)))
-            }) else {
-                resume.finish(.unanswered("The helper is not reachable."))
-                return
-            }
-
+    static func revert(within limit: Duration = answerLimit, over open: Opening) async -> HelperRevertOutcome {
+        await ask(open, within: limit, unanswered: { .unanswered($0.reason) }) { control, answer in
             control.revert { wasArmed, message in
-                if let message {
-                    resume.finish(.refused(message))
-                } else {
-                    resume.finish(.reverted(wasArmed: wasArmed))
-                }
+                answer.finish(message.map { .refused($0) } ?? .reverted(wasArmed: wasArmed))
             }
         }
     }

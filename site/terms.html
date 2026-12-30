@@ -7,7 +7,8 @@
   docs/ROADMAP.md. Read before editing a single claim on this page.
 
   1. No novelty claim in usage monitoring. CodexBar already occupies that space.
-  2. Token accounting is M7 = v0.3. It does not exist. Do not imply it does.
+  2. Token counting ships in 0.4.0, for Claude Code and Codex. It states no
+     price, and the battery beside it is what the whole Mac lost.
   3. Do not advertise the "coffee-bar moved your control" panel disclosure as
      complete. The 2026-07-30 audit proved it is durable only when no agent is
      running, which is the opposite of when it matters.
@@ -17,7 +18,7 @@
      battery percentage, duration or saving may appear until M6's measurement
      harness has produced one a user can reproduce.
   6. The binary is arm64 ONLY. Never write "Intel" or "universal".
-  7. The DMG and the Homebrew tap both ship 0.3.1. The DMG is the signed and
+  7. The DMG and the Homebrew tap both ship 0.4.0. The DMG is the signed and
      notarised one; a Homebrew build is compiled locally and only ad-hoc
      signed, and an ad-hoc bundle cannot register the privileged helper. When
      the two routes drift apart again, say which is which rather than implying
@@ -44,10 +45,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terms — coffee-bar</title>
-<meta name="description" content="What coffee-bar does, what it does not do, the no-warranty position under the Apache 2.0 Licence, and where to report a bug.">
+<meta name="description" content="What coffee-bar does, when it puts your Mac to sleep, what it does not do, the no-warranty position under the Apache 2.0 Licence, and where to report a bug.">
 <link rel="canonical" href="https://arangogutierrez.github.io/coffee-bar/terms.html">
 <meta property="og:title" content="Terms — coffee-bar">
-<meta property="og:description" content="What coffee-bar does, what it does not do, the no-warranty position under the Apache 2.0 Licence, and where to report a bug.">
+<meta property="og:description" content="What coffee-bar does, when it puts your Mac to sleep, what it does not do, the no-warranty position under the Apache 2.0 Licence, and where to report a bug.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://arangogutierrez.github.io/coffee-bar/terms.html">
 <meta property="og:image" content="https://arangogutierrez.github.io/coffee-bar/social-preview-1280x640.png">
@@ -76,9 +77,10 @@
      Write no markup literal in this comment. Guard 4a reads the RAW page and
      not the prose, so a tag spelled out here counts as a second block and
      turns the guard red. That is measured, not feared: it happened once.
-  C. NO NUMBERS IN THE PROSE except the version stamp. Six parameterised guards
-     in DocsClaims_test.swift sweep every page under site/ and hold every number
-     to a real product constant. A number added for readability turns them red.
+  C. NO NUMBERS IN THE PROSE except the version stamp and what the app itself
+     holds. Six parameterised guards in DocsClaims_test.swift sweep every page
+     under site/ and hold every number to a real product constant. A number added
+     for readability turns them red.
 -->
 <nav class="sidebar" aria-label="Site">
   <a class="sidebar-mark" href="index.html">coffee-bar</a>
@@ -88,7 +90,7 @@
     <li><a href="docs.html">Docs</a></li>
     <li><a href="changelog.html">Changelog</a></li>
   </ul>
-  <p class="sidebar-version"><a href="changelog.html">v0.3.1</a></p>
+  <p class="sidebar-version"><a href="changelog.html">v0.4.0</a></p>
 </nav>
 <div class="wrap">
 <!-- page content starts here -->
@@ -100,10 +102,23 @@ in plain English what that means for you. The Licence is the text that binds;
 this page explains it.</p>
 
 <h2 class="eyebrow">What coffee-bar does</h2>
-<p>It holds a sleep assertion while a coding agent is working, so your Mac stays
-awake. It releases that assertion when every agent is waiting on a human. It
-holds no display assertion by default, so your screen still sleeps on its normal
-schedule.</p>
+<p>It holds a sleep assertion while a coding agent is working or has asked for it, or
+while you set it to <strong>On</strong>, so your Mac stays awake. Under
+<strong>Auto</strong> it releases that assertion when every agent is done or waits for
+your next message and has nothing running. An agent that falls silent in the middle of its
+work can hold your Mac for up to 4 hours. It holds no display assertion by default, so
+your screen still sleeps on its normal schedule.</p>
+<p><strong>It can put your Mac to sleep.</strong> On battery, at or below the battery
+floor, it releases its holds. In Auto and On, if nobody has used the Mac for 5 minutes, it shows a
+60-second countdown and then asks macOS to sleep, even if another application keeps
+the Mac awake. A key press or a pointer move cancels that. Work that is running then
+stops until the Mac wakes. You can move the floor in Settings, under Power, and turn this sleep off there. Off does it only when the floor has just ended an On or a 30-minute hold that you started from Off,
+and quitting coffee-bar ends all of this.</p>
+<p>When lid-closed mode ends and the lid is shut, the Mac goes to sleep at once, without a
+countdown. That is so while an agent works, while another application keeps the Mac awake, and after you
+quit coffee-bar. Only with an external display and the charger does it stay awake.</p>
+<p>If you list apps that may make room, it can ask them to quit when you click, several at once,
+and slow them down on battery while an agent works.</p>
 
 <h2 class="eyebrow">What coffee-bar does not do</h2>
 <ul>
@@ -113,9 +128,11 @@ schedule.</p>
   <li>It does not keep the Mac awake with the lid closed until you arm that
       mode. The app itself never runs as root: the mode needs a privileged helper
       beside the app. The signed app registers that helper only when you arm the
-      mode in Preferences and approve it in System Settings, and Preferences
-      removes it again. Other builds install none: you arm the mode from your own
-      shell with sudo, and you can revert it the same way.</li>
+      mode in the settings of coffee-bar and approve it in System Settings, and the same
+      page removes it again. Other builds install none: you arm the mode from your own
+      shell with sudo, and you can revert it the same way. An armed mode goes on
+      when you choose Off or quit coffee-bar, until its time is up, the battery runs
+      low or the Mac gets hot.</li>
   <li>It does not read your agent conversations.</li>
   <li>It does not change what your agent does, and it never answers a prompt
       for you.</li>
@@ -140,7 +157,7 @@ support, or warrant it.</p>
 tracker</a>. Include the version shown at the bottom of the panel, your macOS
 version, what you expected, and what happened instead.</p>
 
-<p class="stamp">This page describes v0.3.1.</p>
+<p class="stamp">This page describes v0.4.0.</p>
 
 <footer>
 <p>Apache-2.0 · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a> · <a href="https://github.com/ArangoGutierrez/coffee-bar/issues/new">Report a bug</a><br>

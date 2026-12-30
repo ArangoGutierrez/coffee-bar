@@ -7,14 +7,12 @@ import Network
 /// Receives metrics exports. What a message says is `OTLPMetrics`' business.
 public protocol OTLPReceiving: AnyObject, Sendable {
     /// `onMessage` gets each message as it was sent. `onChange` is called when
-    /// `isReady` or `failure` has a new answer, which the system gives after
-    /// this returned, and not for `stop`. Both are called on the main thread.
+    /// `isReady` has a new answer, which the system gives after this returned,
+    /// and not for `stop`. Both are called on the main thread.
     func start(onChange: @escaping @Sendable () -> Void,
                onMessage: @escaping @Sendable (Data) -> Void) throws
     func stop()
     var isReady: Bool { get }
-    /// Why it is not open, where the system said more than that.
-    var failure: OTLPReceiverError? { get }
 }
 
 extension OTLPReceiving {
@@ -55,8 +53,6 @@ public final class UnixOTLPReceiver: OTLPReceiving {
     }
 
     public var isReady: Bool { socket.isReady }
-    /// `start` throws what can be said about a socket.
-    public var failure: OTLPReceiverError? { nil }
     var activeConnectionCount: Int { socket.activeConnectionCount }
 
     public func start(onChange: @escaping @Sendable () -> Void,

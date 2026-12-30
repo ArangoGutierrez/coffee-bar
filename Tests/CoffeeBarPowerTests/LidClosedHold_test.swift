@@ -9,7 +9,7 @@ import Foundation
 // The shape of the control issue #74 adds, held against the two constants it
 // sits between.
 //
-// `LidClosedHold` describes what the Preferences slider may offer; it does not
+// `LidClosedHold` describes what the Settings slider may offer; it does not
 // enforce the cap. `JournalRecord.clamp` does that, on both the init and the
 // decode path, and it is the only thing a hand-edited journal meets. So every
 // check here is about a CONTROL being able to express what the product already
@@ -123,7 +123,7 @@ import Foundation
 }
 
 @Test func theTTLFlagThePrintedCommandUsesIsTheOneTheBinaryParses() throws {
-    // The Preferences window now writes a NUMBER into the command it prints, and
+    // The settings window now writes a NUMBER into the command it prints, and
     // that number only means anything if the flag carrying it is the flag the
     // probe's argument parser matches on.
     //
@@ -143,7 +143,7 @@ import Foundation
     // here would be satisfied by it.
     #expect(main.contains("case ProbeVerb.ttlFlag:"), """
         Sources/CoffeeBarProbe/main.swift does not switch on ProbeVerb.ttlFlag, \
-        so the flag it parses and the flag the Preferences window prints are two \
+        so the flag it parses and the flag the settings window prints are two \
         strings that can differ. An unknown flag is ignored by parse(), so they \
         differ silently and the user's chosen hold is discarded.
         """)

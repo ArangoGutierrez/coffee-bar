@@ -14,7 +14,7 @@ tools for what the hooks cannot see.
 | Situation | What to do |
 |---|---|
 | You work, or a command of yours runs in the foreground | Nothing. The Mac is held |
-| A command runs in the background and you end your turn | Nothing for up to 4 hours on power or 1 hour on battery. Beyond that, `keep_awake` |
+| A command runs in the background and you end your turn | In Claude Code nothing for up to 4 hours on power or 1 hour on battery. Beyond that, and always in Codex, `keep_awake` |
 | Work that you started outside of your own shell: `nohup`, `tmux`, a container, a remote job that you wait for | `keep_awake` |
 | Heavy work is next: a full build, a test suite with many workers, a large model | `power_status` first |
 
@@ -25,9 +25,9 @@ tools for what the hooks cannot see.
 - Ask for the time that the work needs, and a little more. The most is 240 minutes. Send
   the `id` again to extend.
 - Call `release` with the `id` as soon as the work is done. The battery is the user's.
-- A request that you forget ends after its time, or when Claude Code quits. The end of
+- A request that you forget ends after its time, or when the program you run in quits. The end of
   this conversation alone does not end it.
-- For work that outlives Claude Code, give the process in `pid`. The request then ends
+- For work that outlives that program, give the process in `pid`. The request then ends
   when that process does.
 - Read the answer. When it says that closing the lid still puts the Mac to sleep, tell the
   user before they walk away with it.

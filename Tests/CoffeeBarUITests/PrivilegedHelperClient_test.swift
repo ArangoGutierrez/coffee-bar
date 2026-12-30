@@ -84,14 +84,14 @@ import CoffeeBarPower
     // Named bug: the Homebrew build shows a disabled button and no explanation,
     // and a user concludes the feature is broken rather than that this build
     // takes the other route.
-    let sentence = HelperAvailability.unavailable.explanation
+    let sentence = HelperAvailability.unavailable.explanation(holdingFor: 7_200)
     #expect(sentence.contains("sudo"))
     #expect(sentence.contains(ProbeVerb.arm.rawValue))
     #expect(!sentence.isEmpty)
 
     // And the registrable case must NOT print a command: that is the whole
     // point of the button.
-    #expect(!HelperAvailability.registrable.explanation.contains("sudo"))
+    #expect(!HelperAvailability.registrable.explanation(holdingFor: 7_200).contains("sudo"))
 }
 
 @Test func theRegistrableCasePromisesNoPromptMacOSDoesNotShow() throws {
@@ -112,7 +112,7 @@ import CoffeeBarPower
     // Written out rather than compared against the enum's own property:
     // comparing the implementation against itself is an assertion that cannot
     // fail. This literal IS the contract.
-    #expect(HelperAvailability.registrable.explanation == """
+    #expect(HelperAvailability.registrable.explanation(holdingFor: 7_200) == """
         coffee-bar can install the privileged helper for you. macOS will not \
         run it until you approve it in System Settings yourself.
         """)
@@ -121,9 +121,9 @@ import CoffeeBarPower
     // above: a later maintainer who loosens `==` to a `contains` still cannot
     // ship the exact promise that caused this. It names the literal rather than
     // describing it, so the failure message is the sentence a reader recognises.
-    #expect(!HelperAvailability.registrable.explanation.contains("ask you to approve"), """
+    #expect(!HelperAvailability.registrable.explanation(holdingFor: 7_200).contains("ask you to approve"), """
         the button again promises an approval prompt macOS does not show: \
-        \(HelperAvailability.registrable.explanation)
+        \(HelperAvailability.registrable.explanation(holdingFor: 7_200))
         """)
 }
 
@@ -216,7 +216,7 @@ private final class ReadCounter: @unchecked Sendable {
 @Test func everyClientBuiltTheOrdinaryWayAnswersFromOneProcessWideReading() throws {
     // The WIRING, and it is a separate fact from the two above: a cache that
     // memoises perfectly and is rebuilt inside `PrivilegedHelperClient()` caches
-    // nothing at all. `PreferencesView` builds one on a stored property and
+    // nothing at all. `SettingsView` builds one on a stored property and
     // `ServingModel` holds another, so a per-instance cache would leave the
     // window paying the COLD read — 5.39 ms measured, ~7x a warm one — on every
     // open.
@@ -300,7 +300,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     /// the two. Registering a daemon the user did not ask for is a nag they can
     /// undo; taking one off on a 30-second timer removes the process that is
     /// holding lid-closed mode, mid-hold, on a Mac with the lid shut.
-    func unregister() throws {
+    func unregister(completionHandler done: @escaping @Sendable ((any Error)?) -> Void) {
         Issue.record("""
             a read on the refresh timer unregistered the daemon: whatever hold \
             it was supervising is now held by nothing
@@ -353,7 +353,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
 @Test func aHelperEnabledWhileTheAppRunsIsReportedWithoutARelaunch() {
     // The same rule stated as behaviour rather than as a count, and it is the
     // user's own story: the click that registers the daemon happens in the
-    // Preferences window of a RUNNING app. An answer frozen at the first call
+    // settings window of a RUNNING app. An answer frozen at the first call
     // leaves them reading the advisory their click just disproved until they
     // relaunch.
     //
@@ -548,8 +548,8 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // rendered AppKit text, so a `switch` written in a `View` is a decision no
     // check reads. `theArmButtonIsNotDisabledOnTheBuildWhoseTitleOffersACopy`
     // holds the view half.
-    #expect(HelperAvailability.unavailable.buttonAction
-            == .copyCommand(ServingModel.lidClosedCommand), """
+    #expect(HelperAvailability.unavailable.buttonAction(holdingFor: 7_200)
+            == .copyCommand(ServingModel.lidClosedCommand(holdingFor: 7_200)), """
         the unavailable build's button does not copy \
         "\(ServingModel.lidClosedCommand)", which is the one action its title \
         promises and the only route this build has to lid-closed mode
@@ -558,7 +558,7 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // The OTHER half, and it is what keeps the fix from being a widening.
     // Turning both cases into a copy satisfies the assertion above and deletes
     // the button issue #71 exists for, on the one build that can use it.
-    #expect(HelperAvailability.registrable.buttonAction == .arm, """
+    #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200) == .arm, """
         the signed build's button no longer arms through the helper, so the \
         control issue #71 added does nothing on the only build that can register
         """)
@@ -566,6 +566,6 @@ private final class CountingRegistration: HelperRegistering, @unchecked Sendable
     // The two builds must not agree. A `buttonAction` that ignored `self` would
     // satisfy either assertion alone on some future rewrite, which is how this
     // defect survives a check written the obvious way.
-    #expect(HelperAvailability.registrable.buttonAction
-            != HelperAvailability.unavailable.buttonAction)
+    #expect(HelperAvailability.registrable.buttonAction(holdingFor: 7_200)
+            != HelperAvailability.unavailable.buttonAction(holdingFor: 7_200))
 }

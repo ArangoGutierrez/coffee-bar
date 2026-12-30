@@ -149,6 +149,11 @@ public enum PrivilegedHelperIdentity {
 /// `@Sendable` closures because a reply arrives on the connection's own queue,
 /// not on the caller's.
 @objc public protocol LidClosedControl {
+    /// Answers, and does nothing else. macOS checks who answers and not who is asked,
+    /// so this is how the app learns whether it trusts the helper before it asks for
+    /// something that changes the Mac. The helpers of the 0.3.x images do not know it.
+    func hello(reply: @escaping @Sendable () -> Void)
+
     /// Disables sleep for at most `ttlSeconds`, and answers with the hold the
     /// helper actually recorded.
     ///

@@ -434,7 +434,7 @@ private func makeModel(listener: any IngestListening,
     //    nothing is held yet, so the hold at the end comes from the recovery.
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
     #expect(model.isServing == false)
-    #expect(model.workingSummary == "1 session working")
+    #expect(model.working.count == 1)
     #expect(holder.acquireCount == 0)
 
     // 3. The user clicks On. The floor refuses the hold and says why.
@@ -613,6 +613,11 @@ private func makeModel(listener: any IngestListening,
 // MARK: - A hold that outlives fifteen minutes of silence
 
 @MainActor
+private func quietHolds(_ model: ServingModel) -> [String] {
+    model.panelSessions.compactMap { row in row.hold.map { "\(row.name): \($0)" } }
+}
+
+@MainActor
 @Test func thePanelSaysWhyAQuietSessionStillHoldsAndUntilWhen() throws {
     let listener = StubListener()
     let clock = TestClock()
@@ -627,16 +632,16 @@ private func makeModel(listener: any IngestListening,
 
     clock.advance(900)
     model.refresh()
-    #expect(model.longHolds.isEmpty)
+    #expect(quietHolds(model).isEmpty)
 
     clock.advance(1)
     model.refresh()
     // Four hours after the event, not after the refresh.
     let end = ClockTime.text(t0.addingTimeInterval(4 * 3600))
-    #expect(model.longHolds == ["claude · coffee-bar: background work, held until \(end)"])
+    #expect(quietHolds(model) == ["claude · coffee-bar: background work, held until \(end)"])
 
     listener.deliver(HookEvent(hookEventName: "SessionEnd", sessionID: "s1"))
-    #expect(model.longHolds.isEmpty, "the line outlived the hold")
+    #expect(quietHolds(model).isEmpty, "the line outlived the hold")
 }
 
 @MainActor
@@ -652,23 +657,23 @@ private func makeModel(listener: any IngestListening,
                                runningBackgroundTasks: 1))
     clock.advance(901)
     model.refresh()
-    #expect(model.longHolds.count == 1, "no line to take away, so nothing below is measured")
+    #expect(quietHolds(model).count == 1, "no line to take away, so nothing below is measured")
 
     model.intent = .stop
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty, "Off holds nothing")
+    #expect(quietHolds(model).isEmpty, "Off holds nothing")
 
     // On holds whatever the session does, and does not end when it does.
     model.intent = .serve
     #expect(model.isServing)
-    #expect(model.longHolds.isEmpty, "the end shown is not the end of this hold")
+    #expect(quietHolds(model).isEmpty, "the end shown is not the end of this hold")
 
     model.intent = .auto
-    #expect(model.longHolds.count == 1)
+    #expect(quietHolds(model).count == 1)
     reader.set(source: .battery, percent: 5)
     model.refresh()
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty, "the battery floor has released the hold")
+    #expect(quietHolds(model).isEmpty, "the battery floor has released the hold")
 }
 
 @MainActor
@@ -681,7 +686,7 @@ private func makeModel(listener: any IngestListening,
     clock.advance(901)
     model.refresh()
     #expect(!model.isServing)
-    #expect(model.longHolds.isEmpty)
+    #expect(quietHolds(model).isEmpty)
 }
 
 @MainActor
@@ -714,11 +719,11 @@ private func makeModel(listener: any IngestListening,
     clock.advance(901)
     model.refresh()
     let end = ClockTime.text(t0.addingTimeInterval(3600))
-    #expect(model.longHolds == ["claude · coffee-bar: tool call, held until \(end)"])
+    #expect(quietHolds(model) == ["claude · coffee-bar: tool call, held until \(end)"])
 }
 
 @MainActor
-@Test func manyQuietSessionsDoNotFillThePanel() throws {
+@Test func everyQuietSessionHasItsLineUnderItsOwnRow() throws {
     let listener = StubListener()
     let clock = TestClock()
     let model = makeModel(listener: listener, clock: clock)
@@ -734,9 +739,10 @@ private func makeModel(listener: any IngestListening,
                                cwd: "/Users/example/src/a", toolName: "Bash", toolUseID: "a"))
     clock.advance(1000)
     model.refresh()
-    // The longest silence first: that is the one most likely to be dead.
-    #expect(model.longHolds.map { String($0.prefix(10)) }
-            == ["claude · b", "claude · c", "claude · d", "and 2 more"])
+    // The list scrolls, so nobody has to choose three of them.
+    #expect(quietHolds(model).map { String($0.prefix(21)) }
+            == ["claude · a: tool call", "claude · b: tool call", "claude · c: tool call", "claude · d: tool call",
+                "claude · e: tool call"])
 }
 
 @Test func theTimeAHoldEndsFollowsTheClockTheUserReads() throws {
@@ -932,28 +938,12 @@ private func makeModel(listener: any IngestListening,
 
     // Precondition: an idle machine names nothing, so the line below is caused
     // by the event and not printed unconditionally.
-    #expect(model.workingSummary == nil)
+    #expect(model.working.isEmpty)
 
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
 
     #expect(model.isServing == true)
-    #expect(model.workingSummary == "1 session working")
-}
-
-@MainActor
-@Test func theWorkingCountIsPluralisedAndCounts() throws {
-    // Named bug this catches: "2 session working", and a count hard-coded to 1.
-    // The line is built in the model rather than in the view because M1 design
-    // §5.4 forbids asserting on rendered AppKit text — a sentence composed in
-    // `PanelView` would be a sentence no check reads.
-    let listener = StubListener()
-    let model = makeModel(listener: listener)
-    try model.startMonitoring(interval: 3600)
-
-    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s1"))
-    listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "s2"))
-
-    #expect(model.workingSummary == "2 sessions working")
+    #expect(model.working.count == 1)
 }
 
 @MainActor
@@ -970,7 +960,7 @@ private func makeModel(listener: any IngestListening,
 
     #expect(model.attention.map(\.sessionID) == ["s1"])
     #expect(model.isServing == false)
-    #expect(model.workingSummary == nil, "a session blocked on the user was counted as working")
+    #expect(model.working.isEmpty, "a session blocked on the user was counted as working")
 }
 
 @MainActor
@@ -986,9 +976,15 @@ private func makeModel(listener: any IngestListening,
 
     #expect(model.isServing)
     #expect(model.attention.map(\.sessionID) == ["s1"])
-    #expect(model.workingSummary == nil)
-    #expect(model.ingestStatus(version: "test").working == 0)
-    #expect(model.ingestStatus(version: "test").attention == 1)
+    #expect(model.working.isEmpty)
+    func counts() -> [Int] {
+        let status = model.ingestStatus(version: "test")
+        return [status.working, status.waiting, status.done, status.attention]
+    }
+    #expect(counts() == [0, 1, 0, 1])
+    // `attention` keeps the meaning that programs know from 0.3: stopped, for whatever reason.
+    listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "s1"))
+    #expect(counts() == [0, 0, 1, 1])
 }
 
 @MainActor
@@ -1006,7 +1002,7 @@ private func makeModel(listener: any IngestListening,
 
     listener.deliver(HookEvent(hookEventName: "PreToolUse", sessionID: "busy"))
     listener.deliver(HookEvent(hookEventName: "Stop", sessionID: "blocked"))
-    #expect(model.workingSummary == "1 session working")
+    #expect(model.working.count == 1)
     #expect(model.attention.map(\.sessionID) == ["blocked"])
 
     // Only the clock moves. The one route from here to the panel is `refresh()`.
@@ -1015,7 +1011,7 @@ private func makeModel(listener: any IngestListening,
 
     #expect(model.sessions.allSatisfy { $0.state == .stale },
             "the fixture did not go stale, so the expectations below prove nothing")
-    #expect(model.workingSummary == nil, "a dead agent was still counted as working")
+    #expect(model.working.isEmpty, "a dead agent was still counted as working")
     #expect(model.attention.isEmpty, "a dead agent was still listed as waiting on the user")
 }
 
@@ -1419,4 +1415,24 @@ private func makeModel(listener: any IngestListening,
     #expect(bench.wiringReads == reads)
     model.refresh()
     #expect(bench.wiringReads == reads + 1)
+}
+
+@MainActor
+@Test func aRequestReachesTheTokenCountsAndNoSession() throws {
+    let listener = StubListener(), holder = CountingHolder()
+    let bench = TokenBench(wiring: .notWired)
+    let model = makeModel(listener: listener, holder: holder, tokens: bench.tap)
+    try model.startMonitoring(interval: 3600)
+    let usage = RequestUsage(id: "r1", model: "m", source: "main", counts: [.output: 7])
+    // A request on its own says nothing about who works, so it holds nothing.
+    listener.deliver(HookEvent(hookEventName: "PostModelRequest", sessionID: "s1", cwd: "/Users/x/src/late",
+                               usage: usage))
+    #expect(bench.today.total == 7)
+    #expect(model.isServing == false && holder.acquireCount == 0)
+
+    listener.deliver(HookEvent(hookEventName: "SessionStart", sessionID: "s2", cwd: "/Users/x/src/coffee-bar"))
+    listener.deliver(HookEvent(hookEventName: "PostModelRequest", sessionID: "s2", cwd: "/tmp",
+                               usage: RequestUsage(id: "r2", model: "m", source: "main", counts: [.output: 5])))
+    #expect(bench.today.repositories.map(\.name) == ["late", "coffee-bar"])
+    #expect(bench.today.tokens == [.claudeCode: 12])
 }

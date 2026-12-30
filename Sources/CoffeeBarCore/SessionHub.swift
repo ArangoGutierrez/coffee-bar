@@ -169,6 +169,11 @@ public enum SessionHub {
         var isReminder = false
         var prompt: Prompt = .unchanged
         var startsTurn = false
+        var ending: AgentSession.TurnEnding?
+        /// Whether a subagent can stand at its prompt still, after an event that clears the
+        /// calls. Only `Stop` can say no: a subagent that reports back starts a turn that
+        /// nobody typed. Esc ends them all.
+        var agentsMayGoOn = false
     }
 
     /// `nil` for an event that drives nothing, so an agent release that adds one
@@ -208,16 +213,19 @@ public enum SessionHub {
                 : Transition(state: .starting, calls: .clears, backgroundTasks: 0,
                              takesBackground: event.sessionSwitch != nil)
         case .userPromptSubmit:
-            return Transition(state: .working, calls: .clears, startsTurn: true)
+            return Transition(state: .working, calls: .clears, startsTurn: true, agentsMayGoOn: true)
         case .preToolUse:
             return Transition(state: .working, calls: .opens)
         case .postToolUse, .postToolUseFailure, .permissionDenied:
             return Transition(state: .working, calls: .closes)
         case .stop:
             return Transition(state: .awaitingInput, calls: .clears,
-                              backgroundTasks: event.runningBackgroundTasks)
-        case .stopFailure, .interrupt:
-            return Transition(state: .awaitingInput, calls: .clears)
+                              backgroundTasks: event.runningBackgroundTasks, ending: .finished,
+                              agentsMayGoOn: event.runsSubagent)
+        case .stopFailure:
+            return Transition(state: .awaitingInput, calls: .clears, ending: .failed, agentsMayGoOn: true)
+        case .interrupt:
+            return Transition(state: .awaitingInput, calls: .clears, ending: .stopped)
         case .notification:
             switch event.notification {
             case .permissionPrompt, .elicitationDialog, .elicitationURLDialog:
@@ -229,7 +237,7 @@ public enum SessionHub {
                                   spares: SessionState.underWay.subtracting([.awaitingPermission]),
                                   prompt: .answered)
             case .idlePrompt:
-                return Transition(state: .awaitingInput, calls: .clears, isReminder: true)
+                return Transition(state: .awaitingInput, calls: .clears, isReminder: true, agentsMayGoOn: true)
             case nil:
                 return nil
             }
@@ -253,7 +261,7 @@ public enum SessionHub {
         case .sessionStart: return Transition(state: .starting, spares: SessionState.underWay)
         case .beforeSubmitPrompt, .beforeShellExecution, .afterShellExecution,
              .beforeReadFile, .afterFileEdit: return Transition(state: .working)
-        case .stop: return Transition(state: .awaitingInput)
+        case .stop: return Transition(state: .awaitingInput, ending: .finished)
         case .sessionEnd: return Transition(state: .done)
         }
     }
@@ -314,15 +322,31 @@ public enum SessionHub {
         let isLate = transition.isReminder && before.turnIsOver
         if startsAfresh || transition.startsTurn { session.turnIsOver = false }
         if transition.state == .awaitingInput { session.turnIsOver = true }
+        // Cursor's prompt does not start a turn in the sense above, and neither does the
+        // first call where the prompt has no hook. With work in the background the call can
+        // be that of a subagent, which starts nothing.
+        let wasAtRest = before.state.isOver || before.state == .starting
+            || (before.state == .awaitingInput && before.backgroundTasks == 0)
+        if transition.startsTurn || (state == .working && wasAtRest) {
+            (session.turnBeganAt, session.turnEnding) = (moment.date, nil)
+        } else if startsAfresh {
+            (session.turnBeganAt, session.turnEnding) = (nil, nil)
+        }
+        if let ending = transition.ending { session.turnEnding = ending }
 
         switch isLate ? .unchanged : transition.calls {
         case .unchanged: break
         case .opens:
             if let id = event.toolUseID, session.openCalls.count < openCallLimit {
                 session.openCalls.insert(id)
+                if !runsSubagent(event) { session.askable[id] = event.agentID ?? "" }
             }
-        case .closes: if let id = event.toolUseID { session.openCalls.remove(id) }
-        case .clears: session.openCalls = []
+        case .closes:
+            if let id = event.toolUseID {
+                session.openCalls.remove(id)
+                session.askable[id] = nil
+            }
+        case .clears: (session.openCalls, session.askable) = ([], [:])
         }
         if let running = transition.backgroundTasks, !isCopy {
             session.backgroundTasks = running
@@ -337,7 +361,53 @@ public enum SessionHub {
         // With no call open there is nothing left for the prompt to be about.
         case .unchanged: if session.openCalls.isEmpty { session.promptedAwake = nil }
         }
+        session.prompt = prompt(of: session, with: event, by: transition, isLate: isLate, at: moment)
         return session
+    }
+
+    /// Whether this is the call of a tool that runs a subagent. The second is its older name.
+    private static func runsSubagent(_ event: HookEvent) -> Bool {
+        event.toolName == "Agent" || event.toolName == "Task"
+    }
+
+    /// The prompt that a session stands at after an event, which `session` has had.
+    ///
+    /// Nothing reports an answer. What tells it is that the agent goes on. Beside other calls
+    /// that is not enough, and `expiring` looks for input too.
+    private static func prompt(of session: AgentSession, with event: HookEvent, by transition: Transition,
+                               isLate: Bool, at moment: Moment) -> AgentSession.Prompt? {
+        switch transition.prompt {
+        case .answered:
+            return nil
+        case .appears:
+            // Two can stand in line, and the first one still waits then.
+            let first = session.prompt.flatMap { $0.maybeAnswered ? nil : $0 }
+            var calls = session.askable
+            for (id, agent) in first?.calls ?? [:] where calls.count < openCallLimit { calls[id] = agent }
+            return AgentSession.Prompt(since: first?.since ?? moment.date, awake: moment.awake, calls: calls)
+        case .unchanged:
+            break
+        }
+        guard var prompt = session.prompt else { return nil }
+        let before = prompt.calls
+        switch isLate ? .unchanged : transition.calls {
+        case .unchanged:
+            break
+        case .opens:
+            // One agent makes its next call after the answer, also where the call before was
+            // refused and so reports no end. Another agent of the session says nothing, and
+            // neither does the same call again, which the activity bridge sends.
+            if event.toolUseID.map({ before[$0] == nil }) ?? true {
+                prompt.calls = before.filter { $0.value != event.agentID ?? "" }
+            }
+        case .closes:
+            if let id = event.toolUseID { prompt.calls[id] = nil }
+        case .clears:
+            prompt.calls = transition.agentsMayGoOn ? before.filter { !$0.value.isEmpty } : [:]
+        }
+        if prompt.calls != before { prompt.hasMoved = true }
+        // A form of a server can belong to no call. The state says whether that one is up.
+        return prompt.calls.isEmpty ? nil : prompt
     }
 }
 

@@ -5,7 +5,7 @@ import Testing
 import Foundation
 @testable import CoffeeBarCore
 
-// `HookSnippet` is what the Preferences window's "Copy hook snippet" button puts
+// `HookSnippet` is what the settings window's "Copy hook snippet" button puts
 // on the pasteboard. These checks PARSE the snippet and assert on its structure
 // rather than searching the text for substrings, because a snippet can name
 // every required event, be valid JSON, carry our socket path, and still be inert
@@ -70,7 +70,7 @@ private func commands(in tool: AgentTool) throws -> [String] {
 private let toolEvents: Set<String> = ["PostToolUse", "PostToolUseFailure", "PreToolUse"]
 
 /// How many entries each snippet carries, as literals.
-private let entryCounts: [AgentTool: Int] = [.claudeCode: 11, .codex: 5, .cursor: 7]
+private let entryCounts: [AgentTool: Int] = [.claudeCode: 11, .codex: 6, .cursor: 7]
 
 /// The tools whose hook file uses Claude Code's nesting. Codex shares it exactly,
 /// `matcher` key and all — `HookHealth.HookNesting.nested` records the capture.
@@ -134,7 +134,7 @@ func theToolEventsCarryAMatcherAndTheOthersCarryNoMatcherKey(_ tool: AgentTool) 
 
     // The count guard is not decoration. A loop over a renamed or empty key set
     // asserts nothing at all and reads as success.
-    let expected = try #require([.claudeCode: [3, 8], .codex: [2, 3]][tool])
+    let expected = try #require([.claudeCode: [3, 8], .codex: [2, 4]][tool])
     #expect([matched, bare] == expected,
             "\(tool) snippet has \(matched) events with a matcher and \(bare) without, expected \(expected)")
 }
@@ -197,13 +197,15 @@ func theNestedShapePutsTheCommandUnderAnInnerHooksArray(_ tool: AgentTool) throw
 // MARK: - What the user actually pastes
 
 @Test(arguments: AgentTool.hookTools)
-func theSnippetIsValidJSONWithNothingBesideTheHooksObject(_ tool: AgentTool) throws {
+func theSnippetIsValidJSONWithOnlyWhatItsFileNeedsBesideTheHooks(_ tool: AgentTool) throws {
     // The button writes this to the pasteboard and the user merges it by hand.
-    // Anything at the root beside `hooks` would be pasted into a settings file
-    // that never asked for it.
+    // Anything else at the root would be pasted into a settings file that never
+    // asked for it. The recorded file of Cursor names its version, and whoever has
+    // none yet starts with this one.
     let root = try snippetObject(tool)
-    #expect(Set(root.keys) == ["hooks"],
-            "\(tool) snippet's root carries \(root.keys.sorted()); only `hooks` belongs in a fragment")
+    #expect(Set(root.keys) == (tool == .cursor ? ["hooks", "version"] : ["hooks"]),
+            "\(tool) snippet's root carries \(root.keys.sorted())")
+    #expect(root["version"] as? Int == (tool == .cursor ? 1 : nil))
 }
 
 @Test(arguments: AgentTool.hookTools)

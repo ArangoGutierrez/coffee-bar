@@ -34,13 +34,14 @@ extension ServingModel {
                      processes: any ProcessInspecting = SystemProcessInspector(),
                      machine: any MachineReading = SystemMachine(),
                      updates: any ReleaseManifestFetching = PublishedManifestFetcher(),
-                     loginItem: any LoginItemInstalling = LoginItemInstaller()) {
+                     loginItem: any LoginItemInstalling = LoginItemInstaller(),
+                     version: String = "0.2.2") {
         self.init(holder: holder, reader: reader, floorSleep: nil, health: health, helper: helper,
                   registration: registration, removal: removal, sleepHold: sleepHold,
                   settings: settings, listener: listener, policy: policy, now: now,
                   monotonicNow: monotonicNow, awakeNow: awakeNow, governance: governance, tokens: tokens, room: room,
                   processes: processes, machine: machine,
                   updates: updates,
-                  loginItem: loginItem)
+                  loginItem: loginItem, version: version)
     }
 }

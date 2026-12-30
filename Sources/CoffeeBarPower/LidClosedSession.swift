@@ -407,6 +407,7 @@ public struct WatchdogService: Sendable {
     private let supervisor: any WatchdogSupervising
     private let notifier: any Notifying
     private let environment: any WatchdogEnvironmentSensing
+    private let lid: any ShutLidSleeping
     private let policy: WatchdogPolicy
     private let bootSession: @Sendable () -> String?
     private let seen = SeenHold()
@@ -416,9 +417,15 @@ public struct WatchdogService: Sendable {
     private final class SeenHold: @unchecked Sendable {
         private let lock = NSLock()
         private var held: JournalRecord?
+        private var restoring = false
         var record: JournalRecord? {
             get { lock.withLock { held } }
-            set { lock.withLock { held = newValue } }
+            set { lock.withLock { held = newValue; if newValue == nil { restoring = false } } }
+        }
+        /// Whether a restore of this hold failed. It can have worked all the same.
+        var isRestoring: Bool {
+            get { lock.withLock { restoring } }
+            set { lock.withLock { restoring = newValue } }
         }
     }
 
@@ -431,11 +438,14 @@ public struct WatchdogService: Sendable {
     /// which is precisely how §8.1's two aborts shipped as dead code, with
     /// `evaluate` defaulting them to `.nominal` and `nil`. Making the parameter
     /// required means the omission cannot recur silently.
+    ///
+    /// `lid` has none either: the real one puts the Mac to sleep that runs the suite.
     public init(reader: GuardedJournalReader,
                 power: any SleepDisabledControlling,
                 supervisor: any WatchdogSupervising,
                 notifier: any Notifying,
                 environment: any WatchdogEnvironmentSensing,
+                lid: any ShutLidSleeping,
                 policy: WatchdogPolicy = .default,
                 bootSession: @escaping @Sendable () -> String?
                     = SystemBootTime.currentSessionID) {
@@ -444,6 +454,7 @@ public struct WatchdogService: Sendable {
         self.supervisor = supervisor
         self.notifier = notifier
         self.environment = environment
+        self.lid = lid
         self.policy = policy
         self.bootSession = bootSession
     }
@@ -495,18 +506,18 @@ public struct WatchdogService: Sendable {
         try locked {
             try evaluateLocked(now: now, monotonicNow: monotonicNow, lastHeartbeat: lastHeartbeat)
         } orUnsafe: { refusal in
-            try restoreWithoutLock(after: refusal)
+            try restoreWithoutLock(after: refusal, onEnd: sleepUnderAShutLid)
             return .revert(.journalRefused)
         }
     }
 
     private func evaluateLocked(now: Date, monotonicNow: TimeInterval,
                                 lastHeartbeat: Date?) throws -> WatchdogDecision {
-        switch try readJournal() {
+        switch try readJournal(onEnd: sleepUnderAShutLid) {
         case .refused:
             return .revert(.journalRefused)
         case .nothingArmed:
-            return try restoreAfterLostJournal() ? .revert(.journalLost) : .hold
+            return try restoreAfterLostJournal(onEnd: sleepUnderAShutLid) ? .revert(.journalLost) : .hold
         case .armed(let record):
             seen.record = record
             // Sampled ONCE per tick, before the decision, so every branch of
@@ -598,7 +609,7 @@ public struct WatchdogService: Sendable {
 
             let decision = decide(inputs, policy: policy)
             guard case .revert(let reason) = decision else { return decision }
-            try applyRevert(record: record, reason: reason)
+            try applyRevert(record: record, reason: reason, onEnd: sleepUnderAShutLid)
             return decision
         }
     }
@@ -609,14 +620,42 @@ public struct WatchdogService: Sendable {
     /// while `isBootEvaluation` was a caller-supplied flag, and it is exactly
     /// the conflation above. A human asking is its own reason.
     ///
-    /// Returns whether anything was armed.
+    /// Returns whether anything was armed. `answer` hears it before a closed Mac is asked
+    /// to sleep, so that the caller is not left without one until the lid is open again.
     @discardableResult
-    public func revertNow() throws -> Bool {
-        try locked { try revertLocked() } orUnsafe: { refusal in
-            // Nothing is left to end, whatever became of the path.
-            if (try? power.isEnabled()) == false { return false }
-            try restoreWithoutLock(after: refusal)
-            return true
+    public func revertNow(answer: (Result<Bool, any Error>) -> Void = { _ in }) throws -> Bool {
+        var hasEnded = false
+        let undone = Result {
+            try locked { try revertLocked { hasEnded = true } } orUnsafe: { refusal in
+                // Nothing is left to end, whatever became of the path.
+                if (try? power.isEnabled()) == false { return false }
+                try restoreWithoutLock(after: refusal) { hasEnded = true }
+                return true
+            }
+        }
+        answer(undone)
+        if hasEnded { sleepUnderAShutLid() }
+        return try undone.get()
+    }
+
+    /// The only way in which a hold that is over puts the setting back. `onEnd` runs when
+    /// sleep really was switched off until now and is on again: a hold that somebody else
+    /// ended, one over a setting that was off before it, and a restore that macOS refused
+    /// have not let this Mac sleep.
+    private func restore(to value: Bool, onEnd: () -> Void) throws {
+        let endsHold = !value && ((try? power.isEnabled()) == true || seen.isRestoring)
+        seen.isRestoring = endsHold
+        try power.set(value)
+        if endsHold { onEnd() }
+    }
+
+    /// Asks once for each hold that ends. A refusal changes nothing about the end of it.
+    private func sleepUnderAShutLid() {
+        do {
+            guard try lid.sleepIfShut() else { return }
+            notifier.notify("sleep is on again and the lid is shut, so asked macOS to sleep")
+        } catch {
+            notifier.notify("sleep is on again and the lid is shut, but macOS refused to sleep: \(error)")
         }
     }
 
@@ -649,13 +688,13 @@ public struct WatchdogService: Sendable {
     /// evidence, and the setting goes to `false` and not to the recorded value.
     /// Throws `refusal` when there is nothing to restore, so the fault keeps being
     /// reported on every tick until somebody repairs the path.
-    private func restoreWithoutLock(after refusal: any Error) throws {
+    private func restoreWithoutLock(after refusal: any Error, onEnd: () -> Void) throws {
         let isArmed = seen.record != nil || (try? reader.journalNodeExists()) ?? true
         guard isArmed, (try? power.isEnabled()) != false else {
             seen.record = nil
             throw refusal
         }
-        try power.set(false)
+        try restore(to: false, onEnd: onEnd)
         seen.record = nil
         notifier.notify("cannot trust the path of the journal, so restored sleep: \(refusal)")
     }
@@ -666,27 +705,27 @@ public struct WatchdogService: Sendable {
     ///
     /// Memory only ever turns sleep on. Without a journal there is no limit on a Mac
     /// that is kept awake, and a setting that was on before the hold is not its own.
-    private func restoreAfterLostJournal() throws -> Bool {
+    private func restoreAfterLostJournal(onEnd: () -> Void) throws -> Bool {
         guard let record = seen.record else { return false }
         guard !record.priorValue, (try? power.isEnabled()) != false else {
             seen.record = nil
             return false
         }
-        try power.set(false)
+        try restore(to: false, onEnd: onEnd)
         seen.record = nil
         notifier.notify("the journal of the hold is gone, so restored sleep")
         try? supervisor.uninstall()
         return true
     }
 
-    private func revertLocked() throws -> Bool {
-        switch try readJournal() {
+    private func revertLocked(onEnd: () -> Void) throws -> Bool {
+        switch try readJournal(onEnd: onEnd) {
         case .refused:
             return true          // something WAS armed, and it is now undone
         case .nothingArmed:
-            return try restoreAfterLostJournal()
+            return try restoreAfterLostJournal(onEnd: onEnd)
         case .armed(let record):
-            try applyRevert(record: record, reason: .operatorRequested)
+            try applyRevert(record: record, reason: .operatorRequested, onEnd: onEnd)
             return true
         }
     }
@@ -708,12 +747,12 @@ public struct WatchdogService: Sendable {
     ///
     /// The cost is real: a user who genuinely had `disablesleep` set loses it.
     /// An untrusted file cannot tell us otherwise.
-    private func readJournal() throws -> JournalState {
+    private func readJournal(onEnd: () -> Void) throws -> JournalState {
         do {
             guard let record = try reader.read(quarantining: false) else { return .nothingArmed }
             return .armed(record)
         } catch let refusal {
-            try power.set(false)
+            try restore(to: false, onEnd: onEnd)
             seen.record = nil
             reader.quarantineIfPermitted()
             try? reader.clear()
@@ -729,10 +768,11 @@ public struct WatchdogService: Sendable {
         }
     }
 
-    private func applyRevert(record: JournalRecord, reason: RevertReason) throws {
+    private func applyRevert(record: JournalRecord, reason: RevertReason,
+                             onEnd: () -> Void) throws {
         // The journal passed every precondition, so the restore uses its
         // recorded `priorValue`.
-        try power.set(record.priorValue)
+        try restore(to: record.priorValue, onEnd: onEnd)
         seen.record = nil
         try reader.clear()
         // Before the uninstall, not after it. `bootout` ends the very process

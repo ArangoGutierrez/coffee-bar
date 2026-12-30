@@ -39,23 +39,11 @@ private let socket = "/Users/person/Library/Application Support/coffee-bar/metri
     #expect(object["env"]?.count == 11)
 }
 
-@Test func theCodexLinesAreExactlyTheMeasuredOnes() {
-    #expect(TapSnippet.codex(port: 8788, token: "0123456789abcdef0123456789abcdef") == """
-        [otel]
-        exporter = "none"
-        trace_exporter = "none"
-        log_user_prompt = false
-        metrics_exporter = { otlp-http = { endpoint = "http://127.0.0.1:8788/v1/metrics", protocol = "binary", headers = { "x-coffee-bar-token" = "0123456789abcdef0123456789abcdef" } } }
-        """)
-}
-
-@Test func neitherToolIsAskedForMoreThanNumbers() {
+@Test func claudeCodeIsAskedForNothingButNumbers() {
     // Named bug this catches: a line that turns on logs or traces, which carry
     // prompts and commands.
-    for text in [TapSnippet.claudeCode(socketPath: socket), TapSnippet.codex(port: 1, token: "t")] {
-        for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL", "log_user_prompt = true",
-                     "BETA", "HEADERS", "INTERVAL"] {
-            #expect(!text.contains(name), "\(name)")
-        }
+    let text = TapSnippet.claudeCode(socketPath: socket)
+    for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL", "BETA", "HEADERS", "INTERVAL"] {
+        #expect(!text.contains(name), "\(name)")
     }
 }

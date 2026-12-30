@@ -20,15 +20,12 @@ func tokenFixture(_ name: String) throws -> Data {
 
 /// `claude.bin`: 2 in, 4 out, 28,434 read from the cache, 5,507 written to it.
 let claudeTotal = 33_947
-/// `codex.bin`: 18,330 in, 5 out.
-private let codexTotal = 18_335
 let recordedSession = "11111111-2222-3333-4444-555555555555"
 
 final class TokenFakeReceiver: OTLPReceiving, @unchecked Sendable {
     var startError: (any Error)?
     private(set) var starts = 0, stops = 0
     private(set) var isReady = false
-    private(set) var failure: OTLPReceiverError?
     private var onChange: () -> Void = {}
     private var onMessage: (Data) -> Void = { _ in }
 
@@ -36,17 +33,16 @@ final class TokenFakeReceiver: OTLPReceiving, @unchecked Sendable {
                onMessage: @escaping @Sendable (Data) -> Void) throws {
         starts += 1
         if let startError { throw startError }
-        failure = nil
         (self.onChange, self.onMessage) = (onChange, onMessage)
     }
     func stop() {
         stops += 1
-        (isReady, failure) = (false, nil)
+        isReady = false
     }
 
     var isRunning: Bool { starts > stops }
     func open() { isReady = true; onChange() }
-    func fail(_ reason: OTLPReceiverError?) { (isReady, failure) = (false, reason); onChange() }
+    func fail() { isReady = false; onChange() }
     /// The node is gone from the disk, which nobody is told about.
     func lose() { isReady = false }
     func send(_ message: Data) { onMessage(message) }
@@ -117,32 +113,42 @@ final class TokenMemorySettings: SettingsStoring, @unchecked Sendable {
 @MainActor
 final class TokenBench {
     let claude = TokenFakeReceiver(), store = TokenMemoryStore(), battery = TokenFakeBattery()
-    let settings = TokenMemorySettings()
-    private(set) var codex: [(tap: CodexTap, receiver: TokenFakeReceiver)] = []
-    var wiring = TapWiring.wired
-    private(set) var wiringReads = 0
-    /// 25 December 2026, 12:00 in Greenwich.
-    var now = Date(timeIntervalSince1970: 1_798_200_000)
+    let settings: TokenMemorySettings
+    /// What the tap reads, apart from the bench: a view that a test has closed can hold the
+    /// tap for a moment longer than the test holds its bench.
+    @MainActor private final class Around {
+        var wiring = TapWiring.wired
+        var wiringReads = 0
+        /// 25 December 2026, 12:00 in Greenwich.
+        var now = Date(timeIntervalSince1970: 1_798_200_000)
+    }
+    private let around = Around()
+    var wiring: TapWiring {
+        get { around.wiring }
+        set { around.wiring = newValue }
+    }
+    var wiringReads: Int { around.wiringReads }
+    var now: Date {
+        get { around.now }
+        set { around.now = newValue }
+    }
     var time: TimeInterval = 1_000
     var sessions: [AgentSession] = []
     private(set) var tap: TokenTap!
 
-    init(wiring: TapWiring = .wired, store configure: (TokenMemoryStore) -> Void = { _ in }) {
-        self.wiring = wiring
+    init(wiring: TapWiring = .wired, settings: TokenMemorySettings = TokenMemorySettings(),
+         store configure: (TokenMemoryStore) -> Void = { _ in }) {
+        self.settings = settings
+        around.wiring = wiring
         configure(store)
         tap = TokenTap(
             socketPath: "/tmp/m.sock", claude: claude,
-            codex: { [unowned self] tap in
-                let receiver = TokenFakeReceiver()
-                codex.append((tap, receiver))
-                return receiver
-            },
             store: store, settings: settings, battery: battery,
-            wiring: { [unowned self] in
-                wiringReads += 1
-                return self.wiring
+            wiring: { [around] in
+                around.wiringReads += 1
+                return around.wiring
             },
-            home: "/Users/x", zone: { TimeZone(identifier: "GMT")! }, now: { [unowned self] in self.now })
+            home: "/Users/x", zone: { TimeZone(identifier: "GMT")! }, now: { [around] in around.now })
         tap.readSettings()
         claude.open()
     }
@@ -170,7 +176,6 @@ final class TokenBench {
 @Test func theReceiverRunsOnlyWhileClaudeCodeSendsHere() {
     let bench = TokenBench(wiring: .notWired)
     #expect(bench.claude.starts == 0)
-    #expect(bench.codex.isEmpty)
 
     bench.wiring = .wired
     bench.tap.readSettings()
@@ -206,7 +211,7 @@ final class TokenBench {
     bench.claude.send(try tokenFixture("claude.bin"))
     #expect(bench.today.total == claudeTotal)
     #expect(bench.tap.isCounting)
-    #expect(bench.tap.wiring == .ownUnreadable, "Preferences still has to say it")
+    #expect(bench.tap.wiring == .ownUnreadable, "Settings still has to say it")
     // It is read again, and the lines are gone.
     bench.wiring = .notWired
     bench.tap.readSettings()
@@ -218,49 +223,15 @@ final class TokenBench {
 }
 
 @MainActor
-@Test func codexListensOnlyWhileTheUserAsksForIt() throws {
-    let bench = TokenBench(wiring: .notWired)
-    bench.tap.setCountsCodex(true)
-    let first = try #require(bench.codex.first)
-    #expect(bench.codex.count == 1)
-    #expect(first.tap.port == 8788)
-    #expect(first.tap == bench.settings.codexTap())
-    #expect(first.receiver.isRunning)
-    first.receiver.open()
-    bench.tap.readSettings()
-    #expect(bench.codex.count == 1, "it runs already")
-
-    // The lines carry the port, and the token in them stays good.
-    #expect(bench.tap.setCodexPort(9_000))
-    #expect(!first.receiver.isRunning)
-    #expect(bench.codex.count == 2)
-    #expect(bench.codex[1].tap == CodexTap(port: 9_000, token: first.tap.token))
-    #expect(bench.codex[1].receiver.isRunning)
-    #expect(!bench.tap.setCodexPort(80), "not a port a user may open")
-    #expect(bench.codex.count == 2)
-
-    bench.tap.setCountsCodex(false)
-    #expect(!bench.codex[1].receiver.isRunning)
-    #expect(bench.settings.codexTap() == nil)
-    #expect(bench.tap.codexTap == nil)
-
-    bench.tap.setCountsCodex(true)
-    #expect(bench.codex.count == 3)
-    #expect(bench.codex[2].tap.token != first.tap.token, "the old token was discarded")
-}
-
-@MainActor
 @Test func whatArrivesAfterItWasTurnedOffIsNotCounted() throws {
     // A connection that was let in may still be sending.
-    let bench = TokenBench(wiring: .notWired)
-    bench.tap.setCountsCodex(true)
-    let receiver = bench.codex[0].receiver
-    receiver.open()
-    receiver.send(try tokenFixture("codex.bin"))
-    #expect(bench.today.total == codexTotal)
-    bench.tap.setCountsCodex(false)
-    receiver.send(try tokenFixture("codex.bin"))
-    #expect(bench.today.total == codexTotal)
+    let bench = TokenBench()
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.today.total == claudeTotal)
+    bench.wiring = .notWired
+    bench.tap.readSettings()
+    bench.claude.send(try tokenFixture("claude.bin"))
+    #expect(bench.today.total == claudeTotal)
 }
 
 @MainActor
@@ -283,24 +254,6 @@ final class TokenBench {
     #expect(bench.tap.notices == [TokenText.socketNotOpen])
     bench.tap.readSettings()
     #expect(bench.claude.starts == 3)
-}
-
-@MainActor
-@Test func aTakenPortIsNamedAtOnce() {
-    let bench = TokenBench(wiring: .notWired)
-    bench.tap.setCountsCodex(true)
-    #expect(bench.tap.notices == [])
-    bench.codex[0].receiver.fail(.portTaken(8788))
-    #expect(bench.tap.notices == [TokenText.portTaken(8788)])
-    #expect(TokenText.portTaken(8788).contains("8788"))
-    // The program that had it may be gone.
-    bench.tap.readSettings()
-    #expect(bench.codex.count == 1)
-    #expect(bench.codex[0].receiver.starts == 2)
-    bench.codex[0].receiver.open()
-    #expect(bench.tap.notices == [])
-    bench.codex[0].receiver.fail(.system(13))
-    #expect(bench.tap.notices == [TokenText.portNotOpen(8788)])
 }
 
 @MainActor
@@ -476,12 +429,12 @@ final class TokenBench {
     #expect(bench.store.saves == 0)
 
     // The drop from while it was off is not counted afterwards either.
-    bench.tap.setCountsCodex(true)
+    bench.tap.readSettings(reporters: [.codex])
     bench.tick(after: 60, working: [session.id], source: .battery)
-    bench.tap.setCountsCodex(false)
+    bench.tap.setOn(false)
     bench.tick(after: 1, working: [session.id], source: .battery)
     bench.battery.raw -= 200
-    bench.tap.setCountsCodex(true)
+    bench.tap.setOn(true)
     bench.tick(after: 60, working: [session.id], source: .battery)
     #expect(bench.today.batteryPercent == 0)
     bench.battery.raw -= 100
@@ -596,8 +549,7 @@ private func oldLedger() -> TokenLedger {
     #expect(bench.tap.notices == [TokenText.anotherCopyCounts])
     #expect(!bench.tap.isCounting)
     #expect(!bench.tap.canDelete)
-    bench.tap.setCountsCodex(true)
-    #expect(bench.codex.allSatisfy { $0.receiver.starts == 0 })
+    bench.tap.readSettings(reporters: [.codex])
     #expect(bench.tap.notices == [TokenText.anotherCopyCounts], "said once for both")
     bench.sessions = [bench.session(in: "/Users/x/src/coffee-bar")]
     bench.tick(working: [bench.sessions[0].id], source: .battery)
@@ -621,7 +573,6 @@ private func oldLedger() -> TokenLedger {
     bench.store.isElsewhere = false
     bench.tap.readSettings()
     #expect(bench.claude.starts == 1)
-    #expect(bench.codex.map(\.receiver.starts) == [1])
     #expect(bench.tap.notices == [])
     bench.claude.open()
     bench.claude.send(try tokenFixture("claude.bin"))
@@ -636,7 +587,6 @@ private func oldLedger() -> TokenLedger {
     let bench = TokenBench(wiring: .notWired) { ($0.isElsewhere, $0.file) = (true, oldLedger()) }
     #expect(bench.store.claims == 1)
     #expect(bench.tap.notices == [])
-    #expect(!bench.tap.isShown)
 }
 
 @MainActor
@@ -659,9 +609,10 @@ private func oldLedger() -> TokenLedger {
     bench.tick()
     #expect(bench.store.claims == 0)
     #expect(bench.store.forgets == [])
-    bench.tap.setCountsCodex(true)
+    bench.wiring = .wired
+    bench.tap.readSettings()
     #expect(bench.store.claims == 1)
-    #expect(bench.codex.map(\.receiver.starts) == [1])
+    #expect(bench.claude.starts == 1)
     bench.tap.readSettings()
     #expect(bench.store.claims == 1, "it has it already")
 }
@@ -687,7 +638,6 @@ private func oldLedger() -> TokenLedger {
 @Test func aFileThatCannotBeReadIsKeptAndSaid() throws {
     let bench = TokenBench(wiring: .notWired) { $0.unreadable = true }
     #expect(bench.store.asides == 1)
-    #expect(bench.tap.isShown, "somebody who counts no more has lost what was counted")
     #expect(bench.tap.notices == [TokenText.startedOver(kept: "tokens-set-aside-2026-12-25.json")])
     bench.wiring = .wired
     bench.tap.readSettings()
@@ -746,24 +696,16 @@ private func oldLedger() -> TokenLedger {
 // MARK: - Whether there is anything to show
 
 @MainActor
-@Test func thePanelSaysNothingUntilThereIsSomethingToSay() throws {
-    let bench = TokenBench(wiring: .notWired)
-    #expect(!bench.tap.isShown)
-    bench.wiring = .incomplete(["A"])
-    bench.tap.readSettings()
-    #expect(!bench.tap.isShown, "Preferences says what is missing")
-    bench.wiring = .wired
-    bench.tap.readSettings()
-    #expect(bench.tap.isShown)
-    bench.claude.open()
+@Test func theFootOfThePanelStaysWithWhatWasCounted() throws {
+    let bench = TokenBench()
+    #expect(bench.tap.foot == nil, "nothing was ever counted")
     bench.claude.send(try tokenFixture("claude.bin"))
+    let line = try #require(bench.tap.foot)
     bench.wiring = .notWired
     bench.tap.readSettings()
-    #expect(bench.tap.isShown, "what was counted does not disappear")
+    #expect(bench.tap.foot == line, "what was counted does not disappear")
     bench.tap.deleteAll()
-    #expect(!bench.tap.isShown)
-    bench.tap.setCountsCodex(true)
-    #expect(bench.tap.isShown)
+    #expect(bench.tap.foot == nil)
 }
 
 @MainActor
@@ -778,24 +720,15 @@ private func oldLedger() -> TokenLedger {
 
 @MainActor
 @Test func whatWasSaidAboutAnOldConnectionIsForgotten() throws {
-    // Named bug this catches: "The last count came at 11:02" beside a port that
-    // was opened a minute ago, with lines the user has not pasted yet.
+    // Named bug this catches: "The last count came at 11:02" beside lines that
+    // were pasted a minute ago.
     let bench = TokenBench()
-    bench.tap.setCountsCodex(true)
-    bench.codex[0].receiver.open()
     bench.claude.send(try tokenFixture("claude.bin"))
-    bench.codex[0].receiver.send(try tokenFixture("codex.bin"))
-    bench.codex[0].receiver.send(Data([0xff]))
-    #expect(bench.tap.notices == [TokenText.notUnderstood(.codex)])
-    #expect(bench.tap.setCodexPort(9_000))
-    #expect(bench.tap.lastCounted == [.claudeCode: bench.now])
-    #expect(bench.tap.notices == [])
-
     bench.claude.send(Data([0xff]))
     #expect(bench.tap.notices == [TokenText.notUnderstood(.claudeCode)])
     bench.wiring = .notWired
     bench.tap.readSettings()
     #expect(bench.tap.lastCounted == [:])
     #expect(bench.tap.notices == [])
-    #expect(bench.today.total == claudeTotal + codexTotal, "the counts themselves stay")
+    #expect(bench.today.total == claudeTotal, "the counts themselves stay")
 }

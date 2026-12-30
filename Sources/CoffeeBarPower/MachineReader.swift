@@ -14,6 +14,8 @@ public protocol MachineReading: Sendable {
     func heat() -> MachineHeat
     /// `nil` on a Mac without a lid.
     func lidCausesSleep() -> Bool?
+    /// Whether sleep is turned off for the whole Mac. `nil` when macOS does not say.
+    func sleepDisabled() -> Bool?
 }
 
 public struct SystemMachine: MachineReading {
@@ -49,14 +51,30 @@ public struct SystemMachine: MachineReading {
 
     public func heat() -> MachineHeat { Self.heat(for: ProcessInfo.processInfo.thermalState) }
 
-    /// macOS keeps this answer up to date itself. It is `false` while sleep is
-    /// disabled, and also while an external display is in use.
     public func lidCausesSleep() -> Bool? {
+        Self.lidCausesSleep(onExternalPower: SystemPowerReader().read().source == .ac, Self.powerSetting)
+    }
+
+    public func sleepDisabled() -> Bool? { Self.powerSetting("SleepDisabled") }
+
+    @Sendable
+    static func powerSetting(_ name: String) -> Bool? {
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard root != 0 else { return nil }
         defer { IOObjectRelease(root) }
-        return IORegistryEntryCreateCFProperty(root, "AppleClamshellCausesSleep" as CFString,
-                                               kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        return IORegistryEntryCreateCFProperty(root, name as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Bool
+    }
+
+    /// The No of macOS counts only while a reason for it holds, which is a display in use
+    /// on external power. macOS says No during a wake by opening the lid, allows that
+    /// sleep again a second later, and leaves the value as it is. An answer that is wrong
+    /// the other way costs nobody their work.
+    static func lidCausesSleep(onExternalPower: Bool, _ registry: (String) -> Bool?) -> Bool? {
+        guard let causes = registry("AppleClamshellCausesSleep") else { return nil }
+        // macOS keeps the value above at Yes while sleep is off.
+        if registry("SleepDisabled") == true { return false }
+        return causes || !(onExternalPower && registry("DesktopMode") == true)
     }
 
     static func heat(for state: ProcessInfo.ThermalState) -> MachineHeat {

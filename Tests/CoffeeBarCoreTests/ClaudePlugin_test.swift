@@ -60,9 +60,9 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
     let skill = try String(contentsOf: repository.appending(path: "plugin/skills/keep-awake/SKILL.md"), encoding: .utf8)
     #expect(skill.hasPrefix("---\nname: keep-awake\ndescription: "))
     #expect(!skill.contains("allowed-tools") && !skill.contains("hooks:"))
-    // Finder leaves a .DS_Store, which git ignores.
-    #expect(try FileManager.default.contentsOfDirectory(atPath: repository.appending(path: "plugin").path)
-        .filter { $0 != ".DS_Store" }.sorted() == [".claude-plugin", ".mcp.json", "hooks", "scripts", "skills"])
+    // What git tracks and not what is in the folder: Finder and Claude Code leave things of their own there.
+    #expect(Set(try trackedTextFiles().filter { $0.hasPrefix("plugin/") }.map { String($0.split(separator: "/")[1]) }).sorted()
+        == [".claude-plugin", ".codex-plugin", ".mcp.json", "codex-mcp.json", "hooks", "scripts", "skills"])
 }
 
 @Test func anUpdateOfTheAppIsAnUpdateOfThePlugin() throws {
@@ -83,8 +83,32 @@ private let script = repository.appending(path: "plugin/scripts/coffeebar")
 
 @Test func thePluginIsRefusedByAClaudeCodeThatDoesNotKnowItsHooks() throws {
     let engines = try object("plugin/.claude-plugin/plugin.json")["engines"] as? [String: String]
-    #expect(engines == ["claude-code": ">=2.1.335"])
+    // The oldest one in which `register.js` was seen to report. `Interrupt` came earlier,
+    // and whoever pastes the hooks needs no more than that.
+    #expect(engines == ["claude-code": ">=2.1.355"])
     #expect(HookHealth.interruptNeedsVersion == "2.1.335")
+    let notes = try String(contentsOf: repository.appending(path: "docs/releases/v0.4.0.md"), encoding: .utf8)
+    #expect(notes.contains("`claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar`, with 2.1.355 or later"))
+}
+
+/// The command names no version, so it takes what is there on that day. Whoever wants
+/// one version has to know both that and how.
+@Test func thePagesSayThatTheCommandsFollowTheDefaultBranch() throws {
+    for page in ["docs/QUICKSTART.md", "SECURITY.md"] {
+        let text = try words(of: page)
+        #expect(text.contains("the default branch of this repository"), "\(page)")
+    }
+    let page = try words(of: "docs/QUICKSTART.md")
+    for line in ["claude plugin marketplace add ArangoGutierrez/coffee-bar@v0.4.0",
+                 "claude plugin install coffee-bar@coffee-bar",
+                 "codex plugin marketplace add ArangoGutierrez/coffee-bar@v0.4.0"] {
+        #expect(page.contains("`\(line)`"), "\(line)")
+    }
+}
+
+private func words(of page: String) throws -> String {
+    try String(contentsOf: repository.appending(path: page), encoding: .utf8)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 // MARK: - The script
@@ -184,17 +208,45 @@ private final class Places {
 @Test func theQuickStartHasTheLineOfTheAppAndItsConditions() throws {
     let page = try String(contentsOf: repository.appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
     let line = try #require(ControlSnippet.pluginLine(
-        command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+        for: .claudeCode, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
     #expect(line == "claude plugin install coffee-bar --marketplace ArangoGutierrez/coffee-bar")
     #expect(page.contains("```bash\n\(line)\n```"))
-    // An older one refuses the hook that it does not know.
-    #expect(page.contains("It needs coffee-bar 0.4.0 or later and Claude Code \(HookHealth.interruptNeedsVersion) or later."))
+    #expect(page.contains("It needs coffee-bar 0.4.0 or later and Claude Code 2.1.355 or later."))
     for verb in ["update", "uninstall"] {
         #expect(page.contains("`claude plugin \(verb) \(ControlSnippet.pluginID)`"))
     }
 }
 
+@Test func theQuickStartHasTheLineForCodexAndTheTrustItNeeds() throws {
+    let page = try String(contentsOf: repository.appending(path: "docs/QUICKSTART.md"), encoding: .utf8)
+    let line = try #require(ControlSnippet.pluginLine(
+        for: .codex, command: "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar", home: "/Users/a"))
+    #expect(page.contains("```bash\n\(line)\n```"))
+    // Without it Codex runs none of the hooks, and nothing says so here.
+    #expect(page.contains("type `/hooks`, and trust those of coffee-bar"))
+    #expect(page.contains("`codex plugin marketplace upgrade`"))
+    #expect(page.contains("`codex plugin remove \(ControlSnippet.pluginID)`"))
+}
+
+/// The user chose the plugins with this gap known. Whoever comes later learns of
+/// it from the page, and with what was measured.
+@Test(arguments: ["docs/QUICKSTART.md", "docs/ACCEPTED-RISKS.md"])
+func thePagesSayWhatThePluginDoesNotCount(page: String) throws {
+    let text = try words(of: page)
+    #expect(text.contains("a request that you stop"), "\(page)")
+    #expect(text.contains("32,556 of 94,032"), "\(page)")
+    #expect(text.contains("66,452 of 128,271"), "\(page)")
+}
+
+@Test func codexGetsALineOfItsOwnAndCursorNone() {
+    let app = "/Applications/CoffeeBar.app/Contents/MacOS/coffeebar"
+    #expect(ControlSnippet.pluginLine(for: .codex, command: app, home: "/Users/a")
+            == "codex plugin marketplace add ArangoGutierrez/coffee-bar && codex plugin add coffee-bar@coffee-bar")
+    #expect(ControlSnippet.pluginLine(for: .cursor, command: app, home: "/Users/a") == nil)
+    #expect(ControlSnippet.pluginLine(for: .codex, command: "/Users/a/build/coffeebar", home: "/Users/a") == nil)
+}
+
 @Test(arguments: ["/Applications/Other/CoffeeBar.app", "/Applications/CoffeeBar 2.app", "/Users/b/Applications/CoffeeBar.app"])
 func anAppThatThePluginWouldNotFindGetsNoLine(app: String) {
-    #expect(ControlSnippet.pluginLine(command: "\(app)/Contents/MacOS/coffeebar", home: "/Users/a") == nil)
+    #expect(ControlSnippet.pluginLine(for: .claudeCode, command: "\(app)/Contents/MacOS/coffeebar", home: "/Users/a") == nil)
 }

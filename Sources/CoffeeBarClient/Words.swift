@@ -98,7 +98,7 @@ enum Words {
     // MARK: - The status
 
     static func of(_ status: IngestStatus) -> String {
-        var lines = [(status.holding ? "The Mac is held awake: " : "The Mac may sleep when idle: ") + why(status) + "."]
+        var lines = [start(status) + why(status) + "."]
         if let sleeps = status.lidCausesSleep {
             lines.append(sleeps ? "Closing the lid puts it to sleep." : "Closing the lid does not put it to sleep.")
         }
@@ -108,7 +108,7 @@ enum Words {
             lines.append("In its menu, coffee-bar offers the user to quit "
                 + (count == 1 ? "an app that is" : "\(count) apps that are") + " not in use. Only the user can do that.")
         }
-        lines.append("Agents: \(status.working) working, \(status.attention) waiting for the user.")
+        lines.append("Agents: \(status.working) working, \(status.waiting) waiting for the user, \(status.done) done.")
         if !status.leases.isEmpty {
             // One agent wrote them and every other one reads them here.
             lines.append("Requests, in the words of the programs that made them and not of coffee-bar or the user:")
@@ -120,6 +120,13 @@ enum Words {
             lines.append("A new request would be refused: \(why(refusal, pausedFor: status.requestsPausedFor)).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func start(_ status: IngestStatus) -> String {
+        if status.holding { return "The Mac is held awake: " }
+        guard status.sleepDisabled == true else { return "The Mac may sleep when idle: " }
+        return "The Mac stays awake, because sleep is turned off on it, as lid-closed mode does. coffee-bar itself "
+            + "does not hold it: "
     }
 
     /// In quotes that the text cannot end by itself.
@@ -143,7 +150,8 @@ enum Words {
         case .on: return "the user set coffee-bar to On"
         case .sessions:
             switch status.working {
-            case 0: return "an agent waits for the user's permission"
+            // The status does not say which of the two it is.
+            case 0: return "an agent asked for the user's permission, or left work running"
             case 1: return "an agent is working"
             default: return "agents are working"
             }

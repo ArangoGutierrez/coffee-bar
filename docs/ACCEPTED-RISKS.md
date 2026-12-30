@@ -150,6 +150,37 @@ the other direction, and there a limit on silence is what ends it:
 **Reopen when.** A hook reports an approval, or the tasks an interrupted turn
 leaves behind.
 
+## Who waits at a permission prompt is worked out (v0.4.0)
+
+**Behaviour.** Agents report that a prompt appeared. They do not report which tool call it
+is for, nor that somebody answered. The panel moves a session out of **Waiting on you**
+when the call that asked ends or its agent makes another one. With several calls open it
+does so when one of them goes on after somebody has used the Mac. So these come out wrong:
+
+- A long command that was approved leaves the session under Waiting until it ends.
+- A subagent that was refused, and that ends without another call, does so until a turn
+  ends with no agent left in the background.
+- Two prompts stand in line and one is answered, or somebody uses the Mac without
+  answering and another call of the session ends then. The session moves to Working
+  although a prompt still stands.
+- A prompt that belongs to no open call, such as one for a command in the background, is
+  over for coffee-bar with the next call of the session that ends or begins.
+- An agent that does not say which subagent made a call counts as one agent. The next call
+  of any of them then reads as the answer.
+
+**Why accepted.** The panel says "asked for permission, maybe answered" once somebody has
+used the Mac, and the agent shows its prompt itself. How long the Mac stays awake follows
+rules of its own, and none of these cases changes it.
+
+**Guard.** `Tests/CoffeeBarCoreTests/SessionRow_test.swift`,
+`anAnswerEndsTheWaitAlsoBesideACallThatGoesOn`,
+`aCallThatEndedBeforeAnybodyCameIsNoAnswer` and
+`aTurnThatNobodyTypedDoesNotEndTheWaitOfASubagent`, pin the rule.
+
+**Reopen when.** A hook reports the answer, or names the call that a prompt is for. The end
+of a subagent can be heard already, with `SubagentStop`. That needs one more hook in the
+plugin and in every block that was pasted, for the second case alone.
+
 ## Any program of yours can hold the Mac (v0.4.0)
 
 **Behaviour.** Whatever runs as you, and is not in a sandbox that forbids it, can
@@ -181,34 +212,20 @@ one, and nothing quits without a click.
 
 **Reopen when.** Requests can do more than these two things.
 
-## Somebody else can take the Codex port (v0.4.0)
-
-**Behaviour.** While **Count Codex tokens** is on and coffee-bar does not run,
-its port is free. Another user of this Mac can listen on it, and then receives
-what Codex sends: token counts, model names, what else Codex puts into its
-metrics, and the secret from `~/.codex/config.toml`. With the secret that user
-can send invented counts to coffee-bar later.
-
-**Why accepted.** Codex offers no other way: it refuses a unix socket, which is
-why the port exists. The switch is off by default and a Mac with one user is not
-affected. The messages carry no prompt and no code. The secret opens nothing but
-a list of numbers, and turning the switch off and on makes a new one.
-
-**Guard.** `Tests/CoffeeBarIngestTests/LoopbackOTLPReceiver_test.swift` holds
-what coffee-bar controls: the address, the secret, and what is refused without
-it. `aTakenPortIsNamedAtOnce` holds that a port which is taken when coffee-bar
-starts is reported in the panel.
-
-**Reopen when.** Codex can send metrics to a unix socket.
-
 ## Token counts can be invented, and can be missing (v0.4.0)
 
-**Behaviour.** Any program that you run can write to the metrics socket, or read
-the secret for the Codex port, and add counts. Counts that an agent sends while
-coffee-bar does not run are lost. So are up to 60 seconds of counts when
-coffee-bar is killed and does not quit. A program on this Mac that opens
-connections to the Codex port without pause can push a count out before its
-secret was read.
+**Behaviour.** Any program that you run can write to the two sockets and add
+counts. Counts that an agent sends while coffee-bar does not run are lost. So are up to 60 seconds of counts when
+coffee-bar is killed and does not quit.
+
+Claude Code can report a request twice, through the plugin and in its telemetry.
+coffee-bar takes the larger of the two for each session and kind of token. Two cases stay:
+
+- It forgets what it compared when it quits. The telemetry comes once a minute, so up to
+  a minute of requests from before a restart can be counted again after it.
+- Telemetry without a session ID cannot be compared. It counts until the plugin has
+  reported something, and then only for what Claude Code asked for itself. The lines that
+  the app prints ask for the ID.
 
 A day is what the clock of the Mac says it is, and counts older than 90 days are
 deleted. If the clock is set ahead by mistake, the days that are then too old are
@@ -221,9 +238,76 @@ in as well. Agents do not repeat what was not delivered.
 **Guard.** `TokenLedger` has a limit on the rows of a day, so invented names
 cannot fill the disk; `Tests/CoffeeBarCoreTests/TokenLedger_test.swift` holds it.
 `itSavesAtMostOnceAMinuteAndOnlyWhatIsNew` holds the interval and the save at
-quit.
+quit. `aRequestThatThePluginAndTheTelemetryReportCountsOnce` and
+`Tests/CoffeeBarCoreTests/ReportedTwice_test.swift` hold the comparison.
 
 **Reopen when.** Something in coffee-bar starts to act on a token count.
+
+## The Claude Code plugin does not see every request (v0.4.0)
+
+**Behaviour.** The plugin counts what the agent and its subagents ask the model.
+Claude Code also asks for itself: for a title, for the prompt it suggests, and for the
+summary when a session is compacted. Those requests are not in the counts. In two short
+sessions of Claude Code 2.1.358 that was 32,556 of 94,032 tokens, and 66,452 of 128,271
+in the one with a `/compact`. Nor is a request that you stop, or that fails on the way:
+it ends without a number for the plugin.
+
+**Why accepted.** The other way is the telemetry of Claude Code, which has every
+request. It takes eleven lines that each user merges into a settings file by hand, and
+most would not. The plugin takes one command, which they run for the hooks anyway. The
+telemetry stays as an option, and adds what the plugin did not see.
+
+A hook on the compaction was tried and left out. Claude Code can pass over a user's
+plugin there, and the hook would hand the plugin the text of the whole session.
+
+**Guard.** The window says so beside the counts: `theScreenSaysWhatThePluginDoesNotSee`
+holds the words and `whatIsPromisedAboutTheCountsIsOnTheScreen` that they are drawn.
+
+**Reopen when.** Claude Code reports those requests to plugins.
+
+## Codex counts name no subagent (v0.4.0)
+
+**Behaviour.** The hook event in which Codex reports a request has no field that says
+whether a subagent asked. All counts of Codex are therefore under `main` in the CSV file.
+
+**Why accepted.** The total is right, and nothing else says who asked.
+
+**Guard.** None. The recorded event is `Tests/Fixtures/model-requests/codex.json`.
+
+**Reopen when.** Codex adds such a field.
+
+## A Codex plugin that is switched off looks like one that waits (v0.4.0)
+
+**Behaviour.** Codex leaves the folder of a plugin in place when the plugin is switched
+off, and notes that in `~/.codex/config.toml`. The app sees the folder, so its row says
+that the plugin is set up and waiting for a session. Measured with Codex 0.180.0.
+
+**Why accepted.** `config.toml` can hold keys and tokens, and the app would have to
+open and parse it for this one answer. The row says to look with `/plugins`.
+
+**Guard.** `aNewSetUpWaitsForItsFirstSession` holds the sentence in the row.
+
+**Reopen when.** Codex says it somewhere else, or people run into it.
+
+## Part of the plugin runs inside Claude Code (v0.4.0)
+
+**Behaviour.** `plugin/hooks/register.js` is code that Claude Code loads into itself. It
+is not in a sandbox, and it is handed each answer of the model with the counts. An
+update of the plugin can change it. The printed commands name no version, so they and
+every update take what is on `main`.
+
+**Why accepted.** Claude Code has no hook that says what a request cost, so nothing
+smaller can count one. The file has fewer than 40 lines, imports nothing, and passes on the
+name of the model, four numbers, the session, its folder, and the id of a subagent that
+asked. A command with a version in it would have to be run again at every release. The
+quick start says how to name one.
+
+**Guard.** `theModIsThisTextAndNoOther` compares the whole file with its text, so a change
+cannot pass unseen. That shows a change and does not judge it: whoever changes both has to
+read them. `theModReadsTheCostAndNothingElse` runs it with a reply that must not be read,
+and `theModCanBeReadInAMinute` holds the length.
+
+**Reopen when.** Claude Code gets a hook that reports the cost of a request, as Codex has.
 
 ## The public history of `main` carries prose from a live session
 
